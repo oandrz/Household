@@ -2617,6 +2617,28 @@ different component, after it was already written down here once.
   colima VM's clock runs ahead of the laptop's. Nothing was wrong with the
   code. Compare a database timestamp with `SELECT now()` from the same
   database, never with the test process's clock.
+- **Healthy from every network we tested, blocked on the one the users are on
+  (2026-11-29).** Two household members could not open
+  Hearth at `oink.mywire.org` (the name before `oink.my.id`) on Singtel mobile
+  data. Every check passed: UptimeRobot, `/readyz` and the browser walks all
+  ran from other networks. On Singtel, **Mobile Protect** (a carrier-side
+  filter run by Palo Alto Networks) blocked the name. Over `http://` it
+  redirected to a "Potential security risks ahead" page. Over `https://` it
+  swapped in an expired, self-signed `CN=singtel.com` certificate, so the
+  browser showed a certificate error that looked like our TLS was broken.
+  The cause was the name's category, not the server. Free DDNS names like
+  Dynu's are filed as dynamic DNS, a category security filters block on
+  purpose: `www.dynu.com` itself was blocked, and other Hetzner sites were
+  not. Two false leads to skip next time: **bare IP addresses are blocked for
+  every site**, so testing the box by IP proves nothing, and **a newly
+  registered domain is blocked too** for about a month. `oink.my.id` was,
+  the day it was bought, while `.my.id` names from 2012 to May 2026 passed.
+  **What finds it in minutes:** reproduce from the user's network, then read
+  the certificate issuer, not just the status code:
+  `openssl s_client -connect host:443 -servername host | grep issuer`.
+  A `CN` that isn't the real CA's means someone is in the path. To ask a
+  filter about a name without changing DNS, send the request to the box's IP
+  with the name attached: `curl --resolve name:80:<ip> http://name/`.
 
 ### 4. Guards scoped to the wrong interval
 

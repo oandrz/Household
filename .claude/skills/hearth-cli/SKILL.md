@@ -18,7 +18,7 @@ bin/hearthctl login --email=<member email>   # password: $HEARTH_PASSWORD or std
 ```
 
 The session lasts 30 days in `~/.config/hearth/<host>.json`. Production is a
-different host and therefore a different file: `--url=https://oink.mywire.org`.
+different host and therefore a different file: `--url=https://oink.my.id`.
 
 **Headless (cron, a scheduled agent, no person to type a password):** use a
 personal API token. A person mints it once from a password login

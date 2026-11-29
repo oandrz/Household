@@ -127,11 +127,20 @@ hand shows the new one. With one binary, a `PATH` mistake fails loudly with
 
 ## 6 · DNS
 
-An `A` record for the hostname → the box's IPv4, short TTL (120).
+An `A` record for the hostname → the box's IPv4, short TTL (120). Today that
+is `oink.my.id`, at Niagahoster.
 
-**If it is a dynamic-DNS hostname, make sure the record is static** and not
-driven by the provider's update client, or it drifts back and takes the TLS
-certificate with it.
+**`OLD_DOMAIN` needs one too.** `.env.example` sets it to `oink.mywire.org`
+(Dynu), which Caddy redirects to the hostname. Point it at the new box as
+well, or Caddy's certificate request for it fails. If this install has no
+previous name, delete the `{$OLD_DOMAIN}` block from the `Caddyfile`. A blank
+value stops Caddy from starting.
+
+**Don't pick a free dynamic-DNS hostname for the main name.** Carrier security
+filters block that whole category: Singtel Mobile Protect did in 2026-11, and
+that is why the install moved. If one is used anyway, **make sure its record is
+static** and not driven by the provider's update client, or it drifts back and
+takes the TLS certificate with it.
 
 Confirm before step 9 — Caddy requests a certificate the moment it starts, and
 failed ACME validations count against a per-hostname limit:

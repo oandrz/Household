@@ -501,7 +501,8 @@ needed them to exist (see "Where things stand" below).
 > so only the split between ✅ and 🟡 changes, not the total nor the
 > denominator.
 
-> **In production since 2026-08-15**, at <https://oink.mywire.org>. **No count
+> **In production since 2026-08-15**, at <https://oink.my.id> since 2026-11-29
+> (`oink.mywire.org` before that; it now redirects). **No count
 > below changes** — deployment is not a design feature, and this file's totals
 > are a measure of the product against `design/Household Dashboard.dc.html`, not
 > of the install. `docs/SYSTEM_DESIGN.md` §8 and `docs/HANDOVER.md` §1 carry the
