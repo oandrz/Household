@@ -134,11 +134,12 @@ git commit -m "Docs: production lives at oink.my.id; record why Singtel blocked 
 
 ```bash
 dig +short oink.my.id A @1.1.1.1; dig +short oink.my.id A @8.8.8.8; ssh hearth 'getent hosts oink.my.id'
+dig +short oink.my.id AAAA @1.1.1.1; dig +short oink.my.id CAA @1.1.1.1
 ```
 
-Expected: `5.75.239.188` from all three. **Do not continue until it is.** Caddy's certificate request fails against a name that still points at the parking page.
+Expected: `5.75.239.188` from all three `A` lookups. **`AAAA` must be empty**: a parking `AAAA` left behind makes Let's Encrypt validate over IPv6 against the parking server, and each failure counts against the per-name limit. `CAA` must be empty or name `letsencrypt.org`. **Do not continue until all of this holds.**
 
-- [ ] **Step 2: PR and merge.** Push the branch and open a PR with superpowers:finishing-a-development-branch, linking the spec. Wait for `ci` to go green, then squash-merge. Note the merge SHA, and wait for the `main` run that pushes images tagged with it.
+- [ ] **Step 2: PR and merge.** Push the branch and open a PR with superpowers:finishing-a-development-branch, linking the spec. Wait for `ci` to go green, then squash-merge. Note the merge SHA, and wait for the `main` run that pushes images tagged with it. The PR also carries the `otel` v1.47.0 bump (GO-2026-6974), which `main`'s CI needs anyway; say in the PR body that it ships in the same deploy.
 
 - [ ] **Step 3: Pull the new Caddyfile on the box**
 
@@ -151,7 +152,7 @@ Expected: a count of at least 1 for each file.
 - [ ] **Step 4: Edit the server's `.env`.** Back it up first, then change four lines, then show the result.
 
 ```bash
-ssh hearth 'cd Household/deploy && cp .env .env.before-oink-my-id && sed -i -e "s|^DOMAIN=.*|DOMAIN=oink.my.id|" -e "s|^APP_BASE_URL=.*|APP_BASE_URL=https://oink.my.id|" -e "s|^SMTP_FROM=.*|SMTP_FROM=\"Hearth <noreply@oink.my.id>\"|" .env && (grep -q "^OLD_DOMAIN=" .env || sed -i "/^DOMAIN=/a OLD_DOMAIN=oink.mywire.org" .env) && grep -E "^(DOMAIN|OLD_DOMAIN|APP_BASE_URL|SMTP_FROM)=" .env'
+ssh hearth 'cd Household/deploy && cp .env .env.before-oink-my-id && chmod 600 .env.before-oink-my-id && sed -i -e "s|^DOMAIN=.*|DOMAIN=oink.my.id|" -e "s|^APP_BASE_URL=.*|APP_BASE_URL=https://oink.my.id|" -e "s|^SMTP_FROM=.*|SMTP_FROM=\"Hearth <noreply@oink.my.id>\"|" .env && (grep -q "^OLD_DOMAIN=" .env || sed -i "/^DOMAIN=/a OLD_DOMAIN=oink.mywire.org" .env) && grep -E "^(DOMAIN|OLD_DOMAIN|APP_BASE_URL|SMTP_FROM)=" .env'
 ```
 
 Expected: the four new values exactly.
@@ -162,22 +163,42 @@ Expected: the four new values exactly.
 ssh hearth 'cd Household/deploy && ./deploy.sh <merge sha>'
 ```
 
-Expected: ends with `ok  https://oink.my.id/readyz -> …`. On failure: restore `.env.before-oink-my-id`, run `./deploy.sh --rollback`, and read `docker compose logs caddy`.
+Expected: ends with `ok  https://oink.my.id/readyz -> …`.
+
+**On a `/readyz` timeout, read before acting.** The 30-second window includes Caddy getting the first certificate for `oink.my.id`, so a timeout may mean "still issuing":
+
+```bash
+ssh hearth 'cd Household/deploy && docker compose -f docker-compose.prod.yml logs --since 5m caddy | grep -iE "obtain|certificate|error" | tail -20; curl -sS -o /dev/null -w "%{http_code}\n" https://oink.my.id/readyz'
+```
+
+Wait a minute and repeat the curl. Roll back only on a real ACME or config error.
+
+**Rollback = swap the names. Never restore the old `.env`.** The pulled Caddyfile has the `{$OLD_DOMAIN}` block, so the old `.env` (no `OLD_DOMAIN`) stops Caddy and takes both names down. Instead, make the old name the app and the new one the redirect, then recreate:
+
+```bash
+ssh hearth 'cd Household/deploy && sed -i -e "s|^DOMAIN=.*|DOMAIN=oink.mywire.org|" -e "s|^OLD_DOMAIN=.*|OLD_DOMAIN=oink.my.id|" -e "s|^APP_BASE_URL=.*|APP_BASE_URL=https://oink.mywire.org|" -e "s|^SMTP_FROM=.*|SMTP_FROM=\"Hearth <noreply@oink.mywire.org>\"|" .env && docker compose -f docker-compose.prod.yml up -d && grep -E "^(DOMAIN|OLD_DOMAIN|APP_BASE_URL|SMTP_FROM)=" .env'
+```
+
+(Checked with `caddy adapt`: it gives an app route on `oink.mywire.org` and a 308 from `oink.my.id`.) No image rollback is needed for the domain; the only app change in this PR is the `otel` bump.
 
 - [ ] **Step 6: Verify the edge from outside Singtel.** Run these from the box; this Mac is on Singtel and would see the block page.
 
 ```bash
-ssh hearth 'curl -sS -o /dev/null -w "%{http_code} %{ssl_verify_result}\n" https://oink.my.id/money; curl -sS -o /dev/null -D - "https://oink.mywire.org/auth/verify?token=abc&x=1" | grep -iE "^(HTTP|location)"; curl -sS -o /dev/null -X POST -w "%{http_code}\n" https://oink.mywire.org/api/v1/auth/me; echo | openssl s_client -connect oink.mywire.org:443 -servername oink.mywire.org 2>/dev/null | openssl x509 -noout -issuer -enddate'
+ssh hearth 'curl -sS -o /dev/null -w "%{http_code} %{ssl_verify_result}\n" https://oink.my.id/money; curl -sS -o /dev/null -D - "https://oink.mywire.org/sign-in/magic?token=abc&x=1" | grep -iE "^(HTTP|location)"; curl -sS -o /dev/null -X POST -w "%{http_code}\n" https://oink.mywire.org/api/v1/auth/me; echo | openssl s_client -connect oink.mywire.org:443 -servername oink.mywire.org 2>/dev/null | openssl x509 -noout -issuer -enddate'
 ```
 
 Expected:
 - `200 0` for the new name.
-- `308` with `location: https://oink.my.id/auth/verify?token=abc&x=1` for the old name.
+- `308` with `location: https://oink.my.id/sign-in/magic?token=abc&x=1` for the old name (the real magic-link path).
 - `308` for the POST.
 - A Let's Encrypt issuer with a future end date on the old name.
 
 - [ ] **Step 7: Walk it in a real browser (`/browse`).** Open `https://oink.my.id` and sign in. Expect one fresh sign-in, because the old session cookie belongs to the old name. Open `/money` and check the numbers render. Then request a sign-in link and read it in Mailpit (SSH tunnel per `deploy/README.md`), and check it starts with `https://oink.my.id/`. If a Telegram bot is configured, do the same through Telegram. If this browser's egress is Singtel, use the box tunnel or a non-Singtel network, and say which was used.
 
-- [ ] **Step 8: Re-point `hearthctl`.** `hearthctl --url=https://oink.my.id login --email=<owner email>` (the owner types the password; `--url` placement per `docs/CLI.md`), then `hearthctl --url=https://oink.my.id whoami` answers. The token stored for the old URL is a different file and can be deleted.
+- [ ] **Step 8: Re-point `hearthctl`.** `hearthctl --url=https://oink.my.id login --email=<owner email>` (the owner types the password; `--url` placement per `docs/CLI.md`), then `hearthctl --url=https://oink.my.id whoami` answers. The token stored for the old URL is a different file and can be deleted. Against the old URL, `hearthctl` exits 2 (401): Go drops `Authorization` on a cross-host redirect, so exit 2 there means a stale URL, not a revoked token.
 
-- [ ] **Step 9: Singtel re-test and Palo Alto request.** From this Mac on Singtel, run `curl -s -i http://oink.my.id/ | head -2`. A block here is expected, since the domain is newly registered; record the date. The owner submits `oink.my.id` at https://urlfiltering.paloaltonetworks.com with a suggested category such as "personal-sites-and-blogs", stating it is a household dashboard. Add a dated line to `docs/HANDOVER.md` open items: re-test on Singtel after **2026-12-31** (32 days past registration).
+- [ ] **Step 8b: Re-point UptimeRobot** to `https://oink.my.id/readyz`, keyword `ready`. Its current monitor watches the old name, which now answers 308. Then delete the server's `.env.before-oink-my-id`, a second copy of the production secrets.
+
+- [ ] **Step 9: Singtel re-test and Palo Alto request.** From this Mac on Singtel, run `curl -s -i http://oink.my.id/ | head -2`. A block here is expected, since the domain is newly registered; record the date. The owner submits `oink.my.id` at https://urlfiltering.paloaltonetworks.com with a suggested category such as "personal-sites-and-blogs", stating it is a household dashboard. Add a dated line to `docs/HANDOVER.md` open items: re-test on Singtel after **2026-12-31** (32 days past registration). This line is already in `HANDOVER.md` §5.
+
+- [ ] **Step 10: Keep the docs true.** The merged docs say "at `oink.my.id` since 2026-11-29". If the switch slips past that date, or is rolled back, correct the date or the claim in `HANDOVER.md`, `SYSTEM_DESIGN.md`, `FEATURE_TRACKER.md`, `INFRASTRUCTURE.md` and ADR 3 in a follow-up PR.
