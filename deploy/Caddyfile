@@ -17,3 +17,14 @@
 	# $http_x_forwarded_for, not by trusting this note.
 	reverse_proxy web:80
 }
+
+# The install's previous name, kept only so links already mailed and old
+# bookmarks still land: same path and query on the new name. 308, not 301,
+# so a non-GET request keeps its method. It still needs its own certificate,
+# which Caddy obtains as for any site: browsers that visited it hold HSTS for
+# it (web/nginx.conf), so without one they get an error they cannot click
+# past. A blank OLD_DOMAIN stops Caddy from starting ("server block without
+# any key"), on purpose -- set it, or delete this block.
+{$OLD_DOMAIN} {
+	redir https://{$DOMAIN}{uri} 308
+}

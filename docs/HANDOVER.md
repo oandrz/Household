@@ -128,7 +128,7 @@ in three months or someone new.
 > now refuses a sign-up that sends no time zone.
 
 > **Hearth is in production, since 2026-08-15.**
-> <https://oink.mywire.org> — one Hetzner CX23 in Falkenstein, `5.75.239.188`,
+> <https://oink.my.id> (`oink.mywire.org` until 2026-11-29; it now redirects) — one Hetzner CX23 in Falkenstein, `5.75.239.188`,
 > running the Compose stack behind Caddy. A real household exists on it and was
 > created through the real sign-up form.
 >
@@ -1176,6 +1176,22 @@ now enforced across six features running.
 
 `docs/superpowers/plans/2026-07-26-hearth-follow-ups.md` is the full list, with
 the reasoning for each. The headlines:
+
+### Singtel mobile: re-test `oink.my.id` after 2026-12-31
+
+Production moved to `oink.my.id` on 2026-11-29 because Singtel Mobile Protect
+blocks Dynu's free names (`docs/LEARNING.md` pattern 3). The new name was
+blocked too on the day it was bought, as a newly registered domain; older
+`.my.id` names pass. A re-categorisation request goes to Palo Alto's URL
+filtering site (urlfiltering.paloaltonetworks.com). **Re-test from Singtel
+mobile after 2026-12-31**, about 32 days past registration:
+
+```bash
+curl -s -i http://oink.my.id/ | head -2   # a 302 to .../urlblock.php means still blocked
+```
+
+Until then, the two household members on Singtel use Wi-Fi, or turn Mobile
+Protect off in the My Singtel app.
 
 ### Mobile: eight things measured and deliberately left
 

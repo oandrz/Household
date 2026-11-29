@@ -5,9 +5,10 @@
 [ADR 4](0004-telegram-as-a-second-delivery-channel.md) added a delivery channel
 that carries strangers without mail. **Amended again 2026-09-20** — invites
 now have a Telegram path of their own and email invites are flag-gated off by
-default, because [ADR 11](0011-joining-a-household-by-knock.md) shipped. Both
-amendments are at the bottom, in order, and the original text is left
-standing above them.
+default, because [ADR 11](0011-joining-a-household-by-knock.md) shipped.
+**Amended 2026-11-29** — a real domain exists: production moved to
+`oink.my.id`. All three amendments are at the bottom, in order, and the
+original text is left standing above them.
 
 ## Context
 
@@ -181,6 +182,23 @@ them:**
 Hearth must deliver cannot go over Telegram is still the trigger, and an
 invite to someone without Telegram is still one live instance of it — this
 amendment corrects *why* that row reads "Yes," not the row's answer.
+
+### Amended 2026-11-29 — a real domain exists
+
+Production moved from `oink.mywire.org` to **`oink.my.id`** (registered at
+Niagahoster, expires 2029-11-29). The move was not made for mail: Singtel
+Mobile Protect, a carrier security filter, blocks the whole dynamic-DNS
+category Dynu's free names sit in, so two household members could not open
+Hearth on mobile data. `oink.mywire.org` now only redirects
+(`deploy/Caddyfile`).
+
+What this changes here: the constraint this ADR was built on, that a free
+DDNS hostname takes no `TXT` record, is gone. `oink.my.id` takes `TXT` records,
+so DKIM and a hosted relay are possible. **The switch itself has not been
+made.** Mail is still Mailpit on the box, and the steps under "Exit
+condition" are still the ones to follow, with `SMTP_FROM` already on the new
+name. Whether to make the switch is the 2026-09-01 amendment's question
+(does a third person need mail), not a domain question any more.
 
 ## See also
 

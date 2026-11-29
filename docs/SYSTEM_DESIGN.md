@@ -238,8 +238,8 @@ pending-invites list Members already shows rather than a second copy of it
 Design:
 `docs/superpowers/specs/2026-09-23-hearth-household-access-list-design.md`.
 
-**This is deployed.** Hearth has run at <https://oink.mywire.org> since
-2026-08-15, on one Hetzner CX23 in Falkenstein, serving a real household. §1
+**This is deployed.** Hearth has run since 2026-08-15, at <https://oink.my.id>
+since 2026-11-29 (before that `oink.mywire.org`, which now redirects), on one Hetzner CX23 in Falkenstein, serving a real household. §1
 carries the production topology; it is a drawing of something running, not a
 plan. `docs/adr/0002-first-production-host.md` records the host choice and its
 same-day amendment moving the region to the EU, and
@@ -328,8 +328,8 @@ and both point outward.** OpenRouter is called only from the Telegram chat
 handler — `main.go` builds the parser inside the Telegram branch — so with no
 bot configured it is never called. Bot updates arrive by `getUpdates` long-polling *from inside* the
 `api` process — there is no webhook, so no new route faces the internet and
-nothing has to be re-registered when the hostname changes (which on a free DDNS
-hostname is a live possibility). The alternative, `POST /telegram/webhook`,
+nothing has to be re-registered when the hostname changes (it did on
+2026-11-29, from `oink.mywire.org` to `oink.my.id`). The alternative, `POST /telegram/webhook`,
 would have been a public unauthenticated route whose only guard is a shared
 secret header, in a codebase whose rule is that a route without its guard has
 no second line of defence.
@@ -450,7 +450,7 @@ bucket for the whole dev stack, not a spoofable one; see `docs/HANDOVER.md`.
 ### The production topology — running since 2026-08-15
 
 **This is a drawing of something that runs.** Hearth is live at
-<https://oink.mywire.org> on a Hetzner CX23 in Falkenstein, serving a real
+<https://oink.my.id> on a Hetzner CX23 in Falkenstein, serving a real
 household from a browser-walked install. Nine of the twelve verification
 criteria pass; `docs/superpowers/plans/2026-08-10-hearth-production-verification.md`
 records each one, including what it was checked against rather than assumed
@@ -491,7 +491,7 @@ graph TD
     LE["Let's Encrypt"]
 
     subgraph host["One VPS — Hetzner CX23, Falkenstein, live"]
-        Caddy["caddy :443<br/>terminates TLS, renews certs"]
+        Caddy["caddy :443<br/>terminates TLS, renews certs<br/>oink.my.id serves; oink.mywire.org only redirects, 308"]
         Nginx["web — nginx :80<br/>serves the SPA, proxies /api,<br/>reuses up to 16 connections to the API"]
         API["api — Go service :8080<br/>distroless, no shell<br/>the Telegram poller and the digest tick run inside it"]
         PG[("postgres — volume, not published")]
@@ -520,12 +520,13 @@ graph TD
     API -.->|"POST /chat/completions —<br/>free-text chat messages, only with a bot"| ORT
 ```
 
-Ten things about this shape are not obvious from the boxes.
+Eleven things about this shape are not obvious from the boxes.
 
 **Mail stops at the box, and that is deliberate rather than unfinished.** There
-is no relay in this diagram because the install runs on a free DDNS hostname
-whose DNS refuses `TXT` records, so DKIM cannot be published and no hosted relay
-will verify the domain. Rather than send unauthenticated mail into spam folders
+is no relay in this diagram because, until 2026-11-29, the install ran on a free
+DDNS hostname whose DNS refused `TXT` records, so DKIM could not be published and
+no hosted relay would verify the domain. `oink.my.id` takes `TXT` records, so a
+relay is now possible, but the switch has not been made. Rather than send unauthenticated mail into spam folders
 and call it delivered, sign-up links, invites and magic links land in Mailpit and
 are read by hand over an SSH tunnel. `docs/adr/0003-mail-stays-on-the-box.md`
 carries the full reasoning and the exit condition — the day a third person needs
@@ -535,7 +536,16 @@ Two consequences worth carrying: **that inbox is a complete authentication
 bypass**, since every magic link in it grants an account with no password, which
 is why 8025 is published as `127.0.0.1:8025` and never `0.0.0.0`; and TLS is
 untouched by any of it, because Caddy's ACME challenge is HTTP-01 over port 80
-and needs no DNS record at all. The DDNS restriction bites only on mail.
+and needs only the `A` record.
+
+**The install answers to two names, and only one of them serves.**
+`oink.my.id` (`DOMAIN`) is the app. `oink.mywire.org` (`OLD_DOMAIN`), the free
+Dynu name it ran on until 2026-11-29, gets a `308` to the same path and query
+on the new name, so links mailed before the move still work. The old name
+still gets its own certificate, because browsers that visited it hold HSTS for
+it and would show an error they cannot click past. It was replaced because
+carrier security filters block the whole dynamic-DNS category: Singtel Mobile
+Protect stopped two household members reaching it (LEARNING pattern 3).
 
 **Caddy exists to renew certificates, not to route.** nginx already does the
 routing, and `web/nginx.conf` carries two security controls that would have to
@@ -5783,7 +5793,7 @@ prefix, which is what made the duplication stop being optional.
 | Generated SQL | sqlc, from `internal/adapter/postgres/queries/*.sql` — `make sqlc` |
 | Sessions | opaque random token, hashed at rest, 30 days, extended on use, revocable |
 | CSRF | double-submit cookie, compared in constant time, mutating methods only |
-| Mail | Mailpit in development **and, for now, in production too** — the first install runs on a free DDNS hostname whose DNS refuses `TXT` records, so DKIM cannot be published and no hosted relay will verify it (`docs/adr/0003-mail-stays-on-the-box.md`). **Read two ways now:** the operator's `/admin/mail` (merged as `3eddbe2`, PR #17, 2026-09-04; on the box only once `deploy/deploy.sh` has run with that SHA or later — §1), which reads Mailpit's HTTP API and writes an audit row per message opened; and by hand over an SSH tunnel, which stays the fallback for when the API itself is unreachable — the inbox is an authentication bypass either way, so 8025 is bound to `127.0.0.1` only. `SMTP_TLS_MODE=none` is set explicitly, since it defaults to `mandatory` outside development and Mailpit speaks plaintext. TLS policy and credentials come from config, so a real relay is four `.env` values and no code |
+| Mail | Mailpit in development **and, for now, in production too** — the first install ran on a free DDNS hostname whose DNS refused `TXT` records, so no hosted relay would verify it; `oink.my.id` (since 2026-11-29) takes them, but the switch has not been made (`docs/adr/0003-mail-stays-on-the-box.md`). **Read two ways now:** the operator's `/admin/mail` (merged as `3eddbe2`, PR #17, 2026-09-04; on the box only once `deploy/deploy.sh` has run with that SHA or later — §1), which reads Mailpit's HTTP API and writes an audit row per message opened; and by hand over an SSH tunnel, which stays the fallback for when the API itself is unreachable — the inbox is an authentication bypass either way, so 8025 is bound to `127.0.0.1` only. `SMTP_TLS_MODE=none` is set explicitly, since it defaults to `mandatory` outside development and Mailpit speaks plaintext. TLS policy and credentials come from config, so a real relay is four `.env` values and no code |
 | Telegram | **Off unless configured**, and both values travel together: `config.Load` refuses a boot where exactly one of `TELEGRAM_BOT_TOKEN`/`TELEGRAM_BOT_USERNAME` is set, the same both-or-neither rule `SMTP_USERNAME`/`SMTP_PASSWORD` already follow, because a half-configured channel misbehaves silently. Both empty means `POST /auth/telegram/start` answers `404`, the poller never starts, and `adminctl` (which runs `config.Load` before every subcommand) is unaffected; whether the production box sets them is recorded, with its uncertainty, in `docs/INFRASTRUCTURE.md` (§1). Chat commands, free-text parsing and the daily digest all hang off this same switch, so none of them runs without it. **Exactly one process may call `getUpdates`:** Telegram hands each update to a single caller, so a second `api` replica would silently steal updates and the symptom would be "sign-in works about half the time" — an operational constraint on ever scaling this service horizontally, not just a code comment (§1). Outbound only; no webhook, so nothing new faces the internet. The bot token is never logged in any branch, including error paths — `client.go` builds its errors from the method name rather than the request URL, because Telegram's own API URLs embed the token in the path and a `*url.Error` carries that URL |
 | Database browse | **Off unless configured, and off on the production box today by the owner's decision.** `DATABASE_READONLY_URL` points at `hearth_readonly`, a `SELECT`-only role created by `deploy/readonly-role.sql` during provisioning — **not by a migration**, because a role is cluster-level rather than schema, and for the same reason it is in **no backup this product takes** (`backup.sh` dumps one database with `--no-privileges`), so a restore re-runs that script. Idempotent, so "after every restore" is the whole rule. Unset means both `/admin/db/*` routes answer `503 DB_BROWSE_NOT_CONFIGURED` naming the variable; there is deliberately **no fallback to `DATABASE_URL`**, so a half-provisioned box degrades to "you cannot use this panel", never to "you are using it through the read-write connection". Set but unparseable, or set to a role that can write, **refuses the boot** — `OpenReadOnly` runs a privilege check in `AfterConnect`, so it holds on every connection the pool opens, not only the first. Set but merely unreachable does **not** refuse the boot: that is restore day, and taking the household product down over an operator panel would invert the promise. It answers `503 DB_BROWSE_UNAVAILABLE` instead, from a stand-in browser that carries the boot failure so the log says why (§3). Turning it on in production is `deploy/PROVISION.md` §10, not a deploy |
 | Seeding | `adminctl seed`, refused unless `APP_ENV=development` **and** the database host is local — both checked before the connection opens |
@@ -5797,7 +5807,7 @@ prefix, which is what made the duplication stop being optional.
 | Scheduler threads | `cmd/api` raises the Go runtime's thread count at start-up by the most goroutines the password hasher can have computing at once (`addSchedulerThreads(hasher.BusyThreads())`; 2 CPUs + 2 slots × 2 threads = 6 on the production box, logged as `scheduler threads`). A derivation computes for a tenth of a second or more without pausing; with one scheduler thread per CPU, two of them hold every thread and every other goroutine waits its turn. Measured on a two-CPU container under a steady stream of sign-ins from many addresses: each database round trip took about 100 ms with Postgres idle, and a signed-in page load took up to a second; with the extra threads the same page load took 4–27 ms. Don't remove it to "follow the default" |
 | Intent parsing | **Off unless configured.** `OPENROUTER_API_KEY` **and** `OPENROUTER_MODEL` set (both or neither — `config.Load` refuses one alone) means the Telegram `Commander` gets an `IntentParser` over an open-weight model through OpenRouter (`adapter/openrouter`, forced tool call, `max_tokens` 4096, 30 s client timeout; up to three comma-separated model ids, tried in order in one request, because free models are rate-limited upstream minute to minute; the ids are configuration because OpenRouter's free, tool-capable list changes month to month, and a fourth id is refused at boot since OpenRouter caps the list at three). Unset means a plain sentence to the bot from an authorised owner is answered "commands only" and a stranger's is ignored. The start-up log line names the `model` list. The key is never logged and the adapter's errors carry the status and the provider's message only — no URL, no request id. A parse is never a write: the reading is shown back and held five minutes per chat in the poller's memory, written on `/yes` with the sentence's update id as the idempotency key. Walked live on 2026-09-08 from the owner's chat against a development bot and a free model — a lunch row keyed by its update id, and a greeting refused (`docs/HANDOVER.md`); the adapter's tests run against `fakeChat`, an `httptest` stand-in for the chat-completions endpoint |
 | Automation client | `hearthctl` (`api/cmd/hearthctl`, `make hearthctl`, manual in `docs/CLI.md`, decision in `docs/adr/0006-a-cli-as-the-automation-surface.md`). A plain HTTP client of this API for scripts and AI agents: signs in with `POST /auth/sign-in`, keeps the session and CSRF cookies in `~/.config/hearth/<host>.json` (0600, one file per host), sends `X-CSRF-Token` on every write — or, on a headless machine, stores a personal API token (`login --token`, [ADR 7](adr/0007-personal-api-tokens.md)) and sends `Authorization: Bearer hearth_…` instead, which needs no CSRF header and cannot reach `/admin` or create or revoke tokens. It goes **through** every guard in §4 rather than around them — deliberately unlike `adminctl`, which wires repositories directly because its commands are operator actions with no route. It never retries anything itself: a repeated sign-in spends the household lockout, and a write is safe to repeat only with an `Idempotency-Key` on `POST /transactions` — `transaction add --key`, or `transaction import`, which keys every row so the same file run twice creates nothing new (`docs/CLI.md`). `hearthctl routes` prints the route table below from a hand-kept list that `routes_test.go` diffs against `router.go` in both directions |
-| Hosting | **Live since 2026-08-15** at <https://oink.mywire.org> — one Hetzner CX23 in Falkenstein running `deploy/docker-compose.prod.yml` (project `hearth-prod`, deliberately not the dev stack's `hearth`). `docs/adr/0002-first-production-host.md` carries the choice and its 2026-08-15 amendment: `CPX11` was renamed out of existence and Singapore does not sell the cheap `CX` line, so the region moved to the EU and the household now crosses ~195 ms of ocean — measured from the owner's network, not estimated. Follows `docs/adr/0001-optimise-for-exit-cost.md`: hosts are picked for how cheaply we can leave them |
+| Hosting | **Live since 2026-08-15** at <https://oink.my.id> (`oink.mywire.org` until 2026-11-29, now a redirect) — one Hetzner CX23 in Falkenstein running `deploy/docker-compose.prod.yml` (project `hearth-prod`, deliberately not the dev stack's `hearth`). `docs/adr/0002-first-production-host.md` carries the choice and its 2026-08-15 amendment: `CPX11` was renamed out of existence and Singapore does not sell the cheap `CX` line, so the region moved to the EU and the household now crosses ~195 ms of ocean — measured from the owner's network, not estimated. Follows `docs/adr/0001-optimise-for-exit-cost.md`: hosts are picked for how cheaply we can leave them |
 | Deploying | `deploy/deploy.sh <git-sha>` — one command, plus `--current` and `--rollback`. CI builds three SHA-tagged images on every push to `main`, and only after `make lint` and `make test` pass on that commit (`.github/workflows/ci.yml`); **the box never updates itself**, by design (spec decision 3), because rollback is image-only and a bad migration needs a restore rather than a rollback. The script refuses `latest` and refuses a tag absent from the registry **before** it writes `.env`, so a typo cannot leave the file pointing at something unpullable; it records the previous tag before changing anything, so `--rollback` survives a run that dies partway; and it verifies rather than assumes — `migrate` exited `0` (checked with `ps -a`, since Compose hides exited one-shot services), nothing restart-looping, `/readyz` answering on the public domain. Every guard and a full deploy/rollback/redeploy round trip were exercised on the live box on 2026-08-15 |
 | TLS | Caddy in front, automatic Let's Encrypt issuance and renewal (§1). **Issued first try on 2026-08-15** for `oink.mywire.org` and verified from outside (`ssl_verify_result 0`, `http://` → `308`); it survives a reboot from the `caddy-data` volume without re-issuing. Neither `api` nor `web` terminates TLS itself, and both are unusable without something that does — cookies are `Secure` outside development, confirmed on the wire: `HttpOnly; Secure; SameSite=Lax` |
 | Backups | **Running nightly since 2026-08-15**, and the recovery loop is proven with real values, not just row counts. `deploy/backup.sh` dumps in **plain SQL** (readable by any future Postgres and by a human), gzips, encrypts with `age` and uploads to Cloudflare R2, pinging a heartbeat only after a successful upload. The private key is **not on the box** — only the public recipient — so a box compromise yields ciphertext. `deploy/restore.sh` is the reverse, with a fail-closed guard refusing any DSN that looks like the live database; a restore from the real R2 object reproduced all eleven tables and every monetary value exactly. The cron was tested as cron runs it (`env -i`, crontab `PATH` only), which matters because cron's default `PATH` excludes `/usr/local/bin` where `rclone` lives. **The escrow exists and has been used:** on 2026-08-15 a restore ran from the key typed off the printed copy alone. R2 carries a 90-day lifecycle rule and a 30-day bucket lock, verified on the box — a delete refused, an upload accepted the same minute; `docs/INFRASTRUCTURE.md` says why 30 must stay below 90 |
