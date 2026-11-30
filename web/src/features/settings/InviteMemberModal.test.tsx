@@ -33,6 +33,7 @@ function meBody(features: Record<string, boolean>): Me {
     capabilities: ["money"],
     spaces: [],
     isPlatformAdmin: false,
+    passwordResetUntil: null,
     features,
   };
 }

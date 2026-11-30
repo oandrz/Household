@@ -65,6 +65,11 @@ export const meQuerySchema = z.object({
   // out. Both defaults are the closed state.
   isPlatformAdmin: z.boolean().default(false),
   features: z.record(z.string(), z.boolean()).default({}),
+  // When the 15-minute window that lets a one-time-link sign-in set a new
+  // password without the old one closes, or null. The server may still send a
+  // time that has already passed, so read it with isPasswordResetOpen, never
+  // as a bare "is it set".
+  passwordResetUntil: z.string().nullable().default(null),
 });
 export type Me = z.infer<typeof meQuerySchema>;
 

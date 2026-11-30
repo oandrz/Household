@@ -62,6 +62,7 @@ export function meFixture(overrides: Partial<Me> = {}): Me {
     spaces: [],
     isPlatformAdmin: false,
     features: {},
+    passwordResetUntil: null,
     ...overrides,
   };
 }

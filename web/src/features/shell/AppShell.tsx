@@ -12,6 +12,7 @@ import { Outlet, useRouterState } from "@tanstack/react-router";
 import { useMe } from "../auth/useAuth";
 import { MobileTopBar } from "./MobileTopBar";
 import { NavDrawer } from "./NavDrawer";
+import { PasswordResetBanner } from "./PasswordResetBanner";
 import { Sidebar } from "./Sidebar";
 
 export function AppShell() {
@@ -87,6 +88,7 @@ export function AppShell() {
             Settings toggle sat 1200px from the label naming it. Pages keep
             their own padding; this element only bounds them. */}
         <div className="mx-auto w-full max-w-[1204px]">
+          <PasswordResetBanner />
           <Outlet />
         </div>
       </main>
