@@ -1,6 +1,8 @@
 # Real email, and setting a new password after a sign-in link
 
-Design, 2026-11-30.
+Design, 2026-11-30. Owner choices: 1a (straight to Resend), 2a (15-minute
+window), the app-wide banner, and keeping the Telegram disconnect with a
+warning. A builder check was run; its answers are folded in below.
 
 ## Why
 
@@ -102,10 +104,13 @@ ADR 3's exit condition ("a real domain exists"; amended 2026-11-29) is met:
    `deploy/README.md`'s Mailpit tunnel sections become dev-only or are
    removed.
 4. **Mail-allowance ceiling:** lower `usecase.SignupGlobalDailyLimit` from
-   1000 to a value that leaves room inside Resend's 100 a day for the
-   household's own sign-in links. *Builder's call: 50.* Keep the rule in
-   `router.go`'s comment true (the per-IP limit × 24 must bind first). The
-   existing tests for the ceiling must still describe it.
+   1000 to **48**, and `signUpRequestsPerIPPerHour` from 5 to **2**. That
+   keeps `router.go`'s rule true (2 × 24 = 48, so one IP alone cannot reach
+   the global ceiling; `TestSignUpRateLimitsCompose` pins it) and leaves
+   about half of Resend's 100 a day for the household's own sign-in links.
+   *Decided 2026-11-30 (executor's call, owner did not object):* a third
+   sign-up attempt from one network within an hour gets a 429. At one
+   household that never happens; revisit when real sign-ups arrive.
 5. **Admin → Mail copy:** when the inspector is not configured, the page
    currently says to set `MAILPIT_API_URL`. Say instead that this install
    sends through a relay and its dashboard is where messages are seen.
@@ -158,9 +163,24 @@ window has passed, a refused submit (`ErrCurrentPasswordWrong`'s existing
 response) brings the field back; it must not sign the person out (no 401,
 as today).
 
+**Finding the form: an app-wide banner.** *Owner's choice.* While
+`passwordResetUntil` is in the future, every signed-in page shows a banner:
+"You signed in with a one-time link. Set a new password →", linking to the
+password form in Settings. It disappears by itself when the window closes
+(the browser compares against the time from `/auth/me`; no polling needed
+beyond the next `/auth/me` read), and once the password is changed (the
+fresh session carries no window). It shows after *any* link sign-in, not
+only "Forgot?"; that is accepted, since both buttons send the same link.
+Frontend only; `Forgot?`, the email and the consume screen do not change.
+
 **After the change.** As today: every session, token and the Telegram chat
-binding are revoked for accounts with an email (`chatRuleFor`). See the open
-question below.
+binding are revoked for accounts with an email (`chatRuleFor`). *Owner's
+choice: keep this.* A person who recovered through Telegram loses the chat
+and reconnects it, because whoever got into the account may also have the
+chat. **The form warns before submit** when the member has a linked chat:
+"Changing your password signs you out everywhere and disconnects Telegram.
+You can reconnect it in Settings." *Builder's call on how the form knows a
+chat is linked* (the Settings page already lists linked chats).
 
 ### Docs to update in the same change
 
@@ -190,17 +210,16 @@ question below.
   many IPs could still spend the day's sign-up allowance; the household's
   sign-in links keep their own headroom. At one real household this is
   enough (owner's standing guidance: size to today's users).
+- **Sign-in links have no daily cap of their own.** They are limited to 3 an
+  hour per address (`magicLinkPerHourLimit`) and 10 an hour per IP. Someone
+  who knows both members' addresses and uses many IPs could send up to about
+  144 a day and spend the Resend allowance. Accepted (executor's call,
+  2026-11-30): it needs both addresses and deliberate effort, at one
+  household. A shared daily mail budget is the fix if it ever happens.
 - **Sign-in links now leave the box**, held by Resend and the recipient's
   mail provider. That is the price of delivery, and it is how every product
   that emails links works.
 
-## Open question for the owner
-
-- **Recovering through Telegram disconnects Telegram.** Setting a password
-  revokes the chat binding (`chatRuleFor`), so someone who signs in with a
-  Telegram link and sets a new password loses Telegram straight away and
-  must reconnect it. Keep that (consistent, and safest), or keep the chat
-  when the password change came through the window?
 
 ## Left to the builder
 
