@@ -32,15 +32,18 @@ const (
 	// SMTP relay and a determined loop. Too high costs the relay extra mail
 	// on a bad day (recoverable, visible in metrics); too low silently
 	// stops onboarding (every sign-up still answers 202, mailing nothing).
-	// A busy real day is dozens of sign-ups; 1000 stays well above that
-	// while still bounding a loop spread across many addresses and IPs.
+	// The relay is Resend's free plan: 100 emails a day. Sign-up mail may
+	// use about half, so the household's own sign-in links keep the rest;
+	// 49 (not 50) is what the strict composition rule against
+	// signUpRequestsPerIPPerHour allows. Too low stops onboarding on a
+	// busy day, which at this size is the cheaper failure.
 	//
 	// Exported (not signupGlobalDailyLimit) solely so
 	// TestSignUpRateLimitsCompose in httpadapter can assert
 	// signUpRequestsPerIPPerHour * 24 < SignupGlobalDailyLimit without an
 	// import cycle -- usecase has no import on httpadapter, which already
 	// imports usecase, so this adds no new dependency edge.
-	SignupGlobalDailyLimit = 1000
+	SignupGlobalDailyLimit = 49
 
 	// signupSendTimeout bounds the background send so a wedged relay cannot
 	// leak goroutines forever. Generous because nothing waits on it.

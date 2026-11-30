@@ -349,10 +349,8 @@ func TestTelegramStartHasItsOwnRateLimitBudgetSeparateFromSignUp(t *testing.T) {
 	env := newTestEnv(t)
 	router := telegramRouter(env, newTelegramAuthServiceForTest())
 
-	// Spend sign-up's own per-IP budget (signUpRequestsPerIPPerHour == 5;
-	// see TestSignUpPassesThroughThePerIPLimiter for why that constant is
-	// repeated here as a literal rather than read directly).
-	const signUpPerIPLimit = 5
+	// Spend sign-up's own per-IP budget.
+	const signUpPerIPLimit = httpadapter.SignUpRequestsPerIPPerHour
 	for i := 0; i < signUpPerIPLimit; i++ {
 		rec := doOn(router, http.MethodPost, "/api/v1/auth/sign-up",
 			map[string]string{"email": fmt.Sprintf("budget-%d@example.test", i)})

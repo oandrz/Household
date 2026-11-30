@@ -126,3 +126,12 @@ func TestRateLimitByIPAnswersTheStandardEnvelope(t *testing.T) {
 		}
 	}
 }
+
+// Resend's free plan sends 100 a day. Sign-up mail must leave the
+// household's own sign-in links at least half of it.
+func TestSignUpMailLeavesHalfOfResendsDailyAllowance(t *testing.T) {
+	const resendDailyAllowance = 100
+	if usecase.SignupGlobalDailyLimit > resendDailyAllowance/2 {
+		t.Fatalf("SignupGlobalDailyLimit = %d, want <= %d", usecase.SignupGlobalDailyLimit, resendDailyAllowance/2)
+	}
+}
