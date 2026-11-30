@@ -2967,6 +2967,28 @@ to `@latest`.
   sooner: **a test that checks a default must look through something that
   sets nothing of its own**.
 
+- **The Resend cut-over on the box, 2026-11-30: three ways the box's state
+  disagreed with what we believed.**
+  - **A hand edit left half the old config.** The box's `deploy/.env` carried
+    `MAILPIT_API_URL` twice. Deleting one line left the other, plus
+    `SMTP_TLS_MODE=none`. With the new `SMTP_ADDR=smtp.resend.com:587` that
+    pairing would have sent the Resend credentials with TLS off. Nothing
+    failed loudly; only grepping the keys after the edit showed it.
+    `grep -c -E "^(SMTP_TLS_MODE|MAILPIT_API_URL)=" .env` must print `0`, and
+    it is now a step in `deploy/PROVISION.md` section 8. After a hand edit of
+    a config file, check the result, not the intention.
+  - **A deploy without `git pull` used the old Compose file.** The removed
+    `mailpit` service kept running, still holding live magic links, because
+    `deploy.sh` runs a plain `up -d` and only warns when the checkout is
+    behind. The fix was `git pull --ff-only`, then `docker compose -f
+    docker-compose.prod.yml up -d --remove-orphans`, then checking that
+    nothing listens on 8025. Ask the box what is running; do not infer it
+    from what the repository says should be.
+  - **A transient network failure looked like a code failure.** The admin
+    image build failed once on a `sum.golang.org` "stream error". Nothing in
+    the repository had changed; re-running the failed job fixed it. Read the
+    error before editing code.
+
 **A config value that nothing reads is a lie. A guard that names one thing while
 protecting another is worse. And a value that two places have to agree on, with
 nothing making them agree, is a lie waiting for someone to change one of
