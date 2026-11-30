@@ -1211,9 +1211,10 @@ the reasoning for each. The headlines:
 Production moved to `oink.my.id` on 2026-11-29 because Singtel Mobile Protect
 blocks Dynu's free names (`docs/LEARNING.md` pattern 3). The new name was
 blocked too on the day it was bought, as a newly registered domain; older
-`.my.id` names pass. A re-categorisation request goes to Palo Alto's URL
-filtering site (urlfiltering.paloaltonetworks.com). **Re-test from Singtel
-mobile after 2026-12-31**, about 32 days past registration:
+`.my.id` names pass. **Palo Alto refuses re-categorisation requests for
+newly registered domains** (and for "insufficient content"), so nothing can be
+filed before the name is 32 days old. **Re-test from Singtel mobile after
+2026-12-31**:
 
 ```bash
 curl -s -i http://oink.my.id/ | head -2   # a 302 to .../urlblock.php means still blocked
@@ -1221,6 +1222,12 @@ curl -s -i http://oink.my.id/ | head -2   # a 302 to .../urlblock.php means stil
 
 Until then, the two household members on Singtel use Wi-Fi, or turn Mobile
 Protect off in the My Singtel app.
+
+If it is still blocked then, look the name up in **Test A Site** at
+urlfiltering.paloaltonetworks.com. If the category is wrong, use **Request URL
+Category Change** below the result (suggest "Personal Sites and Blogs"; say it
+is a private household dashboard behind a sign-in). The risk rating itself
+cannot be requested, only the category.
 
 ### Mobile: eight things measured and deliberately left
 
