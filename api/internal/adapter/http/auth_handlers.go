@@ -3,6 +3,7 @@ package httpadapter
 import (
 	"context"
 	"net/http"
+	"time"
 
 	"github.com/andreasoentoro/hearth/api/internal/domain"
 	"github.com/andreasoentoro/hearth/api/internal/usecase"
@@ -117,6 +118,12 @@ type meResponseBody struct {
 	// caller. Every key is present, so the client never interprets an
 	// absence.
 	Features map[string]bool `json:"features"`
+	// PasswordResetUntil is when this session's chance to set a password
+	// without the current one ends, or null when it has none. Always sent,
+	// never omitted, so the client reads a closed window from null rather
+	// than from a missing key. Display-only: handleChangePassword decides
+	// from the session row, never from this.
+	PasswordResetUntil *time.Time `json:"passwordResetUntil"`
 }
 
 // buildMeResponse assembles the GET /auth/me bundle for one caller. It is
@@ -185,6 +192,7 @@ func completeSignIn(w http.ResponseWriter, r *http.Request, deps Deps, result us
 		MapDomainError(w, r, err)
 		return
 	}
+	body.PasswordResetUntil = result.PasswordResetUntil
 	csrfToken, _, err := deps.Tokens.NewToken()
 	if err != nil {
 		MapDomainError(w, r, err)
@@ -293,6 +301,7 @@ func handleMe(deps Deps) http.HandlerFunc {
 			MapDomainError(w, r, err)
 			return
 		}
+		body.PasswordResetUntil, _ = RequestPasswordReset(r)
 		WriteJSON(w, http.StatusOK, body)
 	}
 }

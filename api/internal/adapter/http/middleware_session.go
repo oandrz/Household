@@ -216,14 +216,16 @@ func requireSession(deps Deps) func(http.Handler) http.Handler {
 				UserID: record.UserID, HouseholdID: record.HouseholdID, Membership: membership,
 				Flags: flags, AuthVia: authViaSession, Today: today,
 			}
-			// The admin grant is put on the context from the same session
-			// record the scope is built from, so the two can never disagree
-			// about which session is speaking. It stays out of Scope
-			// because it isn't part of the caller's household identity --
-			// every downstream consumer of Scope (requireCapability,
-			// requireOwner, every handler) would otherwise gain a field
-			// that means nothing to it.
+			// The admin grant and the password-reset window are put on the
+			// context from the same session record the scope is built from,
+			// so they can never disagree about which session is speaking.
+			// They stay out of Scope because they aren't part of the
+			// caller's household identity -- every downstream consumer of
+			// Scope (requireCapability, requireOwner, every handler) would
+			// otherwise gain fields that mean nothing to it. Only this
+			// cookie branch sets them, so a token request has neither.
 			ctx = withAdminGrant(context.WithValue(ctx, scopeKey{}, scope), record.AdminGrantExpiresAt)
+			ctx = withPasswordReset(ctx, record.PasswordResetUntil)
 			ctx = withSessionHash(ctx, hash)
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})
