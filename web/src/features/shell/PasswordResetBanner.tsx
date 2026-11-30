@@ -8,6 +8,9 @@ import { isPasswordResetOpen } from "./passwordResetWindow";
 export function PasswordResetBanner() {
   const me = useMe();
   if (!me.data || !isPasswordResetOpen(me.data.passwordResetUntil, new Date())) return null;
+  // The same rule as YourSignInPanel: an account with no email has no
+  // password form to send anyone to.
+  if (me.data.user.email === "") return null;
   return (
     <p
       role="status"

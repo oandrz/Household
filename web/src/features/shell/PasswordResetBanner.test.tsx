@@ -10,9 +10,11 @@ afterEach(() => vi.unstubAllGlobals());
 
 const minutesFromNow = (m: number) => new Date(Date.now() + m * 60_000).toISOString();
 
-function renderBanner(passwordResetUntil: string | null) {
+function renderBanner(passwordResetUntil: string | null, email = "andreas@hearth.family") {
+  const me = meFixture({ passwordResetUntil });
+  me.user = { ...me.user, email };
   stubFetchRoutes({
-    "GET /api/v1/auth/me": { status: 200, body: meFixture({ passwordResetUntil }) },
+    "GET /api/v1/auth/me": { status: 200, body: me },
   });
   return renderWithRouter(<PasswordResetBanner />);
 }
@@ -40,6 +42,14 @@ describe("PasswordResetBanner", () => {
 
   it("renders nothing when there is no window", async () => {
     const { container, queryClient } = renderBanner(null);
+    await vi.waitFor(() => expect(queryClient.getQueryData(["me"])).toBeDefined());
+    expect(container).not.toHaveTextContent("one-time link");
+  });
+
+  // Settings hides the password form from an account with no email, so a
+  // banner pointing there would lead nowhere.
+  it("renders nothing for an account without an email, even with a window", async () => {
+    const { container, queryClient } = renderBanner(minutesFromNow(10), "");
     await vi.waitFor(() => expect(queryClient.getQueryData(["me"])).toBeDefined());
     expect(container).not.toHaveTextContent("one-time link");
   });
