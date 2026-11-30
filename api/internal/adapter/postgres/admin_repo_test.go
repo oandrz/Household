@@ -380,3 +380,89 @@ func TestAdminReauthReservationsMadeTogetherEachGetAPlaceInLine(t *testing.T) {
 		}
 	}
 }
+
+// TestGrantPasswordResetAndGrantAdminWriteOnlyTheirOwnColumn is the
+// one-column rule for the password-reset window: it sits beside the admin
+// grant, Extend and Touch, and none of the four may clear another's value.
+func TestGrantPasswordResetAndGrantAdminWriteOnlyTheirOwnColumn(t *testing.T) {
+	ctx := context.Background()
+	db := openTestDB(t)
+	users := postgres.NewUserRepo(db)
+	households := postgres.NewHouseholdRepo(db)
+	sessions := postgres.NewSessionRepo(db)
+
+	household, err := households.Create(ctx, domain.Household{Timezone: "UTC", Name: "Test", FamilyName: "Test", PrimaryCurrency: "SGD"})
+	if err != nil {
+		t.Fatalf("create household: %v", err)
+	}
+	user, err := users.Create(ctx, "reset@example.test", "", "Reset")
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+
+	tokenHash := []byte("a-32-byte-looking-token-hash-pwr")
+	if err := sessions.Create(ctx, tokenHash, user.ID, household.ID, time.Now().Add(time.Hour)); err != nil {
+		t.Fatalf("create session: %v", err)
+	}
+
+	fresh, err := sessions.ByTokenHash(ctx, tokenHash)
+	if err != nil {
+		t.Fatalf("ByTokenHash fresh: %v", err)
+	}
+	if fresh.PasswordResetUntil != nil {
+		t.Fatalf("PasswordResetUntil on a new session = %v, want nil", fresh.PasswordResetUntil)
+	}
+
+	adminUntil := time.Now().Add(30 * time.Minute).UTC().Truncate(time.Millisecond)
+	resetUntil := time.Now().Add(15 * time.Minute).UTC().Truncate(time.Millisecond)
+	if err := sessions.GrantAdmin(ctx, tokenHash, &adminUntil); err != nil {
+		t.Fatalf("GrantAdmin: %v", err)
+	}
+	if err := sessions.GrantPasswordReset(ctx, tokenHash, &resetUntil); err != nil {
+		t.Fatalf("GrantPasswordReset: %v", err)
+	}
+
+	read := func(step string) usecase.SessionRecord {
+		t.Helper()
+		record, err := sessions.ByTokenHash(ctx, tokenHash)
+		if err != nil {
+			t.Fatalf("ByTokenHash %s: %v", step, err)
+		}
+		return record
+	}
+	wantReset := func(step string) {
+		t.Helper()
+		got := read(step).PasswordResetUntil
+		if got == nil || !got.Equal(resetUntil) {
+			t.Fatalf("PasswordResetUntil %s = %v, want %v", step, got, resetUntil)
+		}
+	}
+
+	both := read("after both grants")
+	if both.AdminGrantExpiresAt == nil || !both.AdminGrantExpiresAt.Equal(adminUntil) {
+		t.Fatalf("admin grant = %v, want %v", both.AdminGrantExpiresAt, adminUntil)
+	}
+	wantReset("after both grants")
+
+	if err := sessions.GrantAdmin(ctx, tokenHash, nil); err != nil {
+		t.Fatalf("GrantAdmin(nil): %v", err)
+	}
+	wantReset("after clearing the admin grant")
+
+	if err := sessions.Extend(ctx, tokenHash, time.Now().Add(48*time.Hour)); err != nil {
+		t.Fatalf("Extend: %v", err)
+	}
+	wantReset("after Extend")
+
+	if err := sessions.Touch(ctx, tokenHash, time.Now()); err != nil {
+		t.Fatalf("Touch: %v", err)
+	}
+	wantReset("after Touch")
+
+	if err := sessions.GrantPasswordReset(ctx, tokenHash, nil); err != nil {
+		t.Fatalf("GrantPasswordReset(nil): %v", err)
+	}
+	if got := read("after clear").PasswordResetUntil; got != nil {
+		t.Fatalf("PasswordResetUntil after clear = %v, want nil", got)
+	}
+}

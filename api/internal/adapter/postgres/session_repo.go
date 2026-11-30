@@ -38,6 +38,7 @@ func (r *SessionRepo) ByTokenHash(ctx context.Context, tokenHash []byte) (usecas
 		ExpiresAt:           timeOf(row.ExpiresAt),
 		AdminGrantExpiresAt: timePtrOf(row.AdminGrantExpiresAt),
 		LastSeenAt:          timePtrOf(row.LastSeenAt),
+		PasswordResetUntil:  timePtrOf(row.PasswordResetUntil),
 	}, nil
 }
 
@@ -68,6 +69,19 @@ func (r *SessionRepo) GrantAdmin(ctx context.Context, tokenHash []byte, expiresA
 		TokenHash:           tokenHash,
 		AdminGrantExpiresAt: stamp,
 	}), "grant admin session")
+}
+
+// GrantPasswordReset writes only password_reset_until, for the same reason
+// GrantAdmin writes only its own column.
+func (r *SessionRepo) GrantPasswordReset(ctx context.Context, tokenHash []byte, until *time.Time) error {
+	var stamp pgtype.Timestamptz
+	if until != nil {
+		stamp = timestamptz(*until)
+	}
+	return translate(r.q.GrantPasswordResetSession(ctx, sqlcgen.GrantPasswordResetSessionParams{
+		TokenHash:          tokenHash,
+		PasswordResetUntil: stamp,
+	}), "grant password reset")
 }
 
 // Touch writes only last_seen_at -- see GrantAdmin's comment above for why

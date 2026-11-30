@@ -63,6 +63,10 @@ type SessionRecord struct {
 	// LastSeenAt is nil until the first Touch after migration 00013.
 	// Readers treat nil as "use CreatedAt" -- see the migration's comment.
 	LastSeenAt *time.Time
+	// PasswordResetUntil is nil unless this session began with a one-time
+	// sign-in link; until then a new password may be set without the
+	// current one.
+	PasswordResetUntil *time.Time
 }
 
 type SessionRepository interface {
@@ -75,6 +79,11 @@ type SessionRepository interface {
 	// clears it. It writes one column: session extension and this must not
 	// overwrite each other.
 	GrantAdmin(ctx context.Context, tokenHash []byte, expiresAt *time.Time) error
+	// GrantPasswordReset stamps the window in which this session may set a
+	// new password without the current one. A nil value clears it. It
+	// writes one column, password_reset_until: each session column has one
+	// writer so none can overwrite another's.
+	GrantPasswordReset(ctx context.Context, tokenHash []byte, until *time.Time) error
 	// Touch records that the session was used at `at`. It writes one
 	// column, last_seen_at, and must not be folded into Extend or
 	// GrantAdmin: each of the three owns its column so none can overwrite

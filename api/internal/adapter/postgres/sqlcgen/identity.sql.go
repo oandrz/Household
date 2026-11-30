@@ -564,7 +564,7 @@ func (q *Queries) GetLiveInviteForEmail(ctx context.Context, arg GetLiveInviteFo
 }
 
 const getLiveSession = `-- name: GetLiveSession :one
-SELECT id, user_id, household_id, expires_at, admin_grant_expires_at, last_seen_at FROM sessions
+SELECT id, user_id, household_id, expires_at, admin_grant_expires_at, last_seen_at, password_reset_until FROM sessions
 WHERE token_hash = $1 AND revoked_at IS NULL AND expires_at > now()
 `
 
@@ -575,6 +575,7 @@ type GetLiveSessionRow struct {
 	ExpiresAt           pgtype.Timestamptz
 	AdminGrantExpiresAt pgtype.Timestamptz
 	LastSeenAt          pgtype.Timestamptz
+	PasswordResetUntil  pgtype.Timestamptz
 }
 
 func (q *Queries) GetLiveSession(ctx context.Context, tokenHash []byte) (GetLiveSessionRow, error) {
@@ -587,6 +588,7 @@ func (q *Queries) GetLiveSession(ctx context.Context, tokenHash []byte) (GetLive
 		&i.ExpiresAt,
 		&i.AdminGrantExpiresAt,
 		&i.LastSeenAt,
+		&i.PasswordResetUntil,
 	)
 	return i, err
 }
@@ -739,6 +741,21 @@ type GrantAdminSessionParams struct {
 // the grant, so neither can silently undo the other.
 func (q *Queries) GrantAdminSession(ctx context.Context, arg GrantAdminSessionParams) error {
 	_, err := q.db.Exec(ctx, grantAdminSession, arg.TokenHash, arg.AdminGrantExpiresAt)
+	return err
+}
+
+const grantPasswordResetSession = `-- name: GrantPasswordResetSession :exec
+UPDATE sessions SET password_reset_until = $2 WHERE token_hash = $1
+`
+
+type GrantPasswordResetSessionParams struct {
+	TokenHash          []byte
+	PasswordResetUntil pgtype.Timestamptz
+}
+
+// One column, deliberately, for the same reason as GrantAdminSession.
+func (q *Queries) GrantPasswordResetSession(ctx context.Context, arg GrantPasswordResetSessionParams) error {
+	_, err := q.db.Exec(ctx, grantPasswordResetSession, arg.TokenHash, arg.PasswordResetUntil)
 	return err
 }
 

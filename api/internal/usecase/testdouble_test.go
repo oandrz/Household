@@ -392,6 +392,7 @@ type sessionRow struct {
 	Revoked             bool
 	AdminGrantExpiresAt *time.Time
 	LastSeenAt          *time.Time
+	PasswordResetUntil  *time.Time
 }
 
 type sessionDouble struct {
@@ -429,6 +430,7 @@ func (d *sessionDouble) ByTokenHash(_ context.Context, tokenHash []byte) (usecas
 		ExpiresAt:           row.ExpiresAt,
 		AdminGrantExpiresAt: row.AdminGrantExpiresAt,
 		LastSeenAt:          row.LastSeenAt,
+		PasswordResetUntil:  row.PasswordResetUntil,
 	}, nil
 }
 
@@ -445,6 +447,15 @@ func (d *sessionDouble) Extend(_ context.Context, tokenHash []byte, expiresAt ti
 func (d *sessionDouble) GrantAdmin(_ context.Context, tokenHash []byte, expiresAt *time.Time) error {
 	if row, ok := d.rows[string(tokenHash)]; ok {
 		row.AdminGrantExpiresAt = expiresAt
+	}
+	return nil
+}
+
+// GrantPasswordReset mirrors the real repository's one-column write: it
+// touches neither ExpiresAt nor the admin grant.
+func (d *sessionDouble) GrantPasswordReset(_ context.Context, tokenHash []byte, until *time.Time) error {
+	if row, ok := d.rows[string(tokenHash)]; ok {
+		row.PasswordResetUntil = until
 	}
 	return nil
 }

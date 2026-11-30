@@ -366,6 +366,7 @@ type Session struct {
 	RevokedAt           pgtype.Timestamptz
 	AdminGrantExpiresAt pgtype.Timestamptz
 	LastSeenAt          pgtype.Timestamptz
+	PasswordResetUntil  pgtype.Timestamptz
 }
 
 type Signup struct {
