@@ -1384,9 +1384,10 @@ type TouchSessionParams struct {
 	LastSeenAt pgtype.Timestamptz
 }
 
-// One column, the same rule ExtendSession and GrantAdminSession follow:
-// expires_at, admin_grant_expires_at and last_seen_at are each written by
-// exactly one statement, so none can silently undo another.
+// One column, the same rule ExtendSession, GrantAdminSession and
+// GrantPasswordResetSession follow: expires_at, admin_grant_expires_at,
+// last_seen_at and password_reset_until are each written by exactly one
+// statement, so none can silently undo another.
 func (q *Queries) TouchSession(ctx context.Context, arg TouchSessionParams) error {
 	_, err := q.db.Exec(ctx, touchSession, arg.TokenHash, arg.LastSeenAt)
 	return err

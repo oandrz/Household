@@ -117,9 +117,10 @@ UPDATE sessions SET admin_grant_expires_at = $2 WHERE token_hash = $1;
 UPDATE sessions SET password_reset_until = $2 WHERE token_hash = $1;
 
 -- name: TouchSession :exec
--- One column, the same rule ExtendSession and GrantAdminSession follow:
--- expires_at, admin_grant_expires_at and last_seen_at are each written by
--- exactly one statement, so none can silently undo another.
+-- One column, the same rule ExtendSession, GrantAdminSession and
+-- GrantPasswordResetSession follow: expires_at, admin_grant_expires_at,
+-- last_seen_at and password_reset_until are each written by exactly one
+-- statement, so none can silently undo another.
 UPDATE sessions SET last_seen_at = $2 WHERE token_hash = $1;
 
 -- name: RevokeSessionByToken :exec

@@ -85,9 +85,9 @@ type SessionRepository interface {
 	// writer so none can overwrite another's.
 	GrantPasswordReset(ctx context.Context, tokenHash []byte, until *time.Time) error
 	// Touch records that the session was used at `at`. It writes one
-	// column, last_seen_at, and must not be folded into Extend or
-	// GrantAdmin: each of the three owns its column so none can overwrite
-	// another's. Callers throttle it (middleware_session.go); the
+	// column, last_seen_at, and must not be folded into Extend, GrantAdmin
+	// or GrantPasswordReset: each of the four owns its column so none can
+	// overwrite another's. Callers throttle it (middleware_session.go); the
 	// repository does not.
 	Touch(ctx context.Context, tokenHash []byte, at time.Time) error
 	// Prune deletes sessions revoked or expired before `before`, except each

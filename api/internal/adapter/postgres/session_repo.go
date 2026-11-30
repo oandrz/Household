@@ -85,7 +85,8 @@ func (r *SessionRepo) GrantPasswordReset(ctx context.Context, tokenHash []byte, 
 }
 
 // Touch writes only last_seen_at -- see GrantAdmin's comment above for why
-// each of the session's three timestamps has its own one-column statement.
+// each of the session's four timestamps (expires_at, admin_grant_expires_at,
+// last_seen_at, password_reset_until) has its own one-column statement.
 func (r *SessionRepo) Touch(ctx context.Context, tokenHash []byte, at time.Time) error {
 	return translate(r.q.TouchSession(ctx, sqlcgen.TouchSessionParams{
 		TokenHash:  tokenHash,
