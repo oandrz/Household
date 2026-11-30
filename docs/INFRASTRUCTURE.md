@@ -17,8 +17,9 @@ needed, this says where it lives.
 |---|---|---|---|
 | **Hetzner Cloud** | The server. CX23, Falkenstein, Ubuntu 26.04, `5.75.239.188` | ~$7.07/mo + ~$0.60 IPv4 | The site is down. Rebuild elsewhere with `deploy/PROVISION.md` and restore the newest backup. Data loss is bounded by the last nightly dump |
 | **Cloudflare R2** | Backup storage, bucket `hearth-backups` | $0 — 10 GB free tier | **No new backups, and the existing ones are gone.** The most serious entry here. Point `RCLONE_REMOTE` at any other S3-compatible store; nothing else changes |
-| **Niagahoster** (PT Web Media Technology Indonesia) | Registrar and DNS for `oink.my.id`, the production domain since 2026-11-29. Registered for three years | Rp16.900 the first year, ~Rp27.900/yr after (~S$2.30) | **The site is unreachable by name, TLS renewal fails, and every link already mailed points nowhere.** Expires **2029-11-29**: renew before then. A lapsed domain can be re-registered by someone else, who then receives every old link's traffic. The domain accepts `TXT` records, so the ADR 3 mail switch is now possible |
+| **Niagahoster** (PT Web Media Technology Indonesia) | Registrar and DNS for `oink.my.id`, the production domain since 2026-11-29. Registered for three years | Rp16.900 the first year, ~Rp27.900/yr after (~S$2.30) | **The site is unreachable by name, TLS renewal fails, and every link already mailed points nowhere.** Expires **2029-11-29**: renew before then. A lapsed domain can be re-registered by someone else, who then receives every old link's traffic. The domain accepts `TXT` records, which is what let mail move to Resend (below). Once the owner has published Resend's DKIM and SPF records here (part of the Resend cut-over), losing the DNS host also stops mail from verifying |
 | **Dynu** | DNS for `oink.mywire.org`, the previous production name (free DDNS hostname). Since 2026-11-29 Caddy only redirects it to `oink.my.id` | $0 | Old bookmarks and links mailed before 2026-11-29 stop working; nothing else. **Why it was replaced:** carrier security filters block the whole dynamic-DNS category. On Singtel mobile with Mobile Protect, `https://` showed an expired self-signed `CN=singtel.com` certificate, and `http://` showed a block page |
+| **Resend** (SMTP relay) | Sends every email Hearth sends: sign-in links, sign-up links, invites. The API talks SMTP to `smtp.resend.com:587` over mandatory TLS (`SMTP_ADDR`, `SMTP_USERNAME=resend`, `SMTP_PASSWORD` = the API key, `SMTP_FROM="Hearth <noreply@oink.my.id>"`). The sending domain `oink.my.id` must be verified in Resend, with the DNS records Resend shows published at Niagahoster. Replaces Mailpit in production at the cut-over; the code and config changed 2026-11-30 ([ADR 3](adr/0003-mail-stays-on-the-box.md), amended). **The owner does the cut-over by hand after merge** (account, DNS, key in `deploy/.env`); until then the box still has the old settings | $0 on the free plan: **100 emails a day and 3,000 a month**. Sign-up mail is capped at 49 a day and 2 requests per IP per hour, which leaves room for sign-in links but does not guarantee it: one network knowing one member's address can cause about 120 emails a day (48 sign-ups plus 72 sign-in links at 3 an hour), over the 100. Accepted at one household (the real-email spec's "Known risks") | **No email leaves: every sign-in and sign-up link stops arriving**, and email is the only way back into an account for a person without Telegram. Nothing errors loudly: the send is fire-and-forget, so check Resend's dashboard, not `/readyz`. The key lives only in the box's `deploy/.env` (below); a revoked key is replaced by creating a new one. Any SMTP relay works in its place by changing the four `SMTP_*` values, with no code change |
 | **Telegram** (Bot API) | The second delivery channel for sign-in and sign-up links, when a bot is configured — and, since 2026-09-08, chat commands (`/spend`, `/balance`…) on the same poller and the daily digest going the other way (one `sendMessage` per owner-with-Money chat per household per day, when `NUDGES_AT` is set). **One token, one poller:** Telegram gives each update to exactly one `getUpdates` caller, so a dev stack sharing the production token loses every message to the other consumer (`terminated by other getUpdates request`, seen 2026-09-08). Since then there are two bots: the production one, whose token lives only in `deploy/.env`, and `@HearthOinkDevBot`, whose token lives only in the developer's local `.env`. Changing `.env` needs `docker compose up -d api`; `restart` keeps the old environment. Outbound only — the API long-polls `api.telegram.org`; there is no webhook and nothing new faces the internet | $0 — free, with no per-message charge and no domain, DNS record, business verification or legal entity required. That is the whole reason it was chosen over WhatsApp and SMS ([ADR 4](adr/0004-telegram-as-a-second-delivery-channel.md)) | **Telegram sign-in stops. Email sign-in is unaffected, and sessions already issued are unaffected** — no session depends on Telegram once it exists, because Telegram only ever carried the link. `POST /api/v1/auth/telegram/start` answers `404` and the sign-in screen hides the control, so the degradation is a missing button rather than a broken one. **Was not on the box on 2026-09-01**; by 2026-09-08 the local `deploy/.env` copy sets both values and something else polls the token, so this may no longer be true — verify on the box before relying on either reading |
 | **OpenRouter** (OpenAI-dialect chat API) | Reads a plain sentence sent to the Telegram bot into an expense or income the person then confirms with `/yes` (`api/internal/adapter/openrouter`, ADR 8 stage 5b), through a gateway to open-weight models. **Optional and off by default**: built only when `OPENROUTER_API_KEY` and `OPENROUTER_MODEL` are both set. Plain `net/http`, no SDK; one forced tool call per sentence; up to three model ids tried in order; 30 s timeout. (Claude through the Anthropic API was the first implementation, for one day on 2026-09-08; the owner's first call was refused for lack of credits and they chose free models instead, so that adapter and its SDK are gone) | $0 on a model whose id ends `:free` (rate-limited, and the free list changes month to month — hence the model is configuration, not code); otherwise cents per thousand sentences on the cheap paid ones. Configured on the owner's machine on 2026-09-08 with a free model; not on the box | Same as the Anthropic row: free text stops, everything else is untouched. A free model that is withdrawn answers with an error the log names (`openrouter chat.completions: 404 …`), and the fix is a new `OPENROUTER_MODEL` in `.env` |
 | **Let's Encrypt** | TLS certificates, via Caddy's ACME HTTP-01 | $0 | Certificates stop renewing after ~90 days. Caddy can point at another ACME CA |
@@ -43,7 +44,7 @@ them:
 
 Everything the build pulls in is pinned to an exact version on purpose, and
 Dependabot is what moves the pins: every action in `ci.yml` (to a commit);
-Caddy, Postgres and Mailpit in `deploy/docker-compose.prod.yml` (to a digest);
+Caddy and Postgres in `deploy/docker-compose.prod.yml` (to a digest);
 and every base image on a `FROM` line in `api/Dockerfile` and `web/Dockerfile`
 (to an exact version and its digest). A pin changes nothing on the box until
 the next `deploy.sh` run.
@@ -71,10 +72,12 @@ per-message price to grow into, which is exactly the property WhatsApp lost on
 | `POSTGRES_PASSWORD` | `deploy/.env` on the box, mode 600 | Yes, sort of — it is only needed to talk to the *existing* database. A restore into a fresh Postgres uses a new one |
 | healthchecks.io ping URLs (`HC_PING_URL`, `HC_DISK_PING_URL`) | `/home/deploy/hearth-backup.env` on the box, mode 600 | Yes — create a new check |
 | SSH private key | The operator's laptop, `~/.ssh/hearth_prod` | Yes — replace it through Hetzner's console |
+| `SMTP_PASSWORD` (the Resend API key; `SMTP_USERNAME` is the literal `resend`) | `deploy/.env` on the box, mode 600, typed in by the owner. Never in the repo | Yes — create a new key in Resend and replace the line; `docker compose up -d api` to apply it |
 | `TELEGRAM_BOT_TOKEN` | `deploy/.env` on the box, mode 600, beside `POSTGRES_PASSWORD` (and `.env` locally — gitignored, never committed). Placeholder lines only in `.env.example` and `deploy/.env.example` | Yes — in Telegram, `@BotFather` → `/mybots` → the bot → **API Token** → **Revoke current token** issues a new one. It travels with `TELEGRAM_BOT_USERNAME`, which is not a secret; `config.Load` refuses to boot if exactly one of the two is set |
 | `OPENROUTER_API_KEY` (travels with `OPENROUTER_MODEL`, which is not a secret) | `.env` on the owner's machine (gitignored) since 2026-09-08; not on the box. When it is: `deploy/.env`, mode 600, beside the other secrets. Placeholder lines in both `.env.example` files. **Passed into the dev `api` container by name in `docker-compose.yml`** — production's `env_file` reads `.env` whole, the dev file does not (LEARNING j). `config.Load` refuses a key without a model and a model without a key | Yes — revoke at openrouter.ai/settings/keys and issue a new one. **What it can do if it leaks:** spend whatever credit the OpenRouter account holds (nothing, on free models) until revoked; it grants nothing in Hearth. The adapter never logs it, and its errors carry the status and the provider's message only — no URL, no request id | Yes — revoke in the Anthropic console and issue a new one. **What it can do if it leaks:** spend money on the leaker's requests until revoked; it grants nothing in Hearth. The adapter never logs it and its errors carry no URL |
 | `hearth_readonly` password (inside `DATABASE_READONLY_URL`) | `deploy/.env` on the box, mode 600, beside `POSTGRES_PASSWORD`. **Not set on the box today** — the browse ships dark; the line is commented out in `deploy/.env.example` until an operator runs `PROVISION.md` section 10 | Yes, easily — it only talks to the *existing* database, and `ALTER ROLE hearth_readonly PASSWORD '<new>'` sets a new one in one statement; losing it costs one admin panel and nothing else. **What it can do if it leaks:** `SELECT` every table in `public` — every household's accounts, balances and transactions. **What it cannot:** write anything at all, and reach the database from off the box, since Postgres is never published (the Hetzner firewall allows 22/80/443 only, and the container publishes no port). So the exposure is bounded by already having a shell here, at which point `DATABASE_URL` in the same file is the larger problem |
 | Hetzner / Cloudflare / Niagahoster / Dynu / GitHub logins | The operator's password manager | Yes — all send password resets to the operator's email |
+| Resend account login | The operator's password manager, with two-factor sign-in turned on | Yes — Resend sends a password reset to the operator's email. **Why it matters more than it looks:** Resend's dashboard (Emails) can show each sent message, including sign-in links that are still valid for up to 15 minutes, so this login is a way into any account whose link was just sent. Keep **click tracking and open tracking off** in Resend: click tracking rewrites every link to go through Resend first, which would break the one-time links and put each one through a third party |
 
 **There are two ways to turn Telegram off, and they degrade differently.**
 Reach for the second unless you are actually responding to a leaked token.
@@ -167,14 +170,17 @@ Worth knowing exactly, because the answer is short:
 2. **A heartbeat ping to healthchecks.io** — a URL fetch, no content.
 3. **Certificate requests to Let's Encrypt** — the hostname only.
 4. **Image pulls from GHCR**, on deploy.
-5. **Telegram, if and only if a bot is configured** — and this one is different
-   in kind from the four above it, so it is worth stating flatly:
-   **Telegram sees every sign-in and sign-up link sent over it.** The others
+5. **Email to Resend, once the owner completes the cut-over** — every
+   sign-in, sign-up and invite message, each carrying a working link. Like
+   Telegram below, this one carries links that grant an account.
+6. **Telegram, if and only if a bot is configured** — and this one, like email,
+   is different in kind from the four above it, so it is worth stating flatly:
+   **Telegram sees every sign-in and sign-up link sent over it.** The first four
    leak ciphertext, a hostname, or nothing. This one puts a third party on the
-   authentication and recovery path, in the same way Mailpit's inbox already
-   does for whoever can reach it — every link that travels this way grants an
-   account. It is accepted for the same reason Mailpit is: the alternative, until
-   the ADR 3 mail switch is made, is no delivery at all. What bounds it is that the links
+   authentication and recovery path, in the same way Resend and the recipient's
+   mail provider are on it for email — every link that travels this way grants an
+   account. It is accepted for the same reason: the alternative is no delivery
+   at all. What bounds it is that the links
    are short-lived and single-use (15 minutes for a magic link, 24 hours for a
    sign-up), that nothing else about the household ever crosses this channel —
    no balances, no names, no household id, only a URL — and that the chat is
@@ -183,20 +189,23 @@ Worth knowing exactly, because the answer is short:
    change is not deployed there and no bot is configured — so this line
    describes a capability rather than traffic.
 
-**Mail does not leave the box at all** ([ADR 3](adr/0003-mail-stays-on-the-box.md)).
-Sign-up links, invites and magic links land in Mailpit and are read either
-through the operator's `/admin/mail` (once `3eddbe2` is deployed — see below)
-or, as the fallback for when that reader itself is broken, by hand over an SSH
-tunnel. Mailpit's UI is bound to `127.0.0.1:8025` and never `0.0.0.0`,
-because that inbox is a complete authentication bypass — every link in it grants
-an account with no password.
+**Email now leaves the box, to Resend** ([ADR 3](adr/0003-mail-stays-on-the-box.md),
+amended 2026-11-30). Sign-up links, invites and magic links go over SMTP with
+mandatory TLS to `smtp.resend.com`, and each carries a working sign-in or
+sign-up URL, so Resend and the recipient's mail provider can see (and Resend
+logs) links that grant an account. That is the price of delivery. What bounds
+it: links are single-use and time-limited, and nothing else about the household
+(no balances, no names) is in the mail. Mailpit is development only; once the
+owner's cut-over is done (including removing the old `mailpit` container) there
+is no inbox on the box. After it the box sends through Resend; **until then the live box still runs the old Mailpit setup.**
 
 ## Known gaps
 
 - **The install is two-person, and Telegram narrows that without closing it.**
-  Nobody outside can sign up or recover an account without the operator relaying
-  a link out of Mailpit by hand — *unless a Telegram bot is configured*, which
-  on this box it is not. Configuring one (two `.env` values, a restart of a
+  Before the Resend cut-over, nobody outside could sign up or recover an account
+  without the operator relaying a link out of Mailpit by hand. Once the owner
+  completes the cut-over, email reaches real inboxes and that gap closes
+  (a Telegram bot, which is not configured on this box, was the other way). Configuring one (two `.env` values, a restart of a
   build carrying migration `00011`) makes **sign-up and magic-link recovery**
   self-service for a stranger with a Telegram account. It does **not** make
   **invites** self-service: invites deliberately stay on email in this slice,
@@ -204,8 +213,8 @@ an account with no password.
   ([ADR 4](adr/0004-telegram-as-a-second-delivery-channel.md)). ADR 3's exit
   condition was amended on 2026-09-01 for exactly this reason — "a third person
   needs an email" stopped being the trigger once a third person could arrive
-  without one. The mail fix is unchanged: a ~US$11/year domain plus four values
-  in `.env`, no code.
+  without one. That fix is now built: the domain exists and mail goes through Resend
+  (see the Resend row).
 - **Telegram sign-in was walked on 2026-09-01 and passed**, against a real
   BotFather bot on a developer machine — both the stranger path (a household
   created from a chat, with a NULL-email owner and a bound `chat_id`) and the
@@ -269,8 +278,10 @@ an account with no password.
   what this feature proved about its own narrowing.
 - **The outbound message inspector merged on 2026-09-04 (`3eddbe2`, PR #17)
   and adds no new external service either.** `MAILPIT_API_URL` points the operator's
-  `/admin/mail` screen at Mailpit's own HTTP API — Mailpit already runs on
-  this box for SMTP, and this reads the same store rather than opening
+  `/admin/mail` screen at Mailpit's own HTTP API. *(Historical, 2026-09-04:
+  Mailpit then ran on the box. From 2026-11-30 production has no Mailpit, so
+  this variable stays unset there and the screen says it is not configured;
+  it works in development only.)* It reads the same store rather than opening
   anything new; nothing new leaves the box. **Unset**, `config.OutboxEnabled()`
   is false, `Deps.AdminOutbox` is nil, and both admin routes answer
   `503 MAIL_INSPECTOR_NOT_CONFIGURED` naming the variable — never a silent
@@ -279,6 +290,5 @@ an account with no password.
   the same as a half-set Telegram pair, so a typo cannot present later as an
   unexplained `502` on one admin screen. **Not on the box today** — the
   branch is not deployed there yet; when it is, `deploy/.env.example`'s
-  `MAILPIT_API_URL=http://mailpit:8025` needs no Compose change, because
-  `api` already shares the `hearth` network with `mailpit` and already
-  declares `depends_on: mailpit`.
+  `MAILPIT_API_URL=http://mailpit:8025` needed no Compose change (this is no
+  longer true: the `mailpit` service has since been removed from production).

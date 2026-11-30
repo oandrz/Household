@@ -73,7 +73,7 @@ func giveEveryWayIn(t *testing.T, r revokeRepos, householdID, email, prefix stri
 	}); err != nil {
 		t.Fatalf("create token: %v", err)
 	}
-	if err := r.magic.Create(ctx, u.ID, w.magicLinkHash, later); err != nil {
+	if err := r.magic.Create(ctx, u.ID, w.magicLinkHash, later, usecase.LinkByEmail); err != nil {
 		t.Fatalf("create magic link: %v", err)
 	}
 	if w.openLinkID, err = r.links.Create(ctx, u.ID, []byte(prefix+"-open-nonce"), later); err != nil {
@@ -116,7 +116,7 @@ func assertNoWayIn(t *testing.T, r revokeRepos, w waysIn, wantChat bool) {
 	if _, err := r.tokens.ByTokenHash(ctx, w.tokenHash); !errors.Is(err, domain.ErrNotFound) {
 		t.Errorf("API token still live: %v", err)
 	}
-	if _, err := r.magic.Consume(ctx, w.magicLinkHash); !errors.Is(err, domain.ErrNotFound) {
+	if _, _, err := r.magic.Consume(ctx, w.magicLinkHash); !errors.Is(err, domain.ErrNotFound) {
 		t.Errorf("magic link still usable: %v", err)
 	}
 	// The database's clock, not this process's: expires_at is set from

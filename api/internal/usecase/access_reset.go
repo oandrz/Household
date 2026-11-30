@@ -57,22 +57,30 @@ func NewAccessResetService(d AccessResetDeps) *AccessResetService {
 // ChangePassword checks current, saves next, cuts every way in off -- the
 // session making this request too -- and answers a fresh session for this
 // browser. Fresh rather than kept: a stolen cookie is a copy of this
-// session, so keeping it would keep the thief in.
+// session, so keeping it would keep the thief in. The fresh session never
+// carries a password-reset window.
+//
+// skipCurrent says the edge has found this session inside its
+// password-reset window. Even then the check is skipped only when current
+// is empty: a typed current password is always checked, so a wrong one is
+// refused and counted exactly as without the window.
 //
 // The new password is validated before anything else, so a refused one
 // costs no guess and no hash. The save comes before the revoke, so a session
 // minted with the old password in between is caught.
-func (s *AccessResetService) ChangePassword(ctx context.Context, userID, householdID, current, next string) (SignInResult, error) {
+func (s *AccessResetService) ChangePassword(ctx context.Context, userID, householdID, current, next string, skipCurrent bool) (SignInResult, error) {
 	if err := validatePassword(next); err != nil {
 		return SignInResult{}, err
 	}
-	switch err := s.d.Reauth.Verify(ctx, userID, current); {
-	case errors.Is(err, domain.ErrInvalidCredentials):
-		return SignInResult{}, ErrCurrentPasswordWrong
-	case errors.Is(err, domain.ErrAdminLocked):
-		return SignInResult{}, ErrPasswordChecksLocked
-	case err != nil:
-		return SignInResult{}, err
+	if !(skipCurrent && current == "") {
+		switch err := s.d.Reauth.Verify(ctx, userID, current); {
+		case errors.Is(err, domain.ErrInvalidCredentials):
+			return SignInResult{}, ErrCurrentPasswordWrong
+		case errors.Is(err, domain.ErrAdminLocked):
+			return SignInResult{}, ErrPasswordChecksLocked
+		case err != nil:
+			return SignInResult{}, err
+		}
 	}
 	user, err := s.d.Users.ByID(ctx, userID)
 	if err != nil {

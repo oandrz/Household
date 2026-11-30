@@ -38,6 +38,7 @@ func (r *SessionRepo) ByTokenHash(ctx context.Context, tokenHash []byte) (usecas
 		ExpiresAt:           timeOf(row.ExpiresAt),
 		AdminGrantExpiresAt: timePtrOf(row.AdminGrantExpiresAt),
 		LastSeenAt:          timePtrOf(row.LastSeenAt),
+		PasswordResetUntil:  timePtrOf(row.PasswordResetUntil),
 	}, nil
 }
 
@@ -70,8 +71,22 @@ func (r *SessionRepo) GrantAdmin(ctx context.Context, tokenHash []byte, expiresA
 	}), "grant admin session")
 }
 
+// GrantPasswordReset writes only password_reset_until, for the same reason
+// GrantAdmin writes only its own column.
+func (r *SessionRepo) GrantPasswordReset(ctx context.Context, tokenHash []byte, until *time.Time) error {
+	var stamp pgtype.Timestamptz
+	if until != nil {
+		stamp = timestamptz(*until)
+	}
+	return translate(r.q.GrantPasswordResetSession(ctx, sqlcgen.GrantPasswordResetSessionParams{
+		TokenHash:          tokenHash,
+		PasswordResetUntil: stamp,
+	}), "grant password reset")
+}
+
 // Touch writes only last_seen_at -- see GrantAdmin's comment above for why
-// each of the session's three timestamps has its own one-column statement.
+// each of the session's four timestamps (expires_at, admin_grant_expires_at,
+// last_seen_at, password_reset_until) has its own one-column statement.
 func (r *SessionRepo) Touch(ctx context.Context, tokenHash []byte, at time.Time) error {
 	return translate(r.q.TouchSession(ctx, sqlcgen.TouchSessionParams{
 		TokenHash:  tokenHash,

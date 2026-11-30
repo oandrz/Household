@@ -423,9 +423,11 @@ func TestSignInRejectsAnOversizedBody(t *testing.T) {
 func TestSignUpAnswersIdenticallyForEveryAddress(t *testing.T) {
 	env := newTestEnv(t)
 
-	// The seeded household's owner address exists; the other two do not.
-	for _, email := range []string{usecase.AndreasEmail, "stranger@example.test", "another@example.test"} {
-		rec := env.do(http.MethodPost, "/api/v1/auth/sign-up", map[string]string{"email": email})
+	// The seeded household's owner address exists; the other does not. Each
+	// request comes from its own client address, so the per-IP limit (2 an
+	// hour) never answers a 429 here.
+	for i, email := range []string{usecase.AndreasEmail, "stranger@example.test"} {
+		rec := env.doFrom(fmt.Sprintf("192.0.2.%d:1234", i+1), http.MethodPost, "/api/v1/auth/sign-up", map[string]string{"email": email})
 		if rec.Code != http.StatusAccepted {
 			t.Fatalf("POST sign-up for %q = %d, want 202", email, rec.Code)
 		}
@@ -440,16 +442,13 @@ func TestSignUpAnswersIdenticallyForEveryAddress(t *testing.T) {
 }
 
 // TestSignUpStaysSilentPastTheRateLimit: repeating the same request past
-// the hourly limit must not change the answer. 5 attempts, not more:
-// env.do shares one fixed RemoteAddr (see
-// TestSignUpPassesThroughThePerIPLimiter's doc comment), so this loop
-// already spends this test's per-IP budget as well as the per-address one
-// it's actually testing -- a 6th call would hit the per-IP limiter instead
-// and prove nothing about the per-address limit.
+// the hourly limit must not change the answer. Every attempt comes from its
+// own client address: from one address the per-IP limiter would answer 429
+// first, and prove nothing about the per-address limit this test is about.
 func TestSignUpStaysSilentPastTheRateLimit(t *testing.T) {
 	env := newTestEnv(t)
 	for i := 0; i < 5; i++ {
-		rec := env.do(http.MethodPost, "/api/v1/auth/sign-up",
+		rec := env.doFrom(fmt.Sprintf("192.0.2.%d:1234", i+1), http.MethodPost, "/api/v1/auth/sign-up",
 			map[string]string{"email": "persistent@example.test"})
 		if rec.Code != http.StatusAccepted {
 			t.Fatalf("attempt %d = %d, want 202 -- a 429 here is an oracle in its own right", i, rec.Code)
@@ -469,12 +468,9 @@ func TestSignUpStaysSilentPastTheRateLimit(t *testing.T) {
 func TestSignUpPassesThroughThePerIPLimiter(t *testing.T) {
 	env := newTestEnv(t)
 
-	// signUpRequestsPerIPPerHour (router.go) is unexported, so its value is
-	// repeated here as a literal -- keep both in lockstep. Requests beyond
-	// signupPerHourLimit (3, per-address) for this one address are silently
-	// declined by SignupService.Request itself and still answer 202; only
-	// the per-IP limiter answers 429, past this count.
-	const perIPLimit = 5
+	// Only the per-IP limiter answers 429, past this count; the per-address
+	// limit (signupPerHourLimit) declines silently with a 202.
+	const perIPLimit = httpadapter.SignUpRequestsPerIPPerHour
 	for i := 0; i < perIPLimit; i++ {
 		rec := env.do(http.MethodPost, "/api/v1/auth/sign-up",
 			map[string]string{"email": "ip-limited@example.test"})
@@ -493,11 +489,11 @@ func TestSignUpPassesThroughThePerIPLimiter(t *testing.T) {
 // su.Use(requireFeature(...)) in the sign-up group, so a closed sign-up
 // route can't become an unmetered way to probe flag lookups.
 //
-// Five closed 404s alone can't tell "the limiter hasn't tripped yet" from
+// A few closed 404s alone can't tell "the limiter hasn't tripped yet" from
 // "requireFeature short-circuits before the limiter runs" -- both look
-// identical for five requests. The sixth tells them apart: if the limiter
-// is still outermost, its counter was already incremented by the first
-// five, so the sixth answers 429 (as
+// identical for that many requests. The next one tells them apart: if the limiter
+// is still outermost, its counter was already incremented by the earlier
+// ones, so the next answers 429 (as
 // TestSignUpPassesThroughThePerIPLimiter's open-signups version does). If
 // the two .Use() lines were swapped, every request would answer 404
 // forever, since requireFeature refuses before the limiter's counter sees
@@ -509,9 +505,7 @@ func TestClosedSignUpsStillCountAgainstTheIPLimiter(t *testing.T) {
 		t.Fatalf("SetGlobal: %v", err)
 	}
 
-	// Same perIPLimit as TestSignUpPassesThroughThePerIPLimiter, and the same
-	// reason for repeating the unexported constant's value as a literal.
-	const perIPLimit = 5
+	const perIPLimit = httpadapter.SignUpRequestsPerIPPerHour
 	for i := 0; i < perIPLimit; i++ {
 		rec := env.do(http.MethodPost, "/api/v1/auth/sign-up",
 			map[string]string{"email": "closed-ip-limited@example.test"})

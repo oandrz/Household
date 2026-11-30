@@ -520,6 +520,158 @@ func TestConsumingAMagicLinkSignsIn(t *testing.T) {
 	}
 }
 
+func TestConsumingAMagicLinkOpensAFifteenMinutePasswordResetWindow(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	if err := f.auth.RequestMagicLink(ctx, "andreas@hearth.family"); err != nil {
+		t.Fatalf("RequestMagicLink: %v", err)
+	}
+	token := f.mailer.lastMagicToken(t)
+	now := f.clock.Now()
+
+	result, err := f.auth.ConsumeMagicLink(ctx, token)
+	if err != nil {
+		t.Fatalf("ConsumeMagicLink: %v", err)
+	}
+	want := now.Add(15 * time.Minute)
+	if result.PasswordResetUntil == nil || !result.PasswordResetUntil.Equal(want) {
+		t.Fatalf("PasswordResetUntil = %v, want %v", result.PasswordResetUntil, want)
+	}
+	row, err := f.sessions.ByTokenHash(ctx, []byte("hash:"+result.SessionToken))
+	if err != nil {
+		t.Fatalf("ByTokenHash: %v", err)
+	}
+	if row.PasswordResetUntil == nil || !row.PasswordResetUntil.Equal(want) {
+		t.Fatalf("stored PasswordResetUntil = %v, want %v", row.PasswordResetUntil, want)
+	}
+}
+
+// The link is minted by the real TelegramAuthService over the same link
+// store the AuthService consumes from, so this fails if the Telegram path
+// ever records itself as email. A connected chat is not proof against a
+// stolen session: connecting one needs only a signed-in browser.
+func TestATelegramLinkSignsInWithoutAPasswordResetWindow(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	sender := newTelegramSenderDouble()
+	bot := usecase.NewTelegramAuthService(usecase.TelegramAuthDeps{
+		MagicLinks: f.magicLinks, Sender: sender, Clock: f.clock,
+		// Its own sequence starts far from the AuthService's, so the two
+		// never mint the same raw token into the shared store.
+		Tokens:  &seqTokens{n: 1000},
+		BaseURL: "http://localhost:5173",
+	})
+	if err := bot.SendSignIn(ctx, 4242, "user-andreas"); err != nil {
+		t.Fatalf("SendSignIn: %v", err)
+	}
+	message := sender.lastTo(4242)
+	_, token, found := strings.Cut(message, "token=")
+	if !found {
+		t.Fatalf("message carries no link: %q", message)
+	}
+	token, _, _ = strings.Cut(token, "\n")
+
+	result, err := f.auth.ConsumeMagicLink(ctx, token)
+	if err != nil {
+		t.Fatalf("ConsumeMagicLink: %v", err)
+	}
+	if result.SessionToken == "" {
+		t.Fatal("a Telegram link must still sign in")
+	}
+	assertNoPasswordResetWindow(t, f, result)
+}
+
+// Only a value this package wrote as email opens the window. A link from
+// before the channel was recorded comes back empty, and anything else is a
+// value nobody here constructed; both sign in with no window.
+func TestALinkWithAnUnrecognisedChannelSignsInWithoutAPasswordResetWindow(t *testing.T) {
+	for _, channel := range []usecase.LinkDelivery{"", "sms", "EMAIL"} {
+		t.Run(string(channel), func(t *testing.T) {
+			f := newFixture(t)
+			ctx := context.Background()
+			if err := f.magicLinks.Create(ctx, "user-andreas", []byte("hash:odd-link"),
+				f.clock.Now().Add(15*time.Minute), channel); err != nil {
+				t.Fatalf("Create: %v", err)
+			}
+
+			result, err := f.auth.ConsumeMagicLink(ctx, "odd-link")
+			if err != nil {
+				t.Fatalf("ConsumeMagicLink: %v", err)
+			}
+			if result.SessionToken == "" {
+				t.Fatal("the link must still sign in")
+			}
+			assertNoPasswordResetWindow(t, f, result)
+		})
+	}
+}
+
+// assertNoPasswordResetWindow checks both the answer and the stored session:
+// a window written to the row but left out of the answer would still let
+// the session skip the current password.
+func assertNoPasswordResetWindow(t *testing.T, f *fixture, result usecase.SignInResult) {
+	t.Helper()
+	if result.PasswordResetUntil != nil {
+		t.Fatalf("PasswordResetUntil = %v, want nil", result.PasswordResetUntil)
+	}
+	row, err := f.sessions.ByTokenHash(context.Background(), []byte("hash:"+result.SessionToken))
+	if err != nil {
+		t.Fatalf("ByTokenHash: %v", err)
+	}
+	if row.PasswordResetUntil != nil {
+		t.Fatalf("stored PasswordResetUntil = %v, want nil", row.PasswordResetUntil)
+	}
+}
+
+// failingGrantSessions is the session double with GrantPasswordReset broken,
+// to show a link sign-in whose window cannot be written hands out nothing.
+type failingGrantSessions struct{ *sessionDouble }
+
+func (failingGrantSessions) GrantPasswordReset(context.Context, []byte, *time.Time) error {
+	return errors.New("simulated write failure")
+}
+
+func TestALinkSignInWhoseWindowCannotBeWrittenHandsOutNoSession(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	auth := usecase.NewAuthService(usecase.AuthDeps{
+		Users: f.users, Members: f.members, Sessions: failingGrantSessions{f.sessions},
+		Attempts: f.attempts, MagicLinks: f.magicLinks, Mailer: f.mailer, Hasher: f.hasher,
+		Tokens: &seqTokens{}, Clock: f.clock, SessionTTL: 30 * 24 * time.Hour, BaseURL: "http://localhost:5173",
+	})
+	if err := auth.RequestMagicLink(ctx, "andreas@hearth.family"); err != nil {
+		t.Fatalf("RequestMagicLink: %v", err)
+	}
+
+	result, err := auth.ConsumeMagicLink(ctx, f.mailer.lastMagicToken(t))
+	if err == nil {
+		t.Fatal("ConsumeMagicLink succeeded although the window was never written")
+	}
+	if result.SessionToken != "" || result.PasswordResetUntil != nil {
+		t.Fatalf("result = %+v, want nothing handed out", result)
+	}
+}
+
+func TestPasswordSignInOpensNoPasswordResetWindow(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+
+	result, err := f.auth.SignIn(ctx, "andreas@hearth.family", "hunter2")
+	if err != nil {
+		t.Fatalf("SignIn: %v", err)
+	}
+	if result.PasswordResetUntil != nil {
+		t.Fatalf("PasswordResetUntil = %v, want nil", result.PasswordResetUntil)
+	}
+	row, err := f.sessions.ByTokenHash(ctx, []byte("hash:"+result.SessionToken))
+	if err != nil {
+		t.Fatalf("ByTokenHash: %v", err)
+	}
+	if row.PasswordResetUntil != nil {
+		t.Fatalf("stored PasswordResetUntil = %v, want nil", row.PasswordResetUntil)
+	}
+}
+
 func TestAMagicLinkCannotBeUsedTwice(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()

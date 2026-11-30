@@ -67,14 +67,19 @@ func (q *Queries) ClearFailures(ctx context.Context, householdID pgtype.UUID) er
 const consumeMagicLink = `-- name: ConsumeMagicLink :one
 UPDATE magic_links SET consumed_at = now()
 WHERE token_hash = $1 AND consumed_at IS NULL AND expires_at > now()
-RETURNING user_id
+RETURNING user_id, delivered_by
 `
 
-func (q *Queries) ConsumeMagicLink(ctx context.Context, tokenHash []byte) (pgtype.UUID, error) {
+type ConsumeMagicLinkRow struct {
+	UserID      pgtype.UUID
+	DeliveredBy *string
+}
+
+func (q *Queries) ConsumeMagicLink(ctx context.Context, tokenHash []byte) (ConsumeMagicLinkRow, error) {
 	row := q.db.QueryRow(ctx, consumeMagicLink, tokenHash)
-	var user_id pgtype.UUID
-	err := row.Scan(&user_id)
-	return user_id, err
+	var i ConsumeMagicLinkRow
+	err := row.Scan(&i.UserID, &i.DeliveredBy)
+	return i, err
 }
 
 const consumeUnusedMagicLinksForUser = `-- name: ConsumeUnusedMagicLinksForUser :exec
@@ -194,17 +199,23 @@ func (q *Queries) CreateInvite(ctx context.Context, arg CreateInviteParams) (pgt
 }
 
 const createMagicLink = `-- name: CreateMagicLink :exec
-INSERT INTO magic_links (user_id, token_hash, expires_at) VALUES ($1, $2, $3)
+INSERT INTO magic_links (user_id, token_hash, expires_at, delivered_by) VALUES ($1, $2, $3, $4)
 `
 
 type CreateMagicLinkParams struct {
-	UserID    pgtype.UUID
-	TokenHash []byte
-	ExpiresAt pgtype.Timestamptz
+	UserID      pgtype.UUID
+	TokenHash   []byte
+	ExpiresAt   pgtype.Timestamptz
+	DeliveredBy *string
 }
 
 func (q *Queries) CreateMagicLink(ctx context.Context, arg CreateMagicLinkParams) error {
-	_, err := q.db.Exec(ctx, createMagicLink, arg.UserID, arg.TokenHash, arg.ExpiresAt)
+	_, err := q.db.Exec(ctx, createMagicLink,
+		arg.UserID,
+		arg.TokenHash,
+		arg.ExpiresAt,
+		arg.DeliveredBy,
+	)
 	return err
 }
 
@@ -564,7 +575,7 @@ func (q *Queries) GetLiveInviteForEmail(ctx context.Context, arg GetLiveInviteFo
 }
 
 const getLiveSession = `-- name: GetLiveSession :one
-SELECT id, user_id, household_id, expires_at, admin_grant_expires_at, last_seen_at FROM sessions
+SELECT id, user_id, household_id, expires_at, admin_grant_expires_at, last_seen_at, password_reset_until FROM sessions
 WHERE token_hash = $1 AND revoked_at IS NULL AND expires_at > now()
 `
 
@@ -575,6 +586,7 @@ type GetLiveSessionRow struct {
 	ExpiresAt           pgtype.Timestamptz
 	AdminGrantExpiresAt pgtype.Timestamptz
 	LastSeenAt          pgtype.Timestamptz
+	PasswordResetUntil  pgtype.Timestamptz
 }
 
 func (q *Queries) GetLiveSession(ctx context.Context, tokenHash []byte) (GetLiveSessionRow, error) {
@@ -587,6 +599,7 @@ func (q *Queries) GetLiveSession(ctx context.Context, tokenHash []byte) (GetLive
 		&i.ExpiresAt,
 		&i.AdminGrantExpiresAt,
 		&i.LastSeenAt,
+		&i.PasswordResetUntil,
 	)
 	return i, err
 }
@@ -739,6 +752,21 @@ type GrantAdminSessionParams struct {
 // the grant, so neither can silently undo the other.
 func (q *Queries) GrantAdminSession(ctx context.Context, arg GrantAdminSessionParams) error {
 	_, err := q.db.Exec(ctx, grantAdminSession, arg.TokenHash, arg.AdminGrantExpiresAt)
+	return err
+}
+
+const grantPasswordResetSession = `-- name: GrantPasswordResetSession :exec
+UPDATE sessions SET password_reset_until = $2 WHERE token_hash = $1
+`
+
+type GrantPasswordResetSessionParams struct {
+	TokenHash          []byte
+	PasswordResetUntil pgtype.Timestamptz
+}
+
+// One column, deliberately, for the same reason as GrantAdminSession.
+func (q *Queries) GrantPasswordResetSession(ctx context.Context, arg GrantPasswordResetSessionParams) error {
+	_, err := q.db.Exec(ctx, grantPasswordResetSession, arg.TokenHash, arg.PasswordResetUntil)
 	return err
 }
 
@@ -1356,9 +1384,10 @@ type TouchSessionParams struct {
 	LastSeenAt pgtype.Timestamptz
 }
 
-// One column, the same rule ExtendSession and GrantAdminSession follow:
-// expires_at, admin_grant_expires_at and last_seen_at are each written by
-// exactly one statement, so none can silently undo another.
+// One column, the same rule ExtendSession, GrantAdminSession and
+// GrantPasswordResetSession follow: expires_at, admin_grant_expires_at,
+// last_seen_at and password_reset_until are each written by exactly one
+// statement, so none can silently undo another.
 func (q *Queries) TouchSession(ctx context.Context, arg TouchSessionParams) error {
 	_, err := q.db.Exec(ctx, touchSession, arg.TokenHash, arg.LastSeenAt)
 	return err

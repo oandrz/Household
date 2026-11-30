@@ -57,6 +57,7 @@ function me(overrides: { userId: string; displayName: string; role: "owner" | "l
     capabilities,
     spaces: [],
     isPlatformAdmin: false,
+    passwordResetUntil: null,
     features: {},
   };
 }

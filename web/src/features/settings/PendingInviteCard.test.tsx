@@ -48,6 +48,7 @@ const meBody: Me = {
   capabilities: ["money"],
   spaces: [],
   isPlatformAdmin: false,
+  passwordResetUntil: null,
   features: {},
 };
 

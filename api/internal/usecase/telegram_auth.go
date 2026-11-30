@@ -217,7 +217,7 @@ func (s *TelegramAuthService) sendSignIn(ctx context.Context, chatID int64, user
 	if err != nil {
 		return fmt.Errorf("generate magic link token: %w", err)
 	}
-	if err := s.d.MagicLinks.Create(ctx, userID, hash, s.d.Clock.Now().Add(magicLinkTTL)); err != nil {
+	if err := s.d.MagicLinks.Create(ctx, userID, hash, s.d.Clock.Now().Add(magicLinkTTL), LinkByTelegram); err != nil {
 		return fmt.Errorf("store magic link: %w", err)
 	}
 	return s.say(ctx, chatID, fmt.Sprintf(

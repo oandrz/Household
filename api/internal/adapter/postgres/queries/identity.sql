@@ -101,7 +101,7 @@ VALUES ($1, $2, $3, $4)
 RETURNING id;
 
 -- name: GetLiveSession :one
-SELECT id, user_id, household_id, expires_at, admin_grant_expires_at, last_seen_at FROM sessions
+SELECT id, user_id, household_id, expires_at, admin_grant_expires_at, last_seen_at, password_reset_until FROM sessions
 WHERE token_hash = $1 AND revoked_at IS NULL AND expires_at > now();
 
 -- name: ExtendSession :exec
@@ -112,10 +112,15 @@ UPDATE sessions SET expires_at = $2 WHERE token_hash = $1;
 -- the grant, so neither can silently undo the other.
 UPDATE sessions SET admin_grant_expires_at = $2 WHERE token_hash = $1;
 
+-- name: GrantPasswordResetSession :exec
+-- One column, deliberately, for the same reason as GrantAdminSession.
+UPDATE sessions SET password_reset_until = $2 WHERE token_hash = $1;
+
 -- name: TouchSession :exec
--- One column, the same rule ExtendSession and GrantAdminSession follow:
--- expires_at, admin_grant_expires_at and last_seen_at are each written by
--- exactly one statement, so none can silently undo another.
+-- One column, the same rule ExtendSession, GrantAdminSession and
+-- GrantPasswordResetSession follow: expires_at, admin_grant_expires_at,
+-- last_seen_at and password_reset_until are each written by exactly one
+-- statement, so none can silently undo another.
 UPDATE sessions SET last_seen_at = $2 WHERE token_hash = $1;
 
 -- name: RevokeSessionByToken :exec
@@ -125,12 +130,12 @@ UPDATE sessions SET revoked_at = now() WHERE token_hash = $1 AND revoked_at IS N
 UPDATE sessions SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL;
 
 -- name: CreateMagicLink :exec
-INSERT INTO magic_links (user_id, token_hash, expires_at) VALUES ($1, $2, $3);
+INSERT INTO magic_links (user_id, token_hash, expires_at, delivered_by) VALUES ($1, $2, $3, $4);
 
 -- name: ConsumeMagicLink :one
 UPDATE magic_links SET consumed_at = now()
 WHERE token_hash = $1 AND consumed_at IS NULL AND expires_at > now()
-RETURNING user_id;
+RETURNING user_id, delivered_by;
 
 -- name: PruneMagicLinks :execrows
 DELETE FROM magic_links WHERE expires_at < $1;

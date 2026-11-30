@@ -53,7 +53,7 @@ func TestChangePasswordSavesTheNewPasswordCutsOffEverythingAndIssuesAFreshSessio
 		t.Fatal(err)
 	}
 
-	got, err := f.svc.ChangePassword(context.Background(), f.userID, "household-1", "old-password-123", "new-password-456")
+	got, err := f.svc.ChangePassword(context.Background(), f.userID, "household-1", "old-password-123", "new-password-456", false)
 	if err != nil {
 		t.Fatalf("ChangePassword: %v", err)
 	}
@@ -107,7 +107,7 @@ func TestChangePasswordSavesBeforeItRevokes(t *testing.T) {
 		Hasher: &fakeHasher{}, Access: orderedRevoker{accessRevokerDouble: f.access, log: &log},
 		Sessions: f.sessions, Tokens: &seqTokens{}, Clock: clock, SessionTTL: time.Hour,
 	})
-	if _, err := svc.ChangePassword(context.Background(), f.userID, "household-1", "old-password-123", "new-password-456"); err != nil {
+	if _, err := svc.ChangePassword(context.Background(), f.userID, "household-1", "old-password-123", "new-password-456", false); err != nil {
 		t.Fatalf("ChangePassword: %v", err)
 	}
 	if len(log) != 2 || log[0] != "save" || log[1] != "revoke" {
@@ -117,7 +117,7 @@ func TestChangePasswordSavesBeforeItRevokes(t *testing.T) {
 
 func TestChangePasswordRefusesAShortNewPasswordBeforeCheckingAnything(t *testing.T) {
 	f := newResetFixture(t, &fakeHasher{})
-	_, err := f.svc.ChangePassword(context.Background(), f.userID, "household-1", "wrong", "short")
+	_, err := f.svc.ChangePassword(context.Background(), f.userID, "household-1", "wrong", "short", false)
 	if !errors.Is(err, usecase.ErrPasswordTooShort) {
 		t.Fatalf("err = %v, want ErrPasswordTooShort", err)
 	}
@@ -128,7 +128,7 @@ func TestChangePasswordRefusesAShortNewPasswordBeforeCheckingAnything(t *testing
 
 func TestChangePasswordWithTheWrongCurrentPasswordChangesNothing(t *testing.T) {
 	f := newResetFixture(t, &fakeHasher{})
-	_, err := f.svc.ChangePassword(context.Background(), f.userID, "household-1", "not-my-password", "new-password-456")
+	_, err := f.svc.ChangePassword(context.Background(), f.userID, "household-1", "not-my-password", "new-password-456", false)
 	if !errors.Is(err, usecase.ErrCurrentPasswordWrong) {
 		t.Fatalf("err = %v, want ErrCurrentPasswordWrong", err)
 	}
@@ -140,9 +140,9 @@ func TestChangePasswordWithTheWrongCurrentPasswordChangesNothing(t *testing.T) {
 func TestChangePasswordLocksAfterThreeWrongGuessesEvenForTheRightOne(t *testing.T) {
 	f := newResetFixture(t, &fakeHasher{})
 	for i := 0; i < 3; i++ {
-		_, _ = f.svc.ChangePassword(context.Background(), f.userID, "household-1", "guess", "new-password-456")
+		_, _ = f.svc.ChangePassword(context.Background(), f.userID, "household-1", "guess", "new-password-456", false)
 	}
-	_, err := f.svc.ChangePassword(context.Background(), f.userID, "household-1", "old-password-123", "new-password-456")
+	_, err := f.svc.ChangePassword(context.Background(), f.userID, "household-1", "old-password-123", "new-password-456", false)
 	if !errors.Is(err, usecase.ErrPasswordChecksLocked) {
 		t.Fatalf("err = %v, want ErrPasswordChecksLocked", err)
 	}
@@ -153,7 +153,7 @@ func TestChangePasswordLocksAfterThreeWrongGuessesEvenForTheRightOne(t *testing.
 
 func TestChangePasswordOnABusyHasherChangesNothingAndCountsNothing(t *testing.T) {
 	f := newResetFixture(t, busyHasher{})
-	_, err := f.svc.ChangePassword(context.Background(), f.userID, "household-1", "old-password-123", "new-password-456")
+	_, err := f.svc.ChangePassword(context.Background(), f.userID, "household-1", "old-password-123", "new-password-456", false)
 	if !errors.Is(err, usecase.ErrHasherBusy) {
 		t.Fatalf("err = %v, want ErrHasherBusy", err)
 	}
@@ -168,7 +168,7 @@ func TestChangePasswordOnABusyHasherChangesNothingAndCountsNothing(t *testing.T)
 func TestChangePasswordWhoseRevokeFailsSaysSoAndIssuesNoSession(t *testing.T) {
 	f := newResetFixture(t, &fakeHasher{})
 	f.access.failNext(errors.New("simulated transaction failure"))
-	got, err := f.svc.ChangePassword(context.Background(), f.userID, "household-1", "old-password-123", "new-password-456")
+	got, err := f.svc.ChangePassword(context.Background(), f.userID, "household-1", "old-password-123", "new-password-456", false)
 	if !errors.Is(err, usecase.ErrPasswordChangedAccessKept) {
 		t.Fatalf("err = %v, want ErrPasswordChangedAccessKept", err)
 	}
@@ -180,7 +180,7 @@ func TestChangePasswordWhoseRevokeFailsSaysSoAndIssuesNoSession(t *testing.T) {
 func TestChangePasswordKeepsTheChatOfAnAccountWithNoEmail(t *testing.T) {
 	f := newResetFixture(t, &fakeHasher{})
 	f.users.put(usecase.StoredUser{User: domain.User{ID: "user-tg"}, PasswordHash: "hashed:old-password-123"})
-	if _, err := f.svc.ChangePassword(context.Background(), "user-tg", "household-1", "old-password-123", "new-password-456"); err != nil {
+	if _, err := f.svc.ChangePassword(context.Background(), "user-tg", "household-1", "old-password-123", "new-password-456", false); err != nil {
 		t.Fatalf("ChangePassword: %v", err)
 	}
 	if len(f.access.calls) != 1 || f.access.calls[0].Chat != usecase.KeepChat {
@@ -258,12 +258,92 @@ func TestChangePasswordStillRevokesWhenTheCallerLeavesAfterTheSave(t *testing.T)
 		Sessions: f.sessions, Tokens: &seqTokens{}, Clock: clock, SessionTTL: time.Hour,
 	})
 
-	_, _ = svc.ChangePassword(ctx, f.userID, "household-1", "old-password-123", "new-password-456")
+	_, _ = svc.ChangePassword(ctx, f.userID, "household-1", "old-password-123", "new-password-456", false)
 
 	if f.storedHash(t) != "hashed:new-password-456" {
 		t.Fatalf("stored hash = %q, want the new password saved", f.storedHash(t))
 	}
 	if len(f.access.calls) != 1 {
 		t.Fatalf("revoke calls = %+v, want the cut-off to run although the caller left", f.access.calls)
+	}
+}
+
+// The edge decides whether the current password may be skipped; the service
+// only honours that decision, and only when no current password was typed.
+func TestChangePasswordMaySkipTheCurrentPasswordWhenTheEdgeSaysSo(t *testing.T) {
+	f := newResetFixture(t, &fakeHasher{})
+	if err := f.sessions.Create(context.Background(), []byte("old-session"), f.userID, "household-1",
+		time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := f.svc.ChangePassword(context.Background(), f.userID, "household-1", "", "new-password-456", true)
+	if err != nil {
+		t.Fatalf("ChangePassword: %v", err)
+	}
+	if f.storedHash(t) != "hashed:new-password-456" {
+		t.Fatalf("stored hash = %q, want the new password's", f.storedHash(t))
+	}
+	if len(f.access.calls) != 1 || f.access.calls[0].Chat != usecase.RevokeChat {
+		t.Fatalf("revoke calls = %+v, want one RevokeChat", f.access.calls)
+	}
+	if _, err := f.sessions.ByTokenHash(context.Background(), []byte("old-session")); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("the old session still works: %v", err)
+	}
+	if got.SessionToken == "" || got.UserID != f.userID || got.HouseholdID != "household-1" {
+		t.Fatalf("result = %+v, want a fresh session for this person and household", got)
+	}
+	if n := len(f.attempts.records); n != 0 {
+		t.Fatalf("the password check recorded %d attempts, want none: it should not have run", n)
+	}
+}
+
+func TestChangePasswordChecksAGivenCurrentPasswordEvenWhenItMaySkip(t *testing.T) {
+	f := newResetFixture(t, &fakeHasher{})
+	_, err := f.svc.ChangePassword(context.Background(), f.userID, "household-1", "not-my-password", "new-password-456", true)
+	if !errors.Is(err, usecase.ErrCurrentPasswordWrong) {
+		t.Fatalf("err = %v, want ErrCurrentPasswordWrong", err)
+	}
+	if f.storedHash(t) != "hashed:old-password-123" || len(f.access.calls) != 0 {
+		t.Fatalf("a wrong current password changed something: hash %q, revokes %+v", f.storedHash(t), f.access.calls)
+	}
+	if got := f.attempts.failureCount(f.userID); got != 1 {
+		t.Fatalf("failures counted = %d, want 1: a wrong guess counts even inside the window", got)
+	}
+}
+
+// An empty current password is only skippable when the edge allows it;
+// otherwise it is checked, and refused, like any other wrong guess.
+func TestChangePasswordChecksAnEmptyCurrentPasswordWhenTheEdgeDoesNotAllowTheSkip(t *testing.T) {
+	f := newResetFixture(t, &fakeHasher{})
+	_, err := f.svc.ChangePassword(context.Background(), f.userID, "household-1", "", "new-password-456", false)
+	if !errors.Is(err, usecase.ErrCurrentPasswordWrong) {
+		t.Fatalf("err = %v, want ErrCurrentPasswordWrong", err)
+	}
+	if f.storedHash(t) != "hashed:old-password-123" || len(f.access.calls) != 0 {
+		t.Fatalf("an empty current password changed something: hash %q, revokes %+v", f.storedHash(t), f.access.calls)
+	}
+	if got := f.attempts.failureCount(f.userID); got != 1 {
+		t.Fatalf("failures counted = %d, want 1", got)
+	}
+}
+
+// The fresh session after a change must not carry a reset window forward:
+// only a link sign-in opens one.
+func TestChangePasswordsFreshSessionHasNoResetWindow(t *testing.T) {
+	f := newResetFixture(t, &fakeHasher{})
+	got, err := f.svc.ChangePassword(context.Background(), f.userID, "household-1", "", "new-password-456", true)
+	if err != nil {
+		t.Fatalf("ChangePassword: %v", err)
+	}
+	if got.PasswordResetUntil != nil {
+		t.Fatalf("PasswordResetUntil = %v, want nil", got.PasswordResetUntil)
+	}
+	row, err := f.sessions.ByTokenHash(context.Background(), []byte("hash:"+got.SessionToken))
+	if err != nil {
+		t.Fatalf("ByTokenHash: %v", err)
+	}
+	if row.PasswordResetUntil != nil {
+		t.Fatalf("stored PasswordResetUntil = %v, want nil", row.PasswordResetUntil)
 	}
 }

@@ -94,6 +94,7 @@ function meFixture(spaces: Space[], overrides: Partial<Me> = {}): Me {
     capabilities: ["calendar", "chores", "money", "marriage"],
     spaces,
     isPlatformAdmin: false,
+    passwordResetUntil: null,
     features: {},
     ...overrides,
   };

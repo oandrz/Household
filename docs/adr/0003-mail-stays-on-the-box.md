@@ -1,14 +1,17 @@
-# 3. Mail stays on the box until a real domain exists
+# 3. Mail stays on the box until a real domain exists (superseded 2026-11-30: mail now goes through Resend)
 
-**Status:** Accepted — 2026-08-12. Explicitly interim; see "Exit condition".
+**Status:** Superseded — 2026-11-30. The decision below, mail stays on the box,
+no longer holds: production mail goes through Resend (see the last amendment).
+Originally accepted 2026-08-12 as explicitly interim.
 **Amended 2026-09-01** — the exit condition changed, because
 [ADR 4](0004-telegram-as-a-second-delivery-channel.md) added a delivery channel
 that carries strangers without mail. **Amended again 2026-09-20** — invites
 now have a Telegram path of their own and email invites are flag-gated off by
 default, because [ADR 11](0011-joining-a-household-by-knock.md) shipped.
 **Amended 2026-11-29** — a real domain exists: production moved to
-`oink.my.id`. All three amendments are at the bottom, in order, and the
-original text is left standing above them.
+`oink.my.id`. All four amendments are at the bottom, in order, and the
+original text is left standing above them. **Amended 2026-11-30** — the exit
+condition was met and acted on; the decision is superseded.
 
 ## Context
 
@@ -199,6 +202,45 @@ made.** Mail is still Mailpit on the box, and the steps under "Exit
 condition" are still the ones to follow, with `SMTP_FROM` already on the new
 name. Whether to make the switch is the 2026-09-01 amendment's question
 (does a third person need mail), not a domain question any more.
+
+### Amended 2026-11-30 — mail now goes through Resend
+
+The exit condition was met and acted on, so "mail stays on the box" is
+**Superseded**. Everything above this heading describes what was decided
+then; it is not how production works today.
+
+Why now: the 2026-11-29 move to `oink.my.id` removed the DNS blocker, and
+"Forgot?" had a worse problem than inconvenience. The sign-in link was the
+only recovery path, and it never left the box, so a person who forgot their
+password could not recover at all. The link now arrives in a real inbox, and
+after using it the person can set a new password without the old one (a
+15-minute window opened by the link; only an emailed link opens it, never a
+Telegram one).
+
+What changed:
+
+- Production sends through **Resend**'s SMTP relay (`smtp.resend.com:587`,
+  username `resend`, password the API key, `SMTP_FROM` on `oink.my.id`) over
+  mandatory TLS. Free plan: 100 emails a day, 3,000 a month.
+- The `mailpit` service and `SMTP_TLS_MODE=none` are gone from production.
+  Mailpit stays in the development stack only, with `MAILPIT_API_URL`, so
+  `/admin/mail` works in development and says "not configured" in production.
+- Sign-up mail is capped below the allowance (49 a day in total, 2 requests
+  per IP per hour) to leave headroom for sign-in links. It is not a
+  guarantee: one IP that knows one member's address can still cause 72
+  sign-in emails plus 48 sign-up emails a day, over Resend's 100. Accepted
+  at one household (see the spec's Known risks).
+- No application code changed for the switch itself: the mailer was always
+  configuration behind a port, which is what this ADR said it would be.
+
+What it costs: sign-in links now pass through Resend and the recipient's mail
+provider, and Resend holds a log of them. That is the price of delivery. A
+link is still a complete sign-in for whoever opens it, so treat mail access
+as account access.
+
+The cut-over on the box (Resend account, DNS verification, the API key in the
+box's `.env`) is done by the owner by hand, after the code is merged. See
+`deploy/PROVISION.md` section 8.
 
 ## See also
 

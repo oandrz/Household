@@ -70,6 +70,9 @@ describe("AdminMailPage", () => {
     renderWithRouter(<AdminMailPage />);
 
     expect(await screen.findByText(/MAILPIT_API_URL/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/sends through a mail relay.*dashboard shows what was sent/i),
+    ).toBeInTheDocument();
   });
 
   it("says Mailpit is not answering, which is a different message", async () => {

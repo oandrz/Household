@@ -14,9 +14,9 @@ import (
 
 // signUpRequestsPerIPPerHour bounds one client's sign-up requests. The
 // per-address limit in SignupService is bypassed by varying the address;
-// this is what actually bounds outbound mail. 5 is generous for a
-// household setting itself up and far below what a loop needs to be
-// useful.
+// this is what actually bounds outbound mail. 2 is still enough for a
+// household setting itself up, and far below what a loop needs to be
+// useful. 2 * 24 = 48 < 49 keeps the composition rule below (it is strict).
 //
 // This must bind before usecase.SignupGlobalDailyLimit, the global daily
 // ceiling: signUpRequestsPerIPPerHour * 24 is the most mail one IP can
@@ -28,7 +28,7 @@ import (
 // TestSignUpRateLimitsCompose (middleware_ratelimit_test.go) asserts the
 // inequality so raising either number in isolation fails a test instead of
 // silently reopening this.
-const signUpRequestsPerIPPerHour = 5
+const signUpRequestsPerIPPerHour = 2
 
 // Deps carries everything the HTTP layer needs. Handlers receive their
 // collaborators through this struct rather than reaching for globals.

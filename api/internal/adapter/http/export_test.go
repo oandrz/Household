@@ -8,6 +8,7 @@ import "time"
 const (
 	SignUpCompletionsPerIPPerWindow = signUpCompletionsPerIPPerWindow
 	InviteAcceptsPerIPPerWindow     = inviteAcceptsPerIPPerWindow
+	SignUpRequestsPerIPPerHour      = signUpRequestsPerIPPerHour
 )
 
 // LimitsThatNeverBind is for router tests that are not about the household

@@ -65,10 +65,10 @@ func (unusedTelegramAccountRepo) Delete(context.Context, string) error {
 
 type unusedMagicLinkRepo struct{}
 
-func (unusedMagicLinkRepo) Create(context.Context, string, []byte, time.Time) error {
+func (unusedMagicLinkRepo) Create(context.Context, string, []byte, time.Time, usecase.LinkDelivery) error {
 	panic("unusedMagicLinkRepo: Create should not be called by these tests")
 }
-func (unusedMagicLinkRepo) Consume(context.Context, []byte) (string, error) {
+func (unusedMagicLinkRepo) Consume(context.Context, []byte) (string, usecase.LinkDelivery, error) {
 	panic("unusedMagicLinkRepo: Consume should not be called by these tests")
 }
 func (unusedMagicLinkRepo) CountSince(context.Context, string, time.Time) (int, error) {
@@ -349,10 +349,8 @@ func TestTelegramStartHasItsOwnRateLimitBudgetSeparateFromSignUp(t *testing.T) {
 	env := newTestEnv(t)
 	router := telegramRouter(env, newTelegramAuthServiceForTest())
 
-	// Spend sign-up's own per-IP budget (signUpRequestsPerIPPerHour == 5;
-	// see TestSignUpPassesThroughThePerIPLimiter for why that constant is
-	// repeated here as a literal rather than read directly).
-	const signUpPerIPLimit = 5
+	// Spend sign-up's own per-IP budget.
+	const signUpPerIPLimit = httpadapter.SignUpRequestsPerIPPerHour
 	for i := 0; i < signUpPerIPLimit; i++ {
 		rec := doOn(router, http.MethodPost, "/api/v1/auth/sign-up",
 			map[string]string{"email": fmt.Sprintf("budget-%d@example.test", i)})
