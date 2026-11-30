@@ -145,9 +145,12 @@ needs only a cookie session and CSRF (`requireCookieSession` on
 `/telegram/link` and `DELETE /telegram`), not a password. A stolen browser
 session could connect the thief's own chat, get a Telegram sign-in link,
 open the window and replace the password without knowing it. An emailed
-link proves the mailbox, which a stolen session cannot change. The cost: a
-Telegram-only member, or one who recovers through the bot, still needs the
-current password (or `adminctl reset-password`) to change it.
+link proves the mailbox, which a stolen session cannot change (no route
+changes an account's email). The cost: a member with an email who can reach
+their Telegram chat but not their mailbox cannot reset a forgotten password
+by themselves; they need the operator's `adminctl reset-password`. A
+Telegram-only member is unaffected: their password signs nothing in and
+Settings shows them no password form.
 
 **How long.** 15 minutes from the consume, a named constant beside the
 admin grant's.

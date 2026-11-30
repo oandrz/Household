@@ -170,7 +170,8 @@ func TestExtendingASessionKeepsItsAdminGrant(t *testing.T) {
 
 // TestTouchWritesOnlyLastSeenAt is Touch's half of the one-column rule
 // TestExtendingASessionKeepsItsAdminGrant states for Extend and GrantAdmin:
-// each of the three writes its own column and none can overwrite another's.
+// each session write (Extend, GrantAdmin, GrantPasswordReset, Touch) owns
+// its own column and none can overwrite another's.
 func TestTouchWritesOnlyLastSeenAt(t *testing.T) {
 	ctx := context.Background()
 	db := openTestDB(t)

@@ -214,7 +214,8 @@ Why now: the 2026-11-29 move to `oink.my.id` removed the DNS blocker, and
 only recovery path, and it never left the box, so a person who forgot their
 password could not recover at all. The link now arrives in a real inbox, and
 after using it the person can set a new password without the old one (a
-15-minute window opened by the link).
+15-minute window opened by the link; only an emailed link opens it, never a
+Telegram one).
 
 What changed:
 
