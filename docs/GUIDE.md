@@ -44,7 +44,9 @@ sign-in link*. In development all mail is caught by **Mailpit** at
 lasts 15 minutes and works once. You can request three per hour. If you have
 forgotten your password, this is how to get back in: after the link signs you
 in, a banner lets you set a new password without typing the old one, for 15
-minutes.
+minutes. Only an **emailed** link does this: a link the Telegram bot sends
+signs you in but still asks for the current password, because a chat can be
+connected by anyone already signed in to your account.
 
 **Three wrong passwords locks the household for 15 minutes.** Not just that
 account — everyone's password sign-in. The screen counts down as you go: "Two

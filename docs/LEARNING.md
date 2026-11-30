@@ -5036,6 +5036,26 @@ like it was closed by one milestone's own fix.
   and the grant is written against that, so a cookie riding beside a token
   can never be the session that gets the grant.
 
+- **The password-reset window trusted a Telegram link, 2026-11-30.**
+  Consuming any one-time sign-in link opened a 15-minute window in which the
+  session could set a new password without the old one. The check "this
+  person holds a valid link" was real; what it proved depended on where the
+  link was sent. An emailed link proves the mailbox. A Telegram link proves
+  only the chat the account is connected to, and connecting a chat needs
+  nothing more than a signed-in browser (cookie session and CSRF, no
+  password). So a stolen session could connect the thief's own chat, ask the
+  bot for a sign-in link, open the window, and replace the password without
+  ever knowing it — turning a stolen session into a stolen account. Every
+  test was green: the window opened for every link, exactly as the spec said
+  it should, because the spec itself had counted Telegram links on purpose.
+  The whole-branch security review caught it. Fixed by recording how each
+  link was delivered (`magic_links.delivered_by`) and granting the window
+  only for exactly `email`; a NULL from an older row or any unknown value
+  grants nothing. What would have caught it sooner: **for any credential that
+  unlocks a stronger action, ask what an attacker who already has the weaker
+  one (a session) can do to obtain it.** If the session can mint or redirect
+  the credential, the credential proves nothing beyond the session.
+
 **When a check passes, ask what it actually proved, and about whom.** "This
 chat is bound" proved a binding exists, not that one person is on the other
 end of it. "This token is valid" proved the invite is real, not that this
@@ -5735,7 +5755,7 @@ route with a missing guard has no second line of defence.
   (200/day) each shipped correct and reviewed on their own, and did not
   compose: one IP, entirely inside its own hourly budget, could exhaust the
   global ceiling alone (10 × 24 = 240 > 200), after which sign-up silently
-  mailed nothing platform-wide for up to a day. Then 5/hour and 1000/day (2/hour and 49/day since 2026-11-30, still composing: 2 × 24 = 48 < 49),
+  mailed nothing platform-wide for up to a day. Then 5/hour and 1000/day (2/hour and 49/day since 2026-11-30, still composing for the **email** sign-up path: 2 × 24 = 48 < 49; Telegram sign-up shares the ceiling with only a per-chat bound of 3/hour, 72/day, so one chat can still use it up — an accepted risk, in the real-email spec's "Known risks"),
   with `TestSignUpRateLimitsCompose` asserting the arithmetic against the
   live constants so the two cannot drift apart unnoticed again.
 - The accounts redaction gate tested `Role == RoleLimited` — blacklisting the

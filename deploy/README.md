@@ -60,8 +60,11 @@ its own failure mode:
   development, which is right for Resend; `none` would send the API key and
   every link without encryption.
 - The free plan allows 100 emails a day and 3,000 a month. Sign-ups are capped
-  below that (49 a day, 2 requests per IP per hour) so a flood cannot use up
-  the household's sign-in links.
+  below that (49 a day, 2 requests per IP per hour), which leaves room for the
+  household's sign-in links but does not guarantee it: one network that knows
+  one member's address can cause about 120 emails in a day (48 sign-ups plus
+  72 sign-in links at 3 an hour), more than 100. That is an accepted risk at
+  one household; the real-email spec's "Known risks" has the arithmetic.
 
 So after the first `up`, do not treat a green `/readyz` as proof. Sign up once
 through the real form and confirm the message arrives, and check Resend's
@@ -156,11 +159,23 @@ After the Resend cut-over, production mail leaves through Resend, so there is
 no inbox on the box to read. **That is only true once the old `mailpit`
 container is gone:** `deploy.sh` runs a plain `up -d`, which does not remove a
 container whose service left the Compose file, so the old one keeps running,
-still bound to `127.0.0.1:8025` and holding every old magic link. Once, on the
-box after the first deploy of this change, run
-`docker compose -f docker-compose.prod.yml up -d --remove-orphans` (or
-`docker compose -f docker-compose.prod.yml rm -sf mailpit`) and check
-`docker ps` no longer lists it.
+still bound to `127.0.0.1:8025` and holding every old magic link. This
+change edits the Compose file, so the deploy must start with
+`git pull --ff-only` (step 3 of "Deploying a change" is not optional this
+time): without it the box's Compose file still lists `mailpit`, and
+`--remove-orphans` finds nothing to remove. Once, on the box:
+
+```bash
+cd Household/deploy
+git pull --ff-only
+./deploy.sh <the git sha>
+docker compose -f docker-compose.prod.yml up -d --remove-orphans
+docker ps --format '{{.Names}}' | grep -i mailpit   # must print nothing
+```
+
+Do not use `docker compose ... rm mailpit`: once the file has no `mailpit`
+service, Compose refuses to act on it. If the last line still prints a name,
+remove that container by the name it printed: `docker rm -f <name>`.
 
 Resend's dashboard (Emails) shows each message sent and whether it was
 delivered or bounced; that is where to look when someone says a link never

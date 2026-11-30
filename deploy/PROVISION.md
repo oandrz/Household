@@ -186,6 +186,10 @@ value in `DATABASE_URL` and `GOOSE_DBSTRING` too — and the Resend API key as
 **Resend setup (once per account, before the first bring-up):**
 
 1. Create a Resend account (free plan: 100 emails a day, 3,000 a month).
+   Store the login in the operator's password manager and turn on two-factor
+   sign-in: the dashboard can show sent emails, still-valid sign-in links
+   included. Leave click tracking and open tracking off; click tracking
+   rewrites every link.
 2. Add the sending domain (`oink.my.id`) in Resend and publish the DNS
    records it shows (SPF and DKIM `TXT`/`MX` records) at the domain's DNS
    host. Wait until Resend shows the domain as Verified.

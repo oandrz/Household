@@ -60,6 +60,12 @@ func TestClientIPStripsThePort(t *testing.T) {
 // free; SignupGlobalDailyLimit was exported from usecase specifically so
 // this assertion has somewhere it can run -- see its own doc comment in
 // usecase/signup.go.
+//
+// It covers the email sign-up route's per-IP limit only. Telegram sign-up
+// (TelegramAuthService.sendSignUp) draws on the same global ceiling but is
+// bounded only per chat, at telegramLinksPerHourLimit an hour, so one chat
+// can still use up a day's sign-ups. That is an accepted risk, recorded in
+// the real-email spec's "Known risks".
 func TestSignUpRateLimitsCompose(t *testing.T) {
 	if got := signUpRequestsPerIPPerHour * 24; got >= usecase.SignupGlobalDailyLimit {
 		t.Fatalf("signUpRequestsPerIPPerHour (%d) * 24 = %d, want < usecase.SignupGlobalDailyLimit (%d) -- "+

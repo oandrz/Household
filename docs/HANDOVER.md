@@ -15,19 +15,27 @@ in three months or someone new.
 > and the box is not cut over.** The production Compose file no longer runs
 > Mailpit, `deploy/.env.example` points at `smtp.resend.com:587`, sign-up mail
 > is capped at 49 a day and 2 requests per IP per hour (Resend's free plan is
-> 100 a day), and opening a sign-in link starts a 15-minute window in which
-> the new session may set a password without the old one (migration `00026`).
+> 100 a day), and opening an **emailed** sign-in link starts a 15-minute
+> window in which the new session may set a password without the old one
+> (migration `00026`). A Telegram link signs in but opens no window
+> (`magic_links.delivered_by`, migration `00027`): connecting a chat needs
+> only a signed-in browser, so a stolen session could otherwise connect its
+> own chat and replace the password.
 > **Owner's cut-over, after merge** (`deploy/PROVISION.md` section 8): create
 > the Resend account, verify `oink.my.id` with the DNS records Resend shows,
 > type the API key into the box's `deploy/.env` as `SMTP_PASSWORD` with
 > `SMTP_USERNAME=resend`, `SMTP_ADDR=smtp.resend.com:587`, delete
-> `SMTP_TLS_MODE=none` and `MAILPIT_API_URL`, then a normal deploy (the
-> migration runs). **Then remove the old container by hand, once:**
-> `deploy.sh` is a plain `up -d` with no `--remove-orphans`, so the `mailpit`
-> container keeps running, still publishing `127.0.0.1:8025` with every old
-> magic link in it. Run `docker compose -f docker-compose.prod.yml up -d
-> --remove-orphans` (or `rm -sf mailpit`) on the box and confirm `docker ps`
-> no longer lists it. Also regenerate `docs/architecture.html` and
+> `SMTP_TLS_MODE=none` and `MAILPIT_API_URL`, then `git pull --ff-only` in
+> `Household/deploy` (this change edits the Compose file) and a normal
+> `./deploy.sh <sha>` (the migrations run). **Then remove the old container
+> by hand, once:** `deploy.sh` is a plain `up -d` with no
+> `--remove-orphans`, so the `mailpit` container keeps running, still
+> publishing `127.0.0.1:8025` with every old magic link in it. Run
+> `docker compose -f docker-compose.prod.yml up -d --remove-orphans` on the
+> box and confirm `docker ps` no longer lists it (without the `git pull`
+> first, the Compose file still names `mailpit` and nothing is removed; if
+> it is still listed, `docker rm -f` the name `docker ps` shows). In
+> Resend, keep click and open tracking off (tracking rewrites the links). Also regenerate `docs/architecture.html` and
 > `docs/architecture.archify.json`, which still draw Mailpit in production.
 > Until the cut-over the box keeps the old Mailpit settings and no email
 > reaches anyone.

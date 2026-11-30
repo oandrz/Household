@@ -1,8 +1,10 @@
 # Real email, and setting a new password after a sign-in link
 
 Design, 2026-11-30. Owner choices: 1a (straight to Resend), 2a (15-minute
-window), the app-wide banner, and keeping the Telegram disconnect with a
-warning. A builder check was run; its answers are folded in below.
+window), the app-wide banner, keeping the Telegram disconnect with a
+warning, and (decided later the same day, after a security review) **only
+emailed links open the window; Telegram links do not**. A builder check was
+run; its answers are folded in below.
 
 ## Why
 
@@ -26,9 +28,10 @@ ADR 3's exit condition ("a real domain exists"; amended 2026-11-29) is met:
 1. Production email (sign-in links, sign-up links, invites,
    sign-up-for-existing-account) arrives in real inboxes, sent through
    **Resend** over SMTP.
-2. For **15 minutes after signing in through a one-time link**, by email or
-   by Telegram, a member can set a new password **without typing the
-   current one**. After that window the current password is required again,
+2. For **15 minutes after signing in through a one-time link delivered by
+   email**, a member can set a new password **without typing the current
+   one**. A link delivered by Telegram signs in but opens no window (see
+   "Which sign-ins grant it"). After that window the current password is required again,
    as today.
 3. Docs say what is true: ADR 3, INFRASTRUCTURE, SYSTEM_DESIGN, PROVISION,
    `deploy/README.md`, `.env.example`, LEARNING, FEATURE_TRACKER.
@@ -108,7 +111,8 @@ ADR 3's exit condition ("a real domain exists"; amended 2026-11-29) is met:
    keeps `router.go`'s rule true (2 × 24 = 48 < 49, so one IP alone cannot
    reach the global ceiling; `TestSignUpRateLimitsCompose` pins it, and its
    comparison is strict, which is why the ceiling is 49 and not 48) and leaves
-   about half of Resend's 100 a day for the household's own sign-in links.
+   about half of Resend's 100 a day for the household's own sign-in links
+   (headroom, not a guarantee: see "Known risks").
    *Decided 2026-11-30 (executor's call, owner did not object):* a third
    sign-up attempt from one network within an hour gets a 429. At one
    household that never happens; revisit when real sign-ups arrive.
@@ -124,12 +128,26 @@ ADR 3's exit condition ("a real domain exists"; amended 2026-11-29) is met:
 minted by consuming a one-time link. Name it after the admin grant's shape;
 *builder's call on the exact name*.
 
-**Which sign-ins grant it.** Every session minted by
-`AuthService.ConsumeMagicLink`. Telegram sign-in goes through the same
-consume (`POST /auth/telegram/start` sends a link, and the browser consumes
-it), so Telegram links count, by the owner's choice. Password sign-in,
-sign-up completion, invite acceptance and `ChangePassword`'s own fresh
-session do **not** grant it.
+**Which sign-ins grant it.** A session minted by
+`AuthService.ConsumeMagicLink` from a link **delivered by email**. Each
+magic link records how it was delivered when it is created
+(`magic_links.delivered_by`: `email` from `RequestMagicLink`, `telegram`
+from the bot's `sendSignIn`), and the consume grants the window only for
+exactly `email`. Anything else, including rows created before the column
+existed (NULL), signs in with no window. Password sign-in, sign-up
+completion, invite acceptance and `ChangePassword`'s own fresh session do
+**not** grant it.
+
+*Owner's decision, 2026-11-30, reversing the earlier "Telegram links count"
+choice:* Telegram sign-in goes through the same consume, but a Telegram link
+no longer opens the window. Why: connecting or disconnecting a Telegram chat
+needs only a cookie session and CSRF (`requireCookieSession` on
+`/telegram/link` and `DELETE /telegram`), not a password. A stolen browser
+session could connect the thief's own chat, get a Telegram sign-in link,
+open the window and replace the password without knowing it. An emailed
+link proves the mailbox, which a stolen session cannot change. The cost: a
+Telegram-only member, or one who recovers through the bot, still needs the
+current password (or `adminctl reset-password`) to change it.
 
 **How long.** 15 minutes from the consume, a named constant beside the
 admin grant's.
@@ -176,8 +194,8 @@ Frontend only; `Forgot?`, the email and the consume screen do not change.
 
 **After the change.** As today: every session, token and the Telegram chat
 binding are revoked for accounts with an email (`chatRuleFor`). *Owner's
-choice: keep this.* A person who recovered through Telegram loses the chat
-and reconnects it, because whoever got into the account may also have the
+choice: keep this.* A person who changes the password loses the chat and
+reconnects it, because whoever got into the account may also have the
 chat. **The form warns before submit** when the member has a linked chat:
 "Changing your password signs you out everywhere and disconnects Telegram.
 You can reconnect it in Settings." *Builder's call on how the form knows a
@@ -207,16 +225,25 @@ chat is linked* (the Settings page already lists linked chats).
 ## Known risks, accepted
 
 - **Mail-allowance exhaustion** is bounded by the lowered global ceiling plus
-  the existing per-IP and per-address limits. A determined attacker with
-  many IPs could still spend the day's sign-up allowance; the household's
-  sign-in links keep their own headroom. At one real household this is
-  enough (owner's standing guidance: size to today's users).
-- **Sign-in links have no daily cap of their own.** They are limited to 3 an
-  hour per address (`magicLinkPerHourLimit`) and 10 an hour per IP. Someone
-  who knows both members' addresses and uses many IPs could send up to about
-  144 a day and spend the Resend allowance. Accepted (executor's call,
-  2026-11-30): it needs both addresses and deliberate effort, at one
-  household. A shared daily mail budget is the fix if it ever happens.
+  the existing per-IP and per-address limits, but not below Resend's 100 a
+  day. **One IP is enough** to go over it: 2 sign-ups an hour is 48 a day,
+  and 3 sign-in links an hour to one member's address
+  (`magicLinkPerHourLimit`) is 72 a day, within that IP's 10 an hour.
+  Together that is 120 emails, more than 100, and the rest of the day's
+  sign-in links would not arrive. Knowing both members' addresses raises
+  the sign-in part to 144. Accepted (executor's call, 2026-11-30): it needs
+  a member's address and deliberate effort, at one household (owner's
+  standing guidance: size to today's users). A shared daily mail budget is
+  the fix if it ever happens.
+- **One Telegram chat can use up the day's sign-ups.** Telegram sign-up
+  (`TelegramAuthService.sendSignUp`) counts against the same
+  `SignupGlobalDailyLimit` (49) as email sign-up, but its only other bound
+  is per chat, 3 an hour (72 a day), so one chat sending `/start` can reach
+  the ceiling alone and stop email sign-up until midnight.
+  `TestSignUpRateLimitsCompose` proves the email per-IP limit composes with
+  the ceiling; it says nothing about Telegram. It costs no mail (the bot
+  answers in Telegram). Accepted (owner's ruling, 2026-11-30): sign-up is
+  not used at one household; revisit when real sign-ups arrive.
 - **Sign-in links now leave the box**, held by Resend and the recipient's
   mail provider. That is the price of delivery, and it is how every product
   that emails links works.
