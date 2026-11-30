@@ -317,11 +317,10 @@ looking for a bug in the screen that is not there. It reads Mailpit's own
 HTTP API through `adapter/mail/mailpit_outbox.go` (`GET /api/v1/messages`
 and `GET /api/v1/message/{id}` — never `link-check`, see §3's `MailOutbox`
 row) so a platform admin can retrieve a link at `/admin/mail` without
-opening the container. In production, by contrast, `MAILPIT_API_URL` is a
-value in `.env` rather than something hardcoded here (§1's production
-topology diagram, below), so it stays capable of being left unset: unset,
-the arrow simply does not fire, `Deps.AdminOutbox` is nil, and the two
-routes it backs answer `503`.
+opening the container. Production has no Mailpit since 2026-11-30 (mail goes to Resend, §1's
+production topology diagram, below), so there `MAILPIT_API_URL` is left
+unset: the arrow does not exist, `Deps.AdminOutbox` is nil, and the two
+routes it backs answer `503`. This inspector is a development feature.
 
 **Telegram and OpenRouter are the only arrows here that leave the machine,
 and both point outward.** OpenRouter is called only from the Telegram chat
@@ -495,11 +494,11 @@ graph TD
         Nginx["web — nginx :80<br/>serves the SPA, proxies /api,<br/>reuses up to 16 connections to the API"]
         API["api — Go service :8080<br/>distroless, no shell<br/>the Telegram poller and the digest tick run inside it"]
         PG[("postgres — volume, not published")]
-        Mailpit["mailpit — mail stops here<br/>UI bound to 127.0.0.1:8025 only"]
         Admin["admin image — runs on the box<br/>goose + adminctl, api/Dockerfile target 'admin'"]
     end
 
     Operator["Operator's laptop"]
+    Resend["Resend — SMTP relay, smtp.resend.com:587<br/>mail leaves the box here, once the owner's<br/>cut-over is done (see INFRASTRUCTURE.md)"]
     Backup[("Cloudflare R2 — nightly<br/>age-encrypted, key not on the box")]
     TG["api.telegram.org<br/>off unless TELEGRAM_BOT_TOKEN is set —<br/>check the box, see INFRASTRUCTURE.md"]
     ORT["openrouter.ai<br/>off unless OPENROUTER_API_KEY<br/>and OPENROUTER_MODEL are set"]
@@ -510,9 +509,7 @@ graph TD
     Nginx -->|"/api/v1, /healthz, /readyz"| API
     API -->|"DATABASE_URL — the application pool<br/>and the jobs pool"| PG
     API -.->|"DATABASE_READONLY_URL — the browse pool;<br/>unset on this box by the owner's decision,<br/>and the role is not created here yet"| PG
-    API -->|"SMTP, plaintext, never leaves the host"| Mailpit
-    API -.->|"HTTP GET, /admin/mail — needs MAILPIT_API_URL<br/>and a build at or after 3eddbe2"| Mailpit
-    Operator -.->|"SSH tunnel, port 8025 — the fallback<br/>for when the API itself is broken"| Mailpit
+    API -->|"SMTP over mandatory TLS —<br/>sign-in, sign-up and invite links"| Resend
     Caddy -.->|"ACME HTTP-01"| LE
     Admin -.->|"migrations, unlock, prune"| PG
     PG -.->|"nightly backup.sh from the host crontab —<br/>pg_dump, gzip, age, rclone"| Backup
@@ -522,19 +519,27 @@ graph TD
 
 Eleven things about this shape are not obvious from the boxes.
 
-**Mail stops at the box, and that is deliberate rather than unfinished.** There
-is no relay in this diagram because, until 2026-11-29, the install ran on a free
-DDNS hostname whose DNS refused `TXT` records, so DKIM could not be published and
-no hosted relay would verify the domain. `oink.my.id` takes `TXT` records, so a
-relay is now possible, but the switch has not been made. Rather than send unauthenticated mail into spam folders
-and call it delivered, sign-up links, invites and magic links land in Mailpit and
-are read by hand over an SSH tunnel. `docs/adr/0003-mail-stays-on-the-box.md`
-carries the full reasoning and the exit condition — the day a third person needs
-to receive mail.
+**Mail leaves the box, through Resend, and that is a change from how this
+install first ran.** Until 2026-11-29 the install ran on a free DDNS hostname
+whose DNS refused `TXT` records, so DKIM could not be published and no hosted
+relay would verify the domain; mail therefore stopped in a Mailpit container
+on the box and was read by hand. `oink.my.id` takes `TXT` records, so
+production now sends over SMTP with mandatory TLS to Resend, and there is no
+mail container and no inbox on the box. The owner does the cut-over by hand
+after merge (Resend account, DNS records, API key in the box's `.env`); until
+then the live box still has the old setting, so check the box, not this page.
+`docs/adr/0003-mail-stays-on-the-box.md` is Superseded and keeps its
+history in dated amendments.
 
-Two consequences worth carrying: **that inbox is a complete authentication
-bypass**, since every magic link in it grants an account with no password, which
-is why 8025 is published as `127.0.0.1:8025` and never `0.0.0.0`; and TLS is
+Two consequences worth carrying: **a magic link is still a complete
+authentication bypass**, so mail access is account access, and Resend and the
+recipient's mail provider now see working links (single-use and
+time-limited); and the operator's `/admin/mail` screen reads Mailpit's HTTP
+API, which exists only in development, so in production `MAILPIT_API_URL` is
+unset and that screen says it is not configured. Resend's own dashboard is
+where to look for what was sent. The free plan allows 100 emails a day, so
+sign-up mail is capped at 49 a day and 2 requests per IP per hour. Also,
+TLS is
 untouched by any of it, because Caddy's ACME challenge is HTTP-01 over port 80
 and needs only the `A` record.
 
@@ -622,8 +627,8 @@ on a build that carries the Telegram migrations — no code change, and no
 inbound port, because the connection is outbound. It is drawn rather than
 omitted because the shape an operator needs to know is that switching it on
 puts **a third party on the recovery path**: every sign-in and sign-up link
-sent over Telegram is readable by Telegram, exactly as every link in Mailpit is
-readable by whoever can reach that inbox. `docs/INFRASTRUCTURE.md` carries that
+sent over Telegram is readable by Telegram, exactly as every link emailed through Resend is
+readable by Resend and the recipient's mail provider. `docs/INFRASTRUCTURE.md` carries that
 as a dependency row rather than leaving it as a diagram footnote. **Since
 2026-09-08 the same connection carries household data too, not only links:**
 `/balance` and `/recent` answer in the chat, and the daily digest sends bill
@@ -632,21 +637,17 @@ names and amounts and budget categories with what was spent against them
 ([ADR 8](adr/0008-authorisation-at-each-channels-inbound-edge.md)), but what is
 sent is readable by Telegram all the same.
 
-**The second `api -.-> Mailpit` arrow is merged as `3eddbe2` (PR #17,
-2026-09-04), and reaches the box only once `deploy/deploy.sh` has run with that
-SHA or later** — this file does not know whether it has; `IMAGE_TAG` in the
-box's `deploy/.env` does. It is the same "capability, check the box for
-traffic" shape the Telegram arrow has above. It is the operator's
-outbound message inspector: `GET /admin/mail` and `GET /admin/mail/{id}`
-read Mailpit's own HTTP API — `/api/v1/messages` and `/api/v1/message/{id}`,
-never `/api/v1/message/{id}/link-check`, which issues a real request to
-every link it reports on and would spend the very single-use tokens this
-screen exists to hand out (§3's `MailOutbox` row). `MAILPIT_API_URL` unset leaves
-`Deps.AdminOutbox` nil and both routes answer `503`; set, it needs no new
-Compose entry, because `api` already shares this network with `mailpit` and
-already depends on it. It does not replace the SSH tunnel above — that stays
-the fallback for when the API itself is what is unreachable — it only
-removes the tunnel as the *only* way to hand someone their link. Its own
+**The operator's outbound message inspector (merged as `3eddbe2`, PR #17,
+2026-09-04) is development-only since 2026-11-30.** *(Historical: when it
+merged, production ran Mailpit and the production diagram carried an
+`api -.-> Mailpit` arrow for it.)* `GET /admin/mail` and
+`GET /admin/mail/{id}` read Mailpit's own HTTP API — `/api/v1/messages` and
+`/api/v1/message/{id}`, never `/api/v1/message/{id}/link-check`, which issues a
+real request to every link it reports on and would spend the very single-use
+tokens this screen exists to hand out (§3's `MailOutbox` row). Production no
+longer runs Mailpit, so the arrow is gone from the diagram above:
+`MAILPIT_API_URL` is unset there, `Deps.AdminOutbox` is nil and both routes
+answer `503`. In development the dev Compose file sets the variable. Its
 fifteen-criterion browser walk ran 2026-09-04 and passed 15 of 15, finding
 and fixing one real defect — the third nav link this feature added pushed
 the shared operator header 14px past a 305px viewport on every `/admin/*`
@@ -1433,7 +1434,7 @@ fixed-window counter keyed on the request's resolved IP.
   bucket, not sign-in's: someone who mistypes their password a few times must
   still be able to ask for a link.
 
-- `POST /auth/sign-up` — **5/hour**. It is the only sign-up route that can
+- `POST /auth/sign-up` — **2/hour** (5 until 2026-11-30, lowered with the global ceiling so sign-up mail stays inside Resend's free 100 emails a day). It is the only sign-up route that can
   trigger outbound mail without a token already proving an address, so it is
   the one an unbounded loop would hit; the preview and complete routes need a
   token that was mailed to a real address and so are not on that path. (The
@@ -1491,7 +1492,7 @@ rows, and a link redemption writes neither.
 | POST | `/auth/sign-in` | none — this *is* the credential check — plus its own per-IP bucket (20 per 15 minutes) |
 | POST | `/auth/magic-link` | none, plus its own per-IP bucket (10/hour) — always 202 |
 | POST | `/auth/magic-link/consume` | none — the token is the credential. No per-IP limit: it runs no argon2, sends nothing, and the token is 256 bits. The web screen that calls it waits for a click (§5, "Magic link") |
-| POST | `/auth/sign-up` | none, plus a per-IP token bucket (5/hour) and `requireFeature(signups_open)` (global set — no session exists) — always 202, the same silent contract as magic-link |
+| POST | `/auth/sign-up` | none, plus a per-IP token bucket (2/hour) and `requireFeature(signups_open)` (global set — no session exists) — always 202, the same silent contract as magic-link |
 | GET | `/auth/sign-up/{token}` | none, plus `requireFeature(signups_open)` — a half-finished sign-up must not be completable once registration closes |
 | POST | `/auth/sign-up/{token}/complete` | none, plus its own per-IP bucket (20 per 15 minutes) and then `requireFeature(signups_open)`, in a group of its own so the limiter sits outermost. `503 BUSY` when the password hasher's queue is full. The body carries `timezone` beside `primaryCurrency`: the browser's IANA zone, required, `422 INVALID_TIMEZONE` when missing or unknown — never replaced with UTC ([ADR 12](adr/0012-one-calendar-per-household.md)) |
 | POST | `/auth/telegram/start` | none, plus its **own** per-IP token bucket (20/hour), separate from sign-up's, and `requireFeature(telegram_sign_in)` (global set) — takes no body and no identifier, so there is nothing to probe; **`404`** both when no bot is configured and when the flag is off, the same answer any unrouted path gets, so an install without Telegram gives nothing away and the frontend hides the control on that response (§7) |
@@ -1500,12 +1501,12 @@ rows, and a link redemption writes neither.
 | GET | `/auth/telegram/link/{id}` | same group — the derived status of one link request the panel polls every 3s while `waiting`/`pending`: `waiting`, `pending` (+ chat `@username`), `connected`, `refused` (+ reason), `expired`. `{id}` is the row id, not the nonce; a row belonging to another member is `404`, never `403`, the same rule every other route in this API follows so a row id cannot be tested for existence |
 | POST | `/auth/telegram/link/{id}/confirm` | same group — writes the binding, re-checking everything `Status` derived (row belongs to this session, consumed, not expired, neither side already bound) because minutes can pass between a poll and a click and the other chat can be bound in between; `409` with one of `ErrTelegramChatTaken`/`ErrTelegramAlreadyLinked`/`ErrTelegramLinkNotPending` on a real conflict |
 | DELETE | `/auth/telegram` | same group — removes the binding; `200 {"connected":false}`, not `204`, so `apiFetch` never meets an ok response it cannot parse; `409 ErrTelegramUnlinkWouldLockOut` when `users.email IS NULL`, because a Telegram-only account has no other door back in (§5) |
-| GET | `/auth/me` | session (cookie or token) |
+| GET | `/auth/me` | session (cookie or token) — carries `passwordResetUntil` while a link sign-in's 15-minute password window is open, else null |
 | POST | `/auth/sign-out` | session · CSRF — **403 `SESSION_REQUIRED` to a token**: a token has no session to end |
 | GET | `/auth/tokens` | session (cookie or token) — names and prefixes only, never a secret |
 | POST | `/auth/tokens` | **cookie** session · CSRF · `requireCookieSession` — a token cannot mint a token ([ADR 7](adr/0007-personal-api-tokens.md)); the raw token is in this one response and nowhere else |
 | DELETE | `/auth/tokens/{id}` | cookie session · CSRF · `requireCookieSession` — user-scoped: another member's id is 404 |
-| POST | `/auth/password` | cookie session · CSRF · `requireCookieSession` · per-IP limit (10 per 15 min) — a wrong current password is **403** `CURRENT_PASSWORD_WRONG`, never 401 (the frontend signs out on any 401); three wrong is 423 `PASSWORD_CHECKS_LOCKED`, counted per person in the admin re-auth ledger; success is 200 with the `/auth/me` body and a **fresh** session cookie, every other way in cut off (§5 "Cutting a person off") |
+| POST | `/auth/password` | cookie session · CSRF · `requireCookieSession` · per-IP limit (10 per 15 min) — a wrong current password is **403** `CURRENT_PASSWORD_WRONG`, never 401 (the frontend signs out on any 401); an **empty** current password is accepted only while the session's `password_reset_until` window (opened by consuming a sign-in link) is open; three wrong is 423 `PASSWORD_CHECKS_LOCKED`, counted per person in the admin re-auth ledger; success is 200 with the `/auth/me` body and a **fresh** session cookie, every other way in cut off (§5 "Cutting a person off") |
 | POST | `/auth/sign-out-everywhere` | cookie session · CSRF · `requireCookieSession` — no password asked; 204 and cookies cleared only after the cut-off committed |
 | GET | `/invites/{token}` | none — the token is the credential |
 | POST | `/invites/{token}/accept` | none, plus its own per-IP bucket (20 per 15 minutes). `503 BUSY` when the password hasher's queue is full |
@@ -1818,6 +1819,22 @@ session. Consuming on page load would let anyone send someone else a link to
 the *sender's own* account and silently switch them into the sender's household
 (login CSRF), and would let mail scanners that pre-open links spend the
 single-use token before the person clicked.
+
+**Consuming a link also opens a 15-minute password window.** `ConsumeMagicLink`
+(and nothing else: not password sign-in, sign-up completion, invite acceptance
+or the fresh session `ChangePassword` issues) writes
+`sessions.password_reset_until` to now plus `usecase.PasswordResetWindow`.
+This is what makes "Forgot?" able to recover an account: the link signs the
+person in, and for those 15 minutes `POST /auth/password` accepts a new
+password with no current password. The HTTP edge decides, not the service:
+`requireSession` carries the window, and `handleChangePassword` passes
+`skipCurrent` only when the window is open **and** the request's current
+password is empty. A wrong current password inside the window is still
+refused (403), and once the window closes the old rules apply exactly.
+`GET /auth/me` and the sign-in responses expose `passwordResetUntil` so the
+frontend can show a banner and hide the "Current password" field while it is
+open. Changing the password still cuts every other way in off, including a
+connected Telegram chat for accounts with an email.
 
 ### Invite acceptance — one transaction, and the email path only
 
@@ -4163,6 +4180,7 @@ erDiagram
         timestamptz revoked_at
         timestamptz admin_grant_expires_at "nullable — the re-auth grant; not a second cookie"
         timestamptz last_seen_at "nullable — last use, refreshed at most hourly; readers COALESCE with created_at"
+        timestamptz password_reset_until "nullable — set only by consuming a sign-in link: 15 minutes in which no current password is asked"
     }
     api_tokens {
         uuid id PK
@@ -5793,7 +5811,7 @@ prefix, which is what made the duplication stop being optional.
 | Generated SQL | sqlc, from `internal/adapter/postgres/queries/*.sql` — `make sqlc` |
 | Sessions | opaque random token, hashed at rest, 30 days, extended on use, revocable |
 | CSRF | double-submit cookie, compared in constant time, mutating methods only |
-| Mail | Mailpit in development **and, for now, in production too** — the first install ran on a free DDNS hostname whose DNS refused `TXT` records, so no hosted relay would verify it; `oink.my.id` (since 2026-11-29) takes them, but the switch has not been made (`docs/adr/0003-mail-stays-on-the-box.md`). **Read two ways now:** the operator's `/admin/mail` (merged as `3eddbe2`, PR #17, 2026-09-04; on the box only once `deploy/deploy.sh` has run with that SHA or later — §1), which reads Mailpit's HTTP API and writes an audit row per message opened; and by hand over an SSH tunnel, which stays the fallback for when the API itself is unreachable — the inbox is an authentication bypass either way, so 8025 is bound to `127.0.0.1` only. `SMTP_TLS_MODE=none` is set explicitly, since it defaults to `mandatory` outside development and Mailpit speaks plaintext. TLS policy and credentials come from config, so a real relay is four `.env` values and no code |
+| Mail | **Resend in production, Mailpit in development.** Production sends over SMTP to `smtp.resend.com:587` with mandatory TLS (`SMTP_USERNAME=resend`, `SMTP_PASSWORD` the API key), after the owner's cut-over on the box (`docs/adr/0003-mail-stays-on-the-box.md`, amended 2026-11-30; `docs/INFRASTRUCTURE.md` has the plan limits). There is no mail container in production and `SMTP_TLS_MODE=none` is not set there. Development runs Mailpit, and its `docker-compose.yml` sets `SMTP_ADDR`, `SMTP_TLS_MODE` and `MAILPIT_API_URL`; the operator's `/admin/mail` (merged as `3eddbe2`, PR #17) reads Mailpit's HTTP API, so it works in development only and says it is not configured in production. TLS policy and credentials come from config, so changing relay is four `.env` values and no code. Sign-up mail is capped (49 a day in all, 2 requests per IP per hour) to stay inside Resend's free 100 a day |
 | Telegram | **Off unless configured**, and both values travel together: `config.Load` refuses a boot where exactly one of `TELEGRAM_BOT_TOKEN`/`TELEGRAM_BOT_USERNAME` is set, the same both-or-neither rule `SMTP_USERNAME`/`SMTP_PASSWORD` already follow, because a half-configured channel misbehaves silently. Both empty means `POST /auth/telegram/start` answers `404`, the poller never starts, and `adminctl` (which runs `config.Load` before every subcommand) is unaffected; whether the production box sets them is recorded, with its uncertainty, in `docs/INFRASTRUCTURE.md` (§1). Chat commands, free-text parsing and the daily digest all hang off this same switch, so none of them runs without it. **Exactly one process may call `getUpdates`:** Telegram hands each update to a single caller, so a second `api` replica would silently steal updates and the symptom would be "sign-in works about half the time" — an operational constraint on ever scaling this service horizontally, not just a code comment (§1). Outbound only; no webhook, so nothing new faces the internet. The bot token is never logged in any branch, including error paths — `client.go` builds its errors from the method name rather than the request URL, because Telegram's own API URLs embed the token in the path and a `*url.Error` carries that URL |
 | Database browse | **Off unless configured, and off on the production box today by the owner's decision.** `DATABASE_READONLY_URL` points at `hearth_readonly`, a `SELECT`-only role created by `deploy/readonly-role.sql` during provisioning — **not by a migration**, because a role is cluster-level rather than schema, and for the same reason it is in **no backup this product takes** (`backup.sh` dumps one database with `--no-privileges`), so a restore re-runs that script. Idempotent, so "after every restore" is the whole rule. Unset means both `/admin/db/*` routes answer `503 DB_BROWSE_NOT_CONFIGURED` naming the variable; there is deliberately **no fallback to `DATABASE_URL`**, so a half-provisioned box degrades to "you cannot use this panel", never to "you are using it through the read-write connection". Set but unparseable, or set to a role that can write, **refuses the boot** — `OpenReadOnly` runs a privilege check in `AfterConnect`, so it holds on every connection the pool opens, not only the first. Set but merely unreachable does **not** refuse the boot: that is restore day, and taking the household product down over an operator panel would invert the promise. It answers `503 DB_BROWSE_UNAVAILABLE` instead, from a stand-in browser that carries the boot failure so the log says why (§3). Turning it on in production is `deploy/PROVISION.md` §10, not a deploy |
 | Seeding | `adminctl seed`, refused unless `APP_ENV=development` **and** the database host is local — both checked before the connection opens |
@@ -5802,7 +5820,7 @@ prefix, which is what made the duplication stop being optional.
 | Request limits | **Each household has a request allowance** ([ADR 14](adr/0014-per-household-request-limits-and-time-limits.md)): 60 requests, refilling at 10 a second, at most 4 running at once and 56 more waiting up to 5 s, answered `429 RATE_LIMITED` with `Retry-After` beyond that. In memory, per process: a restart resets it, a second API container would double it. A household's refusals are logged at warn, at most once a minute (`household request limit reached household_id=…`). `hearthctl transaction import` sends 5 rows a second and waits out a `429` |
 | Time limits | 5 s per query on the request pool, 60 s on the jobs pool; 15 s per request (`503 TIMEOUT`, logged at warn as `request ran out of time`); `WriteTimeout` 20 s, `IdleTimeout` 90 s; nginx `proxy_read_timeout` 30 s and upstream `keepalive_timeout` 60 s. A query stopped at 5 s is still a `500` and an `unhandled error` log: on capped data it is a defect |
 | Daily digest | **Off unless configured.** `NUDGES_AT` (local `HH:MM`) **and** `NUDGES_TIMEZONE` (IANA), both or neither, refused without Telegram; a bad clock or an unknown zone refuses the boot. A goroutine beside the poller ticks every fifteen minutes; `usecase.NudgeDue` says whether local time is past the clock and which local date to claim. One message per owner-with-Money chat per household per day, never a second one, never one that says "all fine". The start-up log line `daily digest enabled at=… timezone=…` is the tell; each send logs `nudge sent household=…`. One zone for the whole install |
-| Rate limiting | Per-address (3/hour) and a global daily ceiling (1000, reset at midnight, not a rolling 24 hours), both counted from `signups` so a restart cannot reset them — and the Telegram sign-up path counts against that **same** global ceiling, deliberately, so a flood of `/start` cannot run the shared counter up and silently stop email sign-up while having no ceiling of its own. Telegram adds two more: per-**chat**, at most 3 links delivered per hour, counted from `telegram_link_requests` (so a restart cannot reset it either), and a second per-IP bucket of 20/hour on `POST /auth/telegram/start`, in its own limiter instance so it and sign-up cannot spend each other's budget (§4). Per-IP (5/hour on sign-up) is an in-memory token bucket in the HTTP layer — process-local, spoofable in development, and keyed to the *proxy* rather than the client if a proxy is put in front of nginx without `set_real_ip_from`; Caddy is in front in production, so `web/nginx.conf` carries that directive over the compose subnet and it is verified, not assumed (both in §1). The per-IP limit binds before the global one by construction (5 × 24 = 120 ≪ 1000) so one IP alone can never exhaust the global ceiling — but that arithmetic covers only the **email** sign-up path, whose every request to `/auth/sign-up` arrives over HTTP from the stranger's own IP and passes through that 5/hour bucket on the way to the shared counter. **The Telegram sign-up path has no per-IP bound at all.** The row that actually advances the shared global counter is written by `sendSignUp` (`telegram_auth.go`), reached only from the poller processing a Telegram update — the IP on that request is Telegram's own long-poll host, not the stranger's, so no per-IP bucket sees it (the 20/hour bucket on `POST /auth/telegram/start`, above, limits only how often a *browser* can mint a nonce, a step upstream of and separate from a chat sending `/start`). What actually bounds a Telegram sign-up flood is the per-**chat** limit (3/hour, above) plus the same shared global daily ceiling the email path counts against. Account linking adds a fifth bucket, per **user**: at most 3 link nonces minted an hour (`CountMintsSince`), counted from the same `telegram_link_requests` table — a table-growth control rather than a security one, since minting requires an already-authenticated session, unlike every bucket above it |
+| Rate limiting | Per-address (3/hour) and a global daily ceiling (49, reset at midnight, not a rolling 24 hours), both counted from `signups` so a restart cannot reset them — and the Telegram sign-up path counts against that **same** global ceiling, deliberately, so a flood of `/start` cannot run the shared counter up and silently stop email sign-up while having no ceiling of its own. Telegram adds two more: per-**chat**, at most 3 links delivered per hour, counted from `telegram_link_requests` (so a restart cannot reset it either), and a second per-IP bucket of 20/hour on `POST /auth/telegram/start`, in its own limiter instance so it and sign-up cannot spend each other's budget (§4). Per-IP (2/hour on sign-up) is an in-memory token bucket in the HTTP layer — process-local, spoofable in development, and keyed to the *proxy* rather than the client if a proxy is put in front of nginx without `set_real_ip_from`; Caddy is in front in production, so `web/nginx.conf` carries that directive over the compose subnet and it is verified, not assumed (both in §1). The per-IP limit binds before the global one by construction (2 × 24 = 48 < 49) so one IP alone can never exhaust the global ceiling — but that arithmetic covers only the **email** sign-up path, whose every request to `/auth/sign-up` arrives over HTTP from the stranger's own IP and passes through that 2/hour bucket on the way to the shared counter. **The Telegram sign-up path has no per-IP bound at all.** The row that actually advances the shared global counter is written by `sendSignUp` (`telegram_auth.go`), reached only from the poller processing a Telegram update — the IP on that request is Telegram's own long-poll host, not the stranger's, so no per-IP bucket sees it (the 20/hour bucket on `POST /auth/telegram/start`, above, limits only how often a *browser* can mint a nonce, a step upstream of and separate from a chat sending `/start`). What actually bounds a Telegram sign-up flood is the per-**chat** limit (3/hour, above) plus the same shared global daily ceiling the email path counts against. Account linking adds a fifth bucket, per **user**: at most 3 link nonces minted an hour (`CountMintsSince`), counted from the same `telegram_link_requests` table — a table-growth control rather than a security one, since minting requires an already-authenticated session, unlike every bucket above it |
 | Health | `/healthz` ignores the database; `/readyz` pings it |
 | Scheduler threads | `cmd/api` raises the Go runtime's thread count at start-up by the most goroutines the password hasher can have computing at once (`addSchedulerThreads(hasher.BusyThreads())`; 2 CPUs + 2 slots × 2 threads = 6 on the production box, logged as `scheduler threads`). A derivation computes for a tenth of a second or more without pausing; with one scheduler thread per CPU, two of them hold every thread and every other goroutine waits its turn. Measured on a two-CPU container under a steady stream of sign-ins from many addresses: each database round trip took about 100 ms with Postgres idle, and a signed-in page load took up to a second; with the extra threads the same page load took 4–27 ms. Don't remove it to "follow the default" |
 | Intent parsing | **Off unless configured.** `OPENROUTER_API_KEY` **and** `OPENROUTER_MODEL` set (both or neither — `config.Load` refuses one alone) means the Telegram `Commander` gets an `IntentParser` over an open-weight model through OpenRouter (`adapter/openrouter`, forced tool call, `max_tokens` 4096, 30 s client timeout; up to three comma-separated model ids, tried in order in one request, because free models are rate-limited upstream minute to minute; the ids are configuration because OpenRouter's free, tool-capable list changes month to month, and a fourth id is refused at boot since OpenRouter caps the list at three). Unset means a plain sentence to the bot from an authorised owner is answered "commands only" and a stranger's is ignored. The start-up log line names the `model` list. The key is never logged and the adapter's errors carry the status and the provider's message only — no URL, no request id. A parse is never a write: the reading is shown back and held five minutes per chat in the poller's memory, written on `/yes` with the sentence's update id as the idempotency key. Walked live on 2026-09-08 from the owner's chat against a development bot and a free model — a lunch row keyed by its update id, and a greeting refused (`docs/HANDOVER.md`); the adapter's tests run against `fakeChat`, an `httptest` stand-in for the chat-completions endpoint |

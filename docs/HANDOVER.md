@@ -10,6 +10,21 @@ in three months or someone new.
 
 ## 1. Where things stand
 
+> **Production mail goes through Resend, and a link sign-in can set a new
+> password. Built on branch `feat/real-email`, 2026-11-30; not yet merged,
+> and the box is not cut over.** The production Compose file no longer runs
+> Mailpit, `deploy/.env.example` points at `smtp.resend.com:587`, sign-up mail
+> is capped at 49 a day and 2 requests per IP per hour (Resend's free plan is
+> 100 a day), and opening a sign-in link starts a 15-minute window in which
+> the new session may set a password without the old one (migration `00026`).
+> **Owner's cut-over, after merge** (`deploy/PROVISION.md` section 8): create
+> the Resend account, verify `oink.my.id` with the DNS records Resend shows,
+> type the API key into the box's `deploy/.env` as `SMTP_PASSWORD` with
+> `SMTP_USERNAME=resend`, `SMTP_ADDR=smtp.resend.com:587`, delete
+> `SMTP_TLS_MODE=none` and `MAILPIT_API_URL`, then a normal deploy (the
+> migration runs and the `mailpit` container is removed). Until then the box
+> keeps the old Mailpit settings and no email reaches anyone.
+
 > **Change password, sign out everywhere, and a full cut-off on removal and
 > reset are built, on branch `feat/cut-off-access`, since 2026-10-18. Not
 > yet merged or deployed.** Settings has a "Your sign-in" card: change your
@@ -1022,6 +1037,9 @@ newcomer as what has not.
    fallback for when the API itself is broken (`deploy/README.md`, "Reading
    mail"). Caddy is unaffected: its ACME challenge is HTTP-01 over port 80
    and needs no DNS record.
+   **Superseded 2026-11-30:** `oink.my.id` takes `TXT` records, and production
+   mail now goes through Resend once the owner completes the cut-over (see §1
+   and `deploy/PROVISION.md` section 8). The Mailpit text above is historical.
 7. **A browser walk against the deployed install**, to the same standard every
    feature here has been held to. First-run is exactly where these walks have
    found things before. **Two of its twelve criteria cannot run under ADR 3**
@@ -1231,8 +1249,9 @@ was left for a reason worth reading before "fixing" it.
 - **The lock is uncapped**, so repeated guessing can hold a household locked
   indefinitely. Accepted: magic link is deliberately ungated and is the way back
   in.
-- **Sign-up's rate-limit numbers (per-IP 5/hour, global 1000/day, reset at
-  midnight) were changed deliberately by the product owner**, after a
+- **Sign-up's rate-limit numbers (per-IP 2/hour, global 49/day, reset at
+  midnight; 5/hour and 1000/day until 2026-11-30, lowered to fit Resend's free
+  100 emails a day) were changed deliberately by the product owner**, after a
   whole-branch review found the previous pair (10/hour, 200/day) did not
   compose — one IP alone, inside its own hourly budget, could exhaust the
   global ceiling, after which sign-up silently mailed nothing platform-wide
@@ -1490,7 +1509,7 @@ by the same index a name lookup uses):
   fully spoofable; now many sign-ups from one dev browser simply exhaust one
   budget. The browser walk (§1) still cannot exercise the production chain
   either way. The global daily mail ceiling
-  (1000/day, reset at midnight, counted from `signups`) is what actually bounds
+  (49/day, reset at midnight, counted from `signups`) is what actually bounds
   the damage in the meantime.
 - ~~**The production image cannot administer itself, and that is a lockout
   with no key.**~~ **Done.** `api/Dockerfile`'s `prod` target still has no

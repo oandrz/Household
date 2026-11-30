@@ -41,7 +41,10 @@ Use the email and password `make seed` printed.
 **If you would rather not type a password**, choose *Email me a one-time
 sign-in link*. In development all mail is caught by **Mailpit** at
 **http://localhost:8025** — open it, find the message, click the link. The link
-lasts 15 minutes and works once. You can request three per hour.
+lasts 15 minutes and works once. You can request three per hour. If you have
+forgotten your password, this is how to get back in: after the link signs you
+in, a banner lets you set a new password without typing the old one, for 15
+minutes.
 
 **Three wrong passwords locks the household for 15 minutes.** Not just that
 account — everyone's password sign-in. The screen counts down as you go: "Two
@@ -294,8 +297,9 @@ each belongs to.
 unlock-household`.
 
 **No email arrived.** In development, mail never leaves your machine: check
-Mailpit at http://localhost:8025. If it is not there, the link genuinely was not
-sent — request another. Hearth deliberately never tells you whether an address
+Mailpit at http://localhost:8025. In production, check your spam folder, then
+ask the operator to look at Resend's dashboard. If it is not there, the link
+genuinely was not sent — request another. Hearth deliberately never tells you whether an address
 belongs to a member, so a request for an unknown address looks exactly the same
 as one for a real one.
 

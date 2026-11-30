@@ -3657,6 +3657,23 @@ same discipline pattern 3 ("The simulated environment lied") names for
 jsdom, extended here to a real browser tab that a walk never actually
 backgrounded.
 
+- **A recovery path that could not recover — "Forgot?", 2026-11-30.** The
+  sign-in screen's "Forgot?" sent a sign-in link. Every layer of that was real
+  and tested, and the tracker row sat at 🟡 saying so. But the link only signed
+  the person in: it never let them set a new password, so a person who had
+  forgotten theirs came back in and was still locked out of the next sign-in.
+  Worse, in production the email never left the box (Mailpit, ADR 3), so
+  the first step did not reach anyone. Two gaps, each invisible alone: the
+  tests proved the link was minted and consumed; nothing asked "can a person
+  who has forgotten their password get back in, from their own inbox, and
+  stay in?" The fix has two halves: consuming a link opens a 15-minute window
+  in which a new password needs no old one, and production mail goes to
+  Resend. What would have caught it sooner: **walk the recovery path as the
+  person who has lost everything, from the first click to the second
+  successful sign-in on another day, with delivery as real as production's** —
+  not as a developer with the dev mail catcher and the old password still in
+  their head.
+
 ### 16. A claim about the code is not evidence until someone checks it against the code
 
 - **The net worth trend's plan, 2026-08-19.** `docs/FEATURE_TRACKER.md`'s own
@@ -5718,7 +5735,7 @@ route with a missing guard has no second line of defence.
   (200/day) each shipped correct and reviewed on their own, and did not
   compose: one IP, entirely inside its own hourly budget, could exhaust the
   global ceiling alone (10 × 24 = 240 > 200), after which sign-up silently
-  mailed nothing platform-wide for up to a day. Now 5/hour and 1000/day,
+  mailed nothing platform-wide for up to a day. Then 5/hour and 1000/day (2/hour and 49/day since 2026-11-30, still composing: 2 × 24 = 48 < 49),
   with `TestSignUpRateLimitsCompose` asserting the arithmetic against the
   live constants so the two cannot drift apart unnoticed again.
 - The accounts redaction gate tested `Role == RoleLimited` — blacklisting the

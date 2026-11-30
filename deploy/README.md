@@ -40,26 +40,32 @@ right as written and must be left alone.
 connects; `GOOSE_DBSTRING` is how `migrate` connects. A mismatch in the second
 or third fails loudly at boot, which is the good case.
 
-**Leave `SMTP_USERNAME` and `SMTP_PASSWORD` blank, and leave `SMTP_TLS_MODE=none`
-where it is.** Mail does not leave this box — `docs/adr/0003-mail-stays-on-the-box.md`
-carries the reasoning and "Reading mail" below is how you collect it. Those three
-lines are what aim the mailer at the `mailpit` service, and each has a different
-failure mode:
+**Mail goes through Resend, so fill in `SMTP_PASSWORD` with the Resend API
+key.** `docs/adr/0003-mail-stays-on-the-box.md` (amended 2026-11-30) carries
+the reasoning and `PROVISION.md` section 8 the account and DNS steps. In `.env`
+`SMTP_ADDR` is `smtp.resend.com:587`, `SMTP_USERNAME` is literally `resend`,
+`SMTP_PASSWORD` is the key and `SMTP_FROM` is `Hearth <noreply@oink.my.id>`.
+Type the key in on the box yourself; it never goes in the repo. Each line has
+its own failure mode:
 
 - Fill **only one** of `SMTP_USERNAME` / `SMTP_PASSWORD` and `config.Load()`
   refuses: `api` exits, the `unless-stopped` policy restart-loops it, `/readyz`
   502s, and **every `adminctl` command breaks with it**, because config loading
   runs before any subcommand. Loud, and the break-glass section below names the
   error.
-- Delete `SMTP_TLS_MODE=none` and every send fails **silently**. It defaults to
-  `mandatory` outside development, Mailpit speaks plain SMTP, and the send is
-  fire-and-forget — nothing surfaces in any status, any check or any response.
-  **The install looks completely healthy and mails nothing**, and mail is the
-  only account-recovery path this product has, so nobody can sign in and nobody
-  can be invited.
+- Leave **both** blank and the install looks completely healthy and mails
+  nothing, and email is how people sign in, so nobody can sign in or be
+  invited. A green `/readyz` does not prove mail works.
+- Do **not** add `SMTP_TLS_MODE=none`. It defaults to `mandatory` outside
+  development, which is right for Resend; `none` would send the API key and
+  every link without encryption.
+- The free plan allows 100 emails a day and 3,000 a month. Sign-ups are capped
+  below that (49 a day, 2 requests per IP per hour) so a flood cannot use up
+  the household's sign-in links.
 
 So after the first `up`, do not treat a green `/readyz` as proof. Sign up once
-through the real form and confirm the message actually lands in Mailpit.
+through the real form and confirm the message arrives, and check Resend's
+dashboard shows it as delivered.
 
 ## Deploying a change
 
@@ -146,63 +152,22 @@ first: `exited (0)` is success, any other exit code is the answer. Roll
 
 ## Reading mail
 
-Mail does not leave this box. `docs/adr/0003-mail-stays-on-the-box.md` has the
-reasoning; operationally it means every sign-up link, invite and magic link
-lands in Mailpit.
+Production mail leaves through Resend, so there is no inbox on the box to read.
+Resend's dashboard (Emails) shows each message sent and whether it was
+delivered or bounced; that is where to look when someone says a link never
+arrived. The `/admin/mail` screen in the app reads the development mail
+catcher only, so on this box it says it is not configured. That is expected.
 
-**The normal way to read it is the operator's outbound message inspector,
-`/admin/mail`, not the tunnel below.** Sign in as a platform admin, open the
-screen, and copy the link you need — it lists what Hearth has sent, newest
-first, and opening one message is a deliberate second click that writes its
-own row to `admin_audit_log`. It needs `MAILPIT_API_URL` set on `api`
-(`deploy/.env.example` has the value; no Compose change is needed, `api`
-already shares the network with `mailpit` and already depends on it). If
-that variable is unset the screen says so and names it; if Mailpit itself is
-unreachable it says that instead, without ever falling back to an empty
-list — an empty list would read as "Hearth has sent no mail" rather than as
-"the reader is broken".
+A magic link is a complete authentication bypass, so a link in a mail
+provider's log or someone's inbox is as sensitive as a password. Links are
+single-use and time-limited.
 
-### Fallback: an SSH tunnel to Mailpit's own UI
+**Mailpit is development only.** The repo-root `docker-compose.yml` runs it and
+sets `SMTP_ADDR` and `MAILPIT_API_URL` itself: `make dev` catches all mail at
+<http://localhost:8025>. The production Compose file has no `mailpit` service.
 
-Reach for this only when the API itself is what is broken — `/admin/mail`
-answering `502 MAIL_UPSTREAM_UNAVAILABLE`, or the whole API being down —
-because this path talks to Mailpit directly and does not go through the API
-or its audit log at all.
-
-Mailpit is bound to loopback, so open a tunnel from your laptop:
-
-```bash
-ssh -L 8025:127.0.0.1:8025 deploy@<box>
-```
-
-Leave that running, then open <http://localhost:8025> in your browser. Newest
-message at the top; click it and click the link inside.
-
-**This inbox is a complete authentication bypass.** Every magic link in it grants
-full access to an account with no password. That is why port 8025 is published as
-`127.0.0.1:8025` and not `8025` — bound to `0.0.0.0` it would hand every account
-on this install to anyone who scans the box. Never "simplify" that prefix away,
-and never put Mailpit behind Caddy.
-
-The API reaches Mailpit at `mailpit:1025` over the Compose network. No SMTP port
-is published.
-
-Faster than the browser, if you just want the newest link:
-
-```bash
-curl -s http://localhost:8025/api/v1/messages?limit=1
-curl -s http://localhost:8025/api/v1/message/<ID>
-```
-
-To send someone else their link — Christine, or anyone you invite — copy it
-out, whichever door you used to reach it, and pass it to them however you
-normally talk. The link is single-use and time-limited, so treat it like a
-password while it is in transit.
-
-**When a real domain arrives**, four values in `.env` change together
-(`SMTP_ADDR`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM`), the
-`SMTP_TLS_MODE=none` line is deleted, and the `mailpit` service comes out of the
-Compose file. No application code changes.
+If Resend itself is down or the key is revoked, the break-glass way to get
+someone in is `adminctl` (see below), not mail.
 
 ## Break-glass
 

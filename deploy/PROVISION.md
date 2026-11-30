@@ -10,8 +10,9 @@ gone, or a second one is needed.
 
 It supersedes Task 7 of
 `docs/superpowers/plans/2026-08-10-hearth-production-deployment.md`, which still
-names a machine Hetzner has renamed out of existence and a mail relay
-[ADR 3](../docs/adr/0003-mail-stays-on-the-box.md) removed. Where they disagree,
+names a machine Hetzner has renamed out of existence and a mail setup
+[ADR 3](../docs/adr/0003-mail-stays-on-the-box.md) changed (Mailpit on the
+box, then Resend from 2026-11-30). Where they disagree,
 this file is what was actually done.
 
 Accounts and costs are in [`../docs/INFRASTRUCTURE.md`](../docs/INFRASTRUCTURE.md).
@@ -178,9 +179,21 @@ pull anonymously. Verified, not assumed. If it is ever made private this becomes
 cp .env.example .env && chmod 600 .env
 ```
 
-Fill in only `IMAGE_TAG`, `ACME_EMAIL`, and a generated `POSTGRES_PASSWORD` —
-the same value in `DATABASE_URL` and `GOOSE_DBSTRING` too. `README.md`'s "First
-install" has the details and the traps.
+Fill in `IMAGE_TAG`, `ACME_EMAIL`, a generated `POSTGRES_PASSWORD` — the same
+value in `DATABASE_URL` and `GOOSE_DBSTRING` too — and the Resend API key as
+`SMTP_PASSWORD`. `README.md`'s "First install" has the details and the traps.
+
+**Resend setup (once per account, before the first bring-up):**
+
+1. Create a Resend account (free plan: 100 emails a day, 3,000 a month).
+2. Add the sending domain (`oink.my.id`) in Resend and publish the DNS
+   records it shows (SPF and DKIM `TXT`/`MX` records) at the domain's DNS
+   host. Wait until Resend shows the domain as Verified.
+3. Create an API key limited to sending, and type it into the box's `.env` as
+   `SMTP_PASSWORD`. The other lines (`SMTP_ADDR=smtp.resend.com:587`,
+   `SMTP_USERNAME=resend`, `SMTP_FROM`) are already right in `.env.example`.
+   Never put the key in the repo.
+4. There is no `SMTP_TLS_MODE` line and no Mailpit; do not add either.
 
 **Generate the password as hex, not base64**: it is substituted into two
 `postgres://` DSNs, and base64's `/`, `+` and `=` are all significant inside a

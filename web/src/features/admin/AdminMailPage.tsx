@@ -26,7 +26,7 @@ import { isAdminLayerFailure } from "./useAdmin";
 function outboxErrorCopy(error: unknown): string | null {
   if (!(error instanceof ApiError)) return null;
   if (error.code === "MAIL_INSPECTOR_NOT_CONFIGURED") {
-    return "The message inspector is not configured on this install. Set MAILPIT_API_URL and restart the API.";
+    return "This install sends through a mail relay, and the relay's own dashboard shows what was sent. The message inspector only reads the development mail catcher: set MAILPIT_API_URL and restart the API to use it.";
   }
   if (error.code === "MAIL_UPSTREAM_UNAVAILABLE") {
     return "Mailpit is not answering. The messages are not lost — the reader is.";
