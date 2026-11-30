@@ -68,4 +68,32 @@ describe("ChangePasswordForm", () => {
     await waitFor(() => expect(screen.getByLabelText("Current password")).toBeInTheDocument());
     expect(screen.queryByText(WINDOW_LINE)).not.toBeInTheDocument();
   });
+
+  describe("arriving from the banner link (#change-password)", () => {
+    const openWindowMe = () => ({
+      "GET /api/v1/auth/me": { status: 200, body: meFixture({ passwordResetUntil: minutesFromNow(10) }) },
+    });
+
+    it("focuses and scrolls to New password when the window is open", async () => {
+      const scroll = vi.fn();
+      Element.prototype.scrollIntoView = scroll;
+      stubFetchRoutes(openWindowMe());
+      renderWithRouter(<ChangePasswordForm />, "/#change-password");
+      const input = await screen.findByLabelText("New password");
+      await waitFor(() => expect(input).toHaveFocus());
+      expect(scroll).toHaveBeenCalled();
+      expect(scroll.mock.contexts[0]).toBe(input);
+    });
+
+    it("focuses nothing without the hash", async () => {
+      const scroll = vi.fn();
+      Element.prototype.scrollIntoView = scroll;
+      stubFetchRoutes(openWindowMe());
+      renderWithRouter(<ChangePasswordForm />, "/");
+      const input = await screen.findByLabelText("New password");
+      await screen.findByText(WINDOW_LINE);
+      expect(input).not.toHaveFocus();
+      expect(scroll).not.toHaveBeenCalled();
+    });
+  });
 });

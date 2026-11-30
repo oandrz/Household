@@ -1,12 +1,17 @@
 // Change password: current and new. On success this browser stays signed in
 // on a fresh session and every other way in is revoked (POST /auth/password).
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
+import { useRouterState } from "@tanstack/react-router";
 import { apiErrorMessage } from "../../api/errorMessage";
 import { Field } from "../../components/Field";
 import { FIELD_CONTROL_CLASS } from "../../components/fieldClasses";
 import { useQueryClient } from "@tanstack/react-query";
 import { meQueryKey, useChangePassword, useMe } from "../auth/useAuth";
 import { isPasswordResetOpen } from "../shell/passwordResetWindow";
+
+// How long after arriving we keep re-centring the field while the sections
+// above it finish loading.
+const SETTLE_MS = 3000;
 
 export function ChangePasswordForm() {
   const currentId = useId();
@@ -20,6 +25,38 @@ export function ChangePasswordForm() {
   // decides: if it has closed since this page loaded, the refusal below
   // refreshes `me` and the field comes back.
   const windowOpen = isPasswordResetOpen(me.data?.passwordResetUntil ?? null, new Date());
+
+  const nextRef = useRef<HTMLInputElement>(null);
+  const arrivedFromBanner = useRouterState({ select: (state) => state.location.hash }) === "change-password";
+
+  // The browser's own jump to #change-password happens before the Settings
+  // sections above this form have loaded, and their late layout pushes the
+  // form back out of view. So focus the field, then keep it centred until the
+  // page stops growing, a few seconds at most, or the person scrolls
+  // themselves.
+  useEffect(() => {
+    const input = nextRef.current;
+    if (!arrivedFromBanner || !windowOpen || !input) return;
+    input.focus({ preventScroll: true });
+    const centre = () => input.scrollIntoView({ block: "center" });
+    centre();
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(centre);
+    observer?.observe(document.body);
+    const stop = () => {
+      observer?.disconnect();
+      window.clearTimeout(timer);
+      window.removeEventListener("wheel", stop);
+      window.removeEventListener("touchmove", stop);
+      window.removeEventListener("keydown", stop);
+    };
+    const timer = window.setTimeout(stop, SETTLE_MS);
+    window.addEventListener("wheel", stop);
+    window.addEventListener("touchmove", stop);
+    window.addEventListener("keydown", stop);
+    return stop;
+    // `windowOpen` is a dependency only so the effect waits for `me` to load;
+    // it re-runs when the window closes, but then it does nothing.
+  }, [arrivedFromBanner, windowOpen]);
 
   return (
     <form
@@ -53,7 +90,7 @@ export function ChangePasswordForm() {
         </Field>
       )}
       <Field label="New password" htmlFor={nextId}>
-        <input id={nextId} type="password" autoComplete="new-password" value={next} minLength={12}
+        <input ref={nextRef} id={nextId} type="password" autoComplete="new-password" value={next} minLength={12}
           onChange={(e) => setNext(e.target.value)} className={FIELD_CONTROL_CLASS} />
       </Field>
       <p className="text-xs text-muted">

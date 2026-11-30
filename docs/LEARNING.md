@@ -3666,7 +3666,7 @@ backgrounded.
   the first step did not reach anyone. Two gaps, each invisible alone: the
   tests proved the link was minted and consumed; nothing asked "can a person
   who has forgotten their password get back in, from their own inbox, and
-  stay in?" The fix has two halves: consuming a link opens a 15-minute window
+  stay in?" The fix has two halves: consuming an emailed link opens a 15-minute window
   in which a new password needs no old one, and production mail goes to
   Resend. What would have caught it sooner: **walk the recovery path as the
   person who has lost everything, from the first click to the second

@@ -121,8 +121,8 @@ type meResponseBody struct {
 	// PasswordResetUntil is when this session's chance to set a password
 	// without the current one ends, or null when it has none or it has
 	// passed. Always sent, never omitted, so the client reads a closed
-	// window from null rather than from a missing key. Display-only: handleChangePassword decides
-	// from the session row, never from this.
+	// window from null rather than from a missing key. Display-only:
+	// handleChangePassword decides from the session row, never from this.
 	PasswordResetUntil *time.Time `json:"passwordResetUntil"`
 }
 

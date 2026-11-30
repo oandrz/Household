@@ -125,7 +125,7 @@ ADR 3's exit condition ("a real domain exists"; amended 2026-11-29) is met:
 
 **Where the permission lives.** A new nullable column,
 `sessions.password_reset_until timestamptz`, written only when a session is
-minted by consuming a one-time link. Name it after the admin grant's shape;
+minted by consuming an emailed one-time link. Name it after the admin grant's shape;
 *builder's call on the exact name*.
 
 **Which sign-ins grant it.** A session minted by
@@ -191,7 +191,7 @@ as today).
 password form in Settings. It disappears by itself when the window closes
 (the browser compares against the time from `/auth/me`; no polling needed
 beyond the next `/auth/me` read), and once the password is changed (the
-fresh session carries no window). It shows after *any* link sign-in, not
+fresh session carries no window). It shows after *any* emailed-link sign-in, not
 only "Forgot?"; that is accepted, since both buttons send the same link.
 Frontend only; `Forgot?`, the email and the consume screen do not change.
 

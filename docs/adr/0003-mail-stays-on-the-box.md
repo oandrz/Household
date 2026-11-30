@@ -226,7 +226,10 @@ What changed:
   Mailpit stays in the development stack only, with `MAILPIT_API_URL`, so
   `/admin/mail` works in development and says "not configured" in production.
 - Sign-up mail is capped below the allowance (49 a day in total, 2 requests
-  per IP per hour) so a flood cannot spend the household's sign-in links.
+  per IP per hour) to leave headroom for sign-in links. It is not a
+  guarantee: one IP that knows one member's address can still cause 72
+  sign-in emails plus 48 sign-up emails a day, over Resend's 100. Accepted
+  at one household (see the spec's Known risks).
 - No application code changed for the switch itself: the mailer was always
   configuration behind a port, which is what this ADR said it would be.
 
