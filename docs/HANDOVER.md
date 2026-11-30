@@ -22,8 +22,15 @@ in three months or someone new.
 > type the API key into the box's `deploy/.env` as `SMTP_PASSWORD` with
 > `SMTP_USERNAME=resend`, `SMTP_ADDR=smtp.resend.com:587`, delete
 > `SMTP_TLS_MODE=none` and `MAILPIT_API_URL`, then a normal deploy (the
-> migration runs and the `mailpit` container is removed). Until then the box
-> keeps the old Mailpit settings and no email reaches anyone.
+> migration runs). **Then remove the old container by hand, once:**
+> `deploy.sh` is a plain `up -d` with no `--remove-orphans`, so the `mailpit`
+> container keeps running, still publishing `127.0.0.1:8025` with every old
+> magic link in it. Run `docker compose -f docker-compose.prod.yml up -d
+> --remove-orphans` (or `rm -sf mailpit`) on the box and confirm `docker ps`
+> no longer lists it. Also regenerate `docs/architecture.html` and
+> `docs/architecture.archify.json`, which still draw Mailpit in production.
+> Until the cut-over the box keeps the old Mailpit settings and no email
+> reaches anyone.
 
 > **Change password, sign out everywhere, and a full cut-off on removal and
 > reset are built, on branch `feat/cut-off-access`, since 2026-10-18. Not

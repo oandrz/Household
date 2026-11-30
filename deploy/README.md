@@ -152,11 +152,22 @@ first: `exited (0)` is success, any other exit code is the answer. Roll
 
 ## Reading mail
 
-Production mail leaves through Resend, so there is no inbox on the box to read.
+After the Resend cut-over, production mail leaves through Resend, so there is
+no inbox on the box to read. **That is only true once the old `mailpit`
+container is gone:** `deploy.sh` runs a plain `up -d`, which does not remove a
+container whose service left the Compose file, so the old one keeps running,
+still bound to `127.0.0.1:8025` and holding every old magic link. Once, on the
+box after the first deploy of this change, run
+`docker compose -f docker-compose.prod.yml up -d --remove-orphans` (or
+`docker compose -f docker-compose.prod.yml rm -sf mailpit`) and check
+`docker ps` no longer lists it.
+
 Resend's dashboard (Emails) shows each message sent and whether it was
 delivered or bounced; that is where to look when someone says a link never
 arrived. The `/admin/mail` screen in the app reads the development mail
-catcher only, so on this box it says it is not configured. That is expected.
+catcher only. Once the cut-over is done and `MAILPIT_API_URL` is removed from
+the box's `.env`, it says it is not configured. That is expected; until then
+the box still sets it and reads the old Mailpit.
 
 A magic link is a complete authentication bypass, so a link in a mail
 provider's log or someone's inbox is as sensitive as a password. Links are

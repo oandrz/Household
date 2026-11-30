@@ -79,8 +79,8 @@ updates:
       - dependency-name: node
         update-types: ["version-update:semver-major"]
 
-  # The images named in the Compose files: Caddy, Postgres and Mailpit in
-  # production, and their development counterparts at the repository root.
+  # The images named in the Compose files: Caddy and Postgres in
+  # production, and their development counterparts (Mailpit among them) at the repository root.
   - package-ecosystem: docker-compose
     directories: [/deploy, /]
     schedule:
