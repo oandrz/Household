@@ -15,7 +15,7 @@
 - The window is **15 minutes** from the link consume. Only `AuthService.ConsumeMagicLink` grants it, which covers email and Telegram links. Password sign-in, sign-up completion, invite acceptance and `ChangePassword`'s fresh session never grant it.
 - Skip the current password only when **the window is open AND `currentPassword` is empty**. Window open with a wrong current password: refused as today. Window closed: today's behaviour exactly.
 - After a change: as today, `RevokeAccess` with `chatRuleFor(user)`, which disconnects Telegram for accounts with an email. The owner chose to keep this. The form already says so ("…your Telegram chat is disconnected"); keep that line.
-- Mail ceilings: `usecase.SignupGlobalDailyLimit = 48`, `signUpRequestsPerIPPerHour = 2`. Resend's free plan is 100 emails a day and 3,000 a month.
+- Mail ceilings: `usecase.SignupGlobalDailyLimit = 49`, `signUpRequestsPerIPPerHour = 2`. Resend's free plan is 100 emails a day and 3,000 a month.
 - Resend SMTP: `SMTP_ADDR=smtp.resend.com:587`, `SMTP_USERNAME=resend`, `SMTP_PASSWORD=<API key>`, `SMTP_FROM="Hearth <noreply@oink.my.id>"`. Delete `SMTP_TLS_MODE=none` and `MAILPIT_API_URL` on the box. **The owner types the API key into the box's `.env` themselves**; it never appears in the repo, the chat or a shared command line.
 - Authorisation only at the HTTP edge; no service takes an actor. Every 2xx except 204 carries JSON. Comments state the rule, never plan or task numbers (`make lint-comments`).
 - The dev stack keeps Mailpit and `MAILPIT_API_URL`.
@@ -52,7 +52,7 @@ func TestSignUpMailLeavesHalfOfResendsDailyAllowance(t *testing.T) {
 ```
 
 - [ ] **Step 2: Run it:** `cd api && go test ./internal/adapter/http -run 'TestSignUpMailLeavesHalf|TestSignUpRateLimitsCompose' -count=1`. Expected: the new test FAILS (1000 > 50); Compose passes.
-- [ ] **Step 3: Set `SignupGlobalDailyLimit = 48` and `signUpRequestsPerIPPerHour = 2`.** Update the `router.go` comment: 2 is still enough for a household setting itself up, and 2 × 24 = 48 keeps the composition rule. Update `telegram_api_test.go`'s per-IP spending to the new constant, using the constant rather than a literal.
+- [ ] **Step 3: Set `SignupGlobalDailyLimit = 49` and `signUpRequestsPerIPPerHour = 2`.** Update the `router.go` comment: 2 is still enough for a household setting itself up, and 2 × 24 = 48 < 49 keeps the composition rule (it is strict: per-IP × 24 must be below the ceiling). Update `telegram_api_test.go`'s per-IP spending to the new constant, using the constant rather than a literal.
 - [ ] **Step 4: Run** `cd api && go test ./internal/adapter/http ./internal/usecase -count=1 2>&1 | tail -5`. Expected: `ok` for both.
 - [ ] **Step 5: Commit** `git commit -m "Fit sign-up mail ceilings inside Resend's 100 a day"`
 

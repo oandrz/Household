@@ -104,9 +104,10 @@ ADR 3's exit condition ("a real domain exists"; amended 2026-11-29) is met:
    `deploy/README.md`'s Mailpit tunnel sections become dev-only or are
    removed.
 4. **Mail-allowance ceiling:** lower `usecase.SignupGlobalDailyLimit` from
-   1000 to **48**, and `signUpRequestsPerIPPerHour` from 5 to **2**. That
-   keeps `router.go`'s rule true (2 × 24 = 48, so one IP alone cannot reach
-   the global ceiling; `TestSignUpRateLimitsCompose` pins it) and leaves
+   1000 to **49**, and `signUpRequestsPerIPPerHour` from 5 to **2**. That
+   keeps `router.go`'s rule true (2 × 24 = 48 < 49, so one IP alone cannot
+   reach the global ceiling; `TestSignUpRateLimitsCompose` pins it, and its
+   comparison is strict, which is why the ceiling is 49 and not 48) and leaves
    about half of Resend's 100 a day for the household's own sign-in links.
    *Decided 2026-11-30 (executor's call, owner did not object):* a third
    sign-up attempt from one network within an hour gets a 429. At one
