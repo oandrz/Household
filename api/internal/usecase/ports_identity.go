@@ -64,8 +64,8 @@ type SessionRecord struct {
 	// Readers treat nil as "use CreatedAt" -- see the migration's comment.
 	LastSeenAt *time.Time
 	// PasswordResetUntil is nil unless this session began with a one-time
-	// sign-in link; until then a new password may be set without the
-	// current one.
+	// sign-in link delivered by email; until then a new password may be
+	// set without the current one.
 	PasswordResetUntil *time.Time
 }
 
@@ -96,9 +96,30 @@ type SessionRepository interface {
 	Prune(ctx context.Context, before time.Time) (int64, error)
 }
 
+// LinkDelivery records how a one-time sign-in link reached its holder.
+// AuthService.ConsumeMagicLink opens the password-reset window only for
+// LinkByEmail, and treats any other value -- including one this package
+// never wrote -- as opening nothing.
+type LinkDelivery string
+
+const (
+	// LinkByEmail is a link mailed to the account's address. Holding it
+	// proves the mailbox, which a stolen browser session cannot change.
+	LinkByEmail LinkDelivery = "email"
+	// LinkByTelegram is a link the bot sent to a connected chat. It signs
+	// in but opens no window: connecting a chat needs only a signed-in
+	// browser, so a stolen session could connect the thief's own chat.
+	LinkByTelegram LinkDelivery = "telegram"
+)
+
 type MagicLinkRepository interface {
-	Create(ctx context.Context, userID string, tokenHash []byte, expiresAt time.Time) error
-	Consume(ctx context.Context, tokenHash []byte) (userID string, err error)
+	// Create stores one link. deliveredBy is required so that every way of
+	// minting a link has to say how it is sent.
+	Create(ctx context.Context, userID string, tokenHash []byte, expiresAt time.Time, deliveredBy LinkDelivery) error
+	// Consume spends a live link and returns its owner and how it was
+	// delivered, exactly as stored. A link created before the channel was
+	// recorded returns an empty LinkDelivery, which opens no window.
+	Consume(ctx context.Context, tokenHash []byte) (userID string, deliveredBy LinkDelivery, err error)
 	CountSince(ctx context.Context, email string, since time.Time) (int, error)
 	// Prune deletes links that expired before `before`, used or not. A link
 	// lives fifteen minutes and CountSince looks back one hour, so a link

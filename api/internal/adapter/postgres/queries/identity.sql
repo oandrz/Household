@@ -129,12 +129,12 @@ UPDATE sessions SET revoked_at = now() WHERE token_hash = $1 AND revoked_at IS N
 UPDATE sessions SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL;
 
 -- name: CreateMagicLink :exec
-INSERT INTO magic_links (user_id, token_hash, expires_at) VALUES ($1, $2, $3);
+INSERT INTO magic_links (user_id, token_hash, expires_at, delivered_by) VALUES ($1, $2, $3, $4);
 
 -- name: ConsumeMagicLink :one
 UPDATE magic_links SET consumed_at = now()
 WHERE token_hash = $1 AND consumed_at IS NULL AND expires_at > now()
-RETURNING user_id;
+RETURNING user_id, delivered_by;
 
 -- name: PruneMagicLinks :execrows
 DELETE FROM magic_links WHERE expires_at < $1;

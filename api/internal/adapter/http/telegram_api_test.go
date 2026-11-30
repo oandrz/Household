@@ -65,10 +65,10 @@ func (unusedTelegramAccountRepo) Delete(context.Context, string) error {
 
 type unusedMagicLinkRepo struct{}
 
-func (unusedMagicLinkRepo) Create(context.Context, string, []byte, time.Time) error {
+func (unusedMagicLinkRepo) Create(context.Context, string, []byte, time.Time, usecase.LinkDelivery) error {
 	panic("unusedMagicLinkRepo: Create should not be called by these tests")
 }
-func (unusedMagicLinkRepo) Consume(context.Context, []byte) (string, error) {
+func (unusedMagicLinkRepo) Consume(context.Context, []byte) (string, usecase.LinkDelivery, error) {
 	panic("unusedMagicLinkRepo: Consume should not be called by these tests")
 }
 func (unusedMagicLinkRepo) CountSince(context.Context, string, time.Time) (int, error) {

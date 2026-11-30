@@ -676,10 +676,11 @@ func (d *loginAttemptDouble) Prune(_ context.Context, before time.Time) (int64, 
 // --- MagicLinkRepository ------------------------------------------------
 
 type magicLinkRow struct {
-	UserID     string
-	ExpiresAt  time.Time
-	CreatedAt  time.Time
-	ConsumedAt *time.Time
+	UserID      string
+	DeliveredBy usecase.LinkDelivery
+	ExpiresAt   time.Time
+	CreatedAt   time.Time
+	ConsumedAt  *time.Time
 }
 
 type magicLinkDouble struct {
@@ -715,27 +716,29 @@ func (d *magicLinkDouble) failNextMagicLinkCreate(err error) {
 	d.failNextCreate = err
 }
 
-func (d *magicLinkDouble) Create(_ context.Context, userID string, tokenHash []byte, expiresAt time.Time) error {
+func (d *magicLinkDouble) Create(_ context.Context, userID string, tokenHash []byte, expiresAt time.Time, deliveredBy usecase.LinkDelivery) error {
 	if d.failNextCreate != nil {
 		err := d.failNextCreate
 		d.failNextCreate = nil
 		return err
 	}
-	d.rows[string(tokenHash)] = &magicLinkRow{UserID: userID, ExpiresAt: expiresAt, CreatedAt: d.clock.Now()}
+	d.rows[string(tokenHash)] = &magicLinkRow{
+		UserID: userID, DeliveredBy: deliveredBy, ExpiresAt: expiresAt, CreatedAt: d.clock.Now(),
+	}
 	return nil
 }
 
 // Consume mirrors ConsumeMagicLink's guard — token_hash = $1 AND
 // consumed_at IS NULL AND expires_at > now() — against the fixture's clock
 // rather than wall time.
-func (d *magicLinkDouble) Consume(_ context.Context, tokenHash []byte) (string, error) {
+func (d *magicLinkDouble) Consume(_ context.Context, tokenHash []byte) (string, usecase.LinkDelivery, error) {
 	row, ok := d.rows[string(tokenHash)]
 	if !ok || row.ConsumedAt != nil || !row.ExpiresAt.After(d.clock.Now()) {
-		return "", domain.ErrNotFound
+		return "", "", domain.ErrNotFound
 	}
 	now := d.clock.Now()
 	row.ConsumedAt = &now
-	return row.UserID, nil
+	return row.UserID, row.DeliveredBy, nil
 }
 
 // Prune mirrors PruneMagicLinks: every link that expired before the

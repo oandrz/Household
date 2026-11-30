@@ -35,7 +35,7 @@ func TestPruneMagicLinksDeletesOnlyLinksThatLapsedBeforeTheCutoff(t *testing.T) 
 		{"recent-lapsed-link-hash-000000003", cutoff.Add(time.Hour), false},
 		{"live-link-hash-0000000000000000004", now.Add(15 * time.Minute), false},
 	} {
-		if err := links.Create(ctx, u.ID, []byte(link.hash), link.expires); err != nil {
+		if err := links.Create(ctx, u.ID, []byte(link.hash), link.expires, usecase.LinkByEmail); err != nil {
 			t.Fatalf("Create %s: %v", link.hash, err)
 		}
 		if link.consume {
@@ -59,7 +59,7 @@ func TestPruneMagicLinksDeletesOnlyLinksThatLapsedBeforeTheCutoff(t *testing.T) 
 	if left != 2 {
 		t.Fatalf("links left = %d, want 2", left)
 	}
-	if _, err := links.Consume(ctx, []byte("live-link-hash-0000000000000000004")); err != nil {
+	if _, _, err := links.Consume(ctx, []byte("live-link-hash-0000000000000000004")); err != nil {
 		t.Fatalf("the live link no longer works after a prune: %v", err)
 	}
 }

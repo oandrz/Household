@@ -122,9 +122,9 @@ type SignInResult struct {
 	ExpiresAt    time.Time
 	UserID       string
 	HouseholdID  string
-	// PasswordResetUntil is set only by ConsumeMagicLink: until then this
-	// session may set a new password without typing the current one. Every
-	// other way in leaves it nil.
+	// PasswordResetUntil is set only by ConsumeMagicLink, and only for an
+	// emailed link: until then this session may set a new password without
+	// typing the current one. Every other way in leaves it nil.
 	PasswordResetUntil *time.Time
 }
 
@@ -403,7 +403,7 @@ func (s *AuthService) RequestMagicLink(ctx context.Context, email string) error 
 		)
 		return nil
 	}
-	if err := s.d.MagicLinks.Create(ctx, user.ID, hash, now.Add(magicLinkTTL)); err != nil {
+	if err := s.d.MagicLinks.Create(ctx, user.ID, hash, now.Add(magicLinkTTL), LinkByEmail); err != nil {
 		slog.Error("magic link persistence failed",
 			"error", err,
 			"email_hash", hashPrefix(s.d.Tokens.HashToken(email), 12),
@@ -462,12 +462,15 @@ func (s *AuthService) sendMagicLinkAsync(to, name, url string) {
 
 // ConsumeMagicLink signs the holder in. It is not gated by the household lock:
 // the lock exists to stop password guessing, and this is the recovery path.
-// For the same reason it is the one sign-in that opens a password-reset
-// window (PasswordResetWindow): email and Telegram links both arrive here.
+// For the same reason it is the one sign-in that can open a password-reset
+// window (PasswordResetWindow), and only for a link delivered by email.
+// Telegram links arrive here too and sign in, but open nothing: connecting a
+// chat needs only a signed-in browser, so a stolen session could connect the
+// thief's chat, get a link there and replace the password without it.
 func (s *AuthService) ConsumeMagicLink(ctx context.Context, token string) (SignInResult, error) {
 	now := s.d.Clock.Now()
 
-	userID, err := s.d.MagicLinks.Consume(ctx, s.d.Tokens.HashToken(token))
+	userID, deliveredBy, err := s.d.MagicLinks.Consume(ctx, s.d.Tokens.HashToken(token))
 	if err != nil {
 		if errors.Is(err, domain.ErrNotFound) {
 			return SignInResult{}, domain.ErrTokenExpired
@@ -482,6 +485,12 @@ func (s *AuthService) ConsumeMagicLink(ctx context.Context, token string) (SignI
 	result, err := s.issueSession(ctx, userID, membership.HouseholdID, now)
 	if err != nil {
 		return SignInResult{}, err
+	}
+	// The channel comes from a database column, so the test is "exactly
+	// email", never "not Telegram": an old row's empty value, or any value
+	// this package did not write, signs in with no window.
+	if deliveredBy != LinkByEmail {
+		return result, nil
 	}
 	// The window is granted here, not in issueSession: password sign-in,
 	// sign-up and invite acceptance share issueSession and must never open

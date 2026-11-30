@@ -67,14 +67,19 @@ func (q *Queries) ClearFailures(ctx context.Context, householdID pgtype.UUID) er
 const consumeMagicLink = `-- name: ConsumeMagicLink :one
 UPDATE magic_links SET consumed_at = now()
 WHERE token_hash = $1 AND consumed_at IS NULL AND expires_at > now()
-RETURNING user_id
+RETURNING user_id, delivered_by
 `
 
-func (q *Queries) ConsumeMagicLink(ctx context.Context, tokenHash []byte) (pgtype.UUID, error) {
+type ConsumeMagicLinkRow struct {
+	UserID      pgtype.UUID
+	DeliveredBy *string
+}
+
+func (q *Queries) ConsumeMagicLink(ctx context.Context, tokenHash []byte) (ConsumeMagicLinkRow, error) {
 	row := q.db.QueryRow(ctx, consumeMagicLink, tokenHash)
-	var user_id pgtype.UUID
-	err := row.Scan(&user_id)
-	return user_id, err
+	var i ConsumeMagicLinkRow
+	err := row.Scan(&i.UserID, &i.DeliveredBy)
+	return i, err
 }
 
 const consumeUnusedMagicLinksForUser = `-- name: ConsumeUnusedMagicLinksForUser :exec
@@ -194,17 +199,23 @@ func (q *Queries) CreateInvite(ctx context.Context, arg CreateInviteParams) (pgt
 }
 
 const createMagicLink = `-- name: CreateMagicLink :exec
-INSERT INTO magic_links (user_id, token_hash, expires_at) VALUES ($1, $2, $3)
+INSERT INTO magic_links (user_id, token_hash, expires_at, delivered_by) VALUES ($1, $2, $3, $4)
 `
 
 type CreateMagicLinkParams struct {
-	UserID    pgtype.UUID
-	TokenHash []byte
-	ExpiresAt pgtype.Timestamptz
+	UserID      pgtype.UUID
+	TokenHash   []byte
+	ExpiresAt   pgtype.Timestamptz
+	DeliveredBy *string
 }
 
 func (q *Queries) CreateMagicLink(ctx context.Context, arg CreateMagicLinkParams) error {
-	_, err := q.db.Exec(ctx, createMagicLink, arg.UserID, arg.TokenHash, arg.ExpiresAt)
+	_, err := q.db.Exec(ctx, createMagicLink,
+		arg.UserID,
+		arg.TokenHash,
+		arg.ExpiresAt,
+		arg.DeliveredBy,
+	)
 	return err
 }
 

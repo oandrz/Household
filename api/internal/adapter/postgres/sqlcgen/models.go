@@ -290,12 +290,13 @@ type LoginAttempt struct {
 }
 
 type MagicLink struct {
-	ID         pgtype.UUID
-	UserID     pgtype.UUID
-	TokenHash  []byte
-	ExpiresAt  pgtype.Timestamptz
-	ConsumedAt pgtype.Timestamptz
-	CreatedAt  pgtype.Timestamptz
+	ID          pgtype.UUID
+	UserID      pgtype.UUID
+	TokenHash   []byte
+	ExpiresAt   pgtype.Timestamptz
+	ConsumedAt  pgtype.Timestamptz
+	CreatedAt   pgtype.Timestamptz
+	DeliveredBy *string
 }
 
 type Membership struct {

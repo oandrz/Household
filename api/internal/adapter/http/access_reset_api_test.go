@@ -6,10 +6,13 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/andreasoentoro/hearth/api/internal/adapter/clock"
 	"github.com/andreasoentoro/hearth/api/internal/adapter/postgres"
+	"github.com/andreasoentoro/hearth/api/internal/usecase"
 )
 
 const (
@@ -131,7 +134,7 @@ func (env *testEnv) signInWithMagicLink(t *testing.T, email string) (session, cs
 		t.Fatalf("mint magic link token: %v", err)
 	}
 	if err := postgres.NewMagicLinkRepo(env.db).Create(context.Background(),
-		env.userIDFor(t, email), hash, time.Now().Add(10*time.Minute)); err != nil {
+		env.userIDFor(t, email), hash, time.Now().Add(10*time.Minute), usecase.LinkByEmail); err != nil {
 		t.Fatalf("store magic link: %v", err)
 	}
 	env.signInSeq++
@@ -236,6 +239,55 @@ func TestAPasswordSignInHasNoResetWindow(t *testing.T) {
 	rec := env.authed(t, http.MethodPost, passwordURL,
 		map[string]string{"currentPassword": "", "newPassword": "a-brand-new-password"}, session, csrf)
 	assertErrorResponse(t, rec, http.StatusForbidden, "CURRENT_PASSWORD_WRONG")
+}
+
+// lastTelegramMessage is a TelegramSender that keeps what the bot last said,
+// so a test can tap the link it would have sent.
+type lastTelegramMessage struct{ text string }
+
+func (m *lastTelegramMessage) SendMessage(_ context.Context, _ int64, text string) error {
+	m.text = text
+	return nil
+}
+
+// The link is minted by the real TelegramAuthService into the real table,
+// then consumed through the same route an emailed link uses. Connecting a
+// chat needs only a signed-in browser, so a Telegram link must not let a
+// session skip the current password.
+func TestATelegramLinkSignInHasNoResetWindow(t *testing.T) {
+	env := newTestEnv(t)
+	sent := &lastTelegramMessage{}
+	bot := usecase.NewTelegramAuthService(usecase.TelegramAuthDeps{
+		MagicLinks: postgres.NewMagicLinkRepo(env.db), Sender: sent,
+		Tokens: env.tokens, Clock: clock.System{}, BaseURL: "http://localhost:5173",
+	})
+	if err := bot.SendSignIn(context.Background(), 4242, env.userIDFor(t, env.ownerEmail)); err != nil {
+		t.Fatalf("SendSignIn: %v", err)
+	}
+	_, token, found := strings.Cut(sent.text, "token=")
+	if !found {
+		t.Fatalf("the bot's message carries no link: %q", sent.text)
+	}
+	token, _, _ = strings.Cut(token, "\n")
+
+	consumed := env.doFrom("198.51.100.251:1234", http.MethodPost, "/api/v1/auth/magic-link/consume",
+		map[string]string{"token": token})
+	if consumed.Code != http.StatusOK {
+		t.Fatalf("consume a Telegram link = %d %s", consumed.Code, consumed.Body.String())
+	}
+	if until := passwordResetUntil(t, consumed); until != nil {
+		t.Fatalf("consume response passwordResetUntil = %v, want null", until)
+	}
+	session, csrf := cookieNamed(consumed, "hearth_session"), cookieNamed(consumed, "csrf_token")
+	if session == nil || csrf == nil {
+		t.Fatalf("consume did not set both cookies: %+v", consumed.Result().Cookies())
+	}
+	if until := passwordResetUntil(t, env.authedGet(t, "/api/v1/auth/me", session)); until != nil {
+		t.Fatalf("/auth/me passwordResetUntil = %v, want null", until)
+	}
+	assertErrorResponse(t, env.authed(t, http.MethodPost, passwordURL,
+		map[string]string{"currentPassword": "", "newPassword": "a-brand-new-password"}, session, csrf),
+		http.StatusForbidden, "CURRENT_PASSWORD_WRONG")
 }
 
 // The token is minted from a session whose window is open, so a null here
