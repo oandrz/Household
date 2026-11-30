@@ -307,6 +307,25 @@ func TestChangePasswordChecksAGivenCurrentPasswordEvenWhenItMaySkip(t *testing.T
 	if f.storedHash(t) != "hashed:old-password-123" || len(f.access.calls) != 0 {
 		t.Fatalf("a wrong current password changed something: hash %q, revokes %+v", f.storedHash(t), f.access.calls)
 	}
+	if got := f.attempts.failureCount(f.userID); got != 1 {
+		t.Fatalf("failures counted = %d, want 1: a wrong guess counts even inside the window", got)
+	}
+}
+
+// An empty current password is only skippable when the edge allows it;
+// otherwise it is checked, and refused, like any other wrong guess.
+func TestChangePasswordChecksAnEmptyCurrentPasswordWhenTheEdgeDoesNotAllowTheSkip(t *testing.T) {
+	f := newResetFixture(t, &fakeHasher{})
+	_, err := f.svc.ChangePassword(context.Background(), f.userID, "household-1", "", "new-password-456", false)
+	if !errors.Is(err, usecase.ErrCurrentPasswordWrong) {
+		t.Fatalf("err = %v, want ErrCurrentPasswordWrong", err)
+	}
+	if f.storedHash(t) != "hashed:old-password-123" || len(f.access.calls) != 0 {
+		t.Fatalf("an empty current password changed something: hash %q, revokes %+v", f.storedHash(t), f.access.calls)
+	}
+	if got := f.attempts.failureCount(f.userID); got != 1 {
+		t.Fatalf("failures counted = %d, want 1", got)
+	}
 }
 
 // The fresh session after a change must not carry a reset window forward:
