@@ -122,7 +122,17 @@ type SignInResult struct {
 	ExpiresAt    time.Time
 	UserID       string
 	HouseholdID  string
+	// PasswordResetUntil is set only by ConsumeMagicLink: until then this
+	// session may set a new password without typing the current one. Every
+	// other way in leaves it nil.
+	PasswordResetUntil *time.Time
 }
+
+// PasswordResetWindow is how long after a link sign-in the new session may
+// change the password without the current one, measured from the consume.
+// Short on purpose: a link-minted session left open on a shared screen
+// should not hand a passer-by the account for its whole lifetime.
+const PasswordResetWindow = 15 * time.Minute
 
 // checkAttempt is the one place SignIn spends a guess. It writes the attempt
 // down as a failure first, and only then decides whether the password gets
@@ -452,6 +462,8 @@ func (s *AuthService) sendMagicLinkAsync(to, name, url string) {
 
 // ConsumeMagicLink signs the holder in. It is not gated by the household lock:
 // the lock exists to stop password guessing, and this is the recovery path.
+// For the same reason it is the one sign-in that opens a password-reset
+// window (PasswordResetWindow): email and Telegram links both arrive here.
 func (s *AuthService) ConsumeMagicLink(ctx context.Context, token string) (SignInResult, error) {
 	now := s.d.Clock.Now()
 
@@ -467,5 +479,19 @@ func (s *AuthService) ConsumeMagicLink(ctx context.Context, token string) (SignI
 	if err != nil {
 		return SignInResult{}, err
 	}
-	return s.issueSession(ctx, userID, membership.HouseholdID, now)
+	result, err := s.issueSession(ctx, userID, membership.HouseholdID, now)
+	if err != nil {
+		return SignInResult{}, err
+	}
+	// The window is granted here, not in issueSession: password sign-in,
+	// sign-up and invite acceptance share issueSession and must never open
+	// it. If the grant fails the session row exists, but the caller gets
+	// an error and no token, so nobody holds a session whose window state
+	// is unknown.
+	until := now.Add(PasswordResetWindow)
+	if err := s.d.Sessions.GrantPasswordReset(ctx, s.d.Tokens.HashToken(result.SessionToken), &until); err != nil {
+		return SignInResult{}, err
+	}
+	result.PasswordResetUntil = &until
+	return result, nil
 }

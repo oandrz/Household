@@ -520,6 +520,81 @@ func TestConsumingAMagicLinkSignsIn(t *testing.T) {
 	}
 }
 
+func TestConsumingAMagicLinkOpensAFifteenMinutePasswordResetWindow(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	if err := f.auth.RequestMagicLink(ctx, "andreas@hearth.family"); err != nil {
+		t.Fatalf("RequestMagicLink: %v", err)
+	}
+	token := f.mailer.lastMagicToken(t)
+	now := f.clock.Now()
+
+	result, err := f.auth.ConsumeMagicLink(ctx, token)
+	if err != nil {
+		t.Fatalf("ConsumeMagicLink: %v", err)
+	}
+	want := now.Add(15 * time.Minute)
+	if result.PasswordResetUntil == nil || !result.PasswordResetUntil.Equal(want) {
+		t.Fatalf("PasswordResetUntil = %v, want %v", result.PasswordResetUntil, want)
+	}
+	row, err := f.sessions.ByTokenHash(ctx, []byte("hash:"+result.SessionToken))
+	if err != nil {
+		t.Fatalf("ByTokenHash: %v", err)
+	}
+	if row.PasswordResetUntil == nil || !row.PasswordResetUntil.Equal(want) {
+		t.Fatalf("stored PasswordResetUntil = %v, want %v", row.PasswordResetUntil, want)
+	}
+}
+
+// failingGrantSessions is the session double with GrantPasswordReset broken,
+// to show a link sign-in whose window cannot be written hands out nothing.
+type failingGrantSessions struct{ *sessionDouble }
+
+func (failingGrantSessions) GrantPasswordReset(context.Context, []byte, *time.Time) error {
+	return errors.New("simulated write failure")
+}
+
+func TestALinkSignInWhoseWindowCannotBeWrittenHandsOutNoSession(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	auth := usecase.NewAuthService(usecase.AuthDeps{
+		Users: f.users, Members: f.members, Sessions: failingGrantSessions{f.sessions},
+		Attempts: f.attempts, MagicLinks: f.magicLinks, Mailer: f.mailer, Hasher: f.hasher,
+		Tokens: &seqTokens{}, Clock: f.clock, SessionTTL: 30 * 24 * time.Hour, BaseURL: "http://localhost:5173",
+	})
+	if err := auth.RequestMagicLink(ctx, "andreas@hearth.family"); err != nil {
+		t.Fatalf("RequestMagicLink: %v", err)
+	}
+
+	result, err := auth.ConsumeMagicLink(ctx, f.mailer.lastMagicToken(t))
+	if err == nil {
+		t.Fatal("ConsumeMagicLink succeeded although the window was never written")
+	}
+	if result.SessionToken != "" || result.PasswordResetUntil != nil {
+		t.Fatalf("result = %+v, want nothing handed out", result)
+	}
+}
+
+func TestPasswordSignInOpensNoPasswordResetWindow(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+
+	result, err := f.auth.SignIn(ctx, "andreas@hearth.family", "hunter2")
+	if err != nil {
+		t.Fatalf("SignIn: %v", err)
+	}
+	if result.PasswordResetUntil != nil {
+		t.Fatalf("PasswordResetUntil = %v, want nil", result.PasswordResetUntil)
+	}
+	row, err := f.sessions.ByTokenHash(ctx, []byte("hash:"+result.SessionToken))
+	if err != nil {
+		t.Fatalf("ByTokenHash: %v", err)
+	}
+	if row.PasswordResetUntil != nil {
+		t.Fatalf("stored PasswordResetUntil = %v, want nil", row.PasswordResetUntil)
+	}
+}
+
 func TestAMagicLinkCannotBeUsedTwice(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()

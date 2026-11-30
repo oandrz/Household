@@ -25,8 +25,10 @@ func handleChangePassword(deps Deps) http.HandlerFunc {
 		if !decodeJSONBodyLimit(w, r, &req, maxChangePasswordBodyBytes) {
 			return
 		}
+		// false: the current password is always required here until this
+		// edge reads the session's password-reset window.
 		result, err := deps.AccessReset.ChangePassword(r.Context(), scope.UserID, scope.HouseholdID,
-			req.CurrentPassword, req.NewPassword)
+			req.CurrentPassword, req.NewPassword, false)
 		if err != nil {
 			MapDomainError(w, r, err)
 			return
