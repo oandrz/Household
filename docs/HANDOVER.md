@@ -11,34 +11,30 @@ in three months or someone new.
 ## 1. Where things stand
 
 > **Production mail goes through Resend, and a link sign-in can set a new
-> password. Built on branch `feat/real-email`, 2026-11-30; not yet merged,
-> and the box is not cut over.** The production Compose file no longer runs
-> Mailpit, `deploy/.env.example` points at `smtp.resend.com:587`, sign-up mail
+> password. Merged as #112 (`9979647`) and deployed 2026-11-30; the email
+> cut-over is done.** The production Compose file no longer runs
+> Mailpit, `deploy/.env` on the box sends through `smtp.resend.com:587`
+> (`SMTP_USERNAME=resend`, the key as `SMTP_PASSWORD`, `SMTP_FROM="Hearth
+> <noreply@oink.my.id>"`), and the API logs `sending mail
+> smtp_addr=smtp.resend.com:587 tls_mode=mandatory`. Sign-up mail
 > is capped at 49 a day and 2 requests per IP per hour (Resend's free plan is
 > 100 a day), and opening an **emailed** sign-in link starts a 15-minute
 > window in which the new session may set a password without the old one
 > (migration `00026`). A Telegram link signs in but opens no window
 > (`magic_links.delivered_by`, migration `00027`): connecting a chat needs
 > only a signed-in browser, so a stolen session could otherwise connect its
-> own chat and replace the password.
-> **Owner's cut-over, after merge** (`deploy/PROVISION.md` section 8): create
-> the Resend account, verify `oink.my.id` with the DNS records Resend shows,
-> type the API key into the box's `deploy/.env` as `SMTP_PASSWORD` with
-> `SMTP_USERNAME=resend`, `SMTP_ADDR=smtp.resend.com:587`, delete
-> `SMTP_TLS_MODE=none` and `MAILPIT_API_URL`, then `git pull --ff-only` in
-> `Household/deploy` (this change edits the Compose file) and a normal
-> `./deploy.sh <sha>` (the migrations run). **Then remove the old container
-> by hand, once:** `deploy.sh` is a plain `up -d` with no
-> `--remove-orphans`, so the `mailpit` container keeps running, still
-> publishing `127.0.0.1:8025` with every old magic link in it. Run
-> `docker compose -f docker-compose.prod.yml up -d --remove-orphans` on the
-> box and confirm `docker ps` no longer lists it (without the `git pull`
-> first, the Compose file still names `mailpit` and nothing is removed; if
-> it is still listed, `docker rm -f` the name `docker ps` shows). In
-> Resend, keep click and open tracking off (tracking rewrites the links). Also regenerate `docs/architecture.html` and
-> `docs/architecture.archify.json`, which still draw Mailpit in production.
-> Until the cut-over the box keeps the old Mailpit settings and no email
-> reaches anyone.
+> own chat and replace the password. Both migrations ran in production.
+> **Cut-over, done 2026-11-30:** `oink.my.id` is Verified in Resend (DNS
+> records in `docs/INFRASTRUCTURE.md`); the old `mailpit` container was
+> removed with `git pull --ff-only` then `docker compose -f
+> docker-compose.prod.yml up -d --remove-orphans` (a plain `deploy.sh` does not
+> remove it); nothing listens on 8025; a real sign-in email reached the
+> owner's inbox. Resend click and open tracking stay off (tracking rewrites the
+> links).
+> **When an email does not arrive:** check the Resend dashboard first, then
+> `docker compose logs api | grep "failed to send"` on the box. The send is
+> fire-and-forget, so `/readyz` will not show it. Lessons from the cut-over
+> are in `docs/LEARNING.md`.
 
 > **Change password, sign out everywhere, and a full cut-off on removal and
 > reset are built, on branch `feat/cut-off-access`, since 2026-10-18. Not
@@ -1053,7 +1049,7 @@ newcomer as what has not.
    mail"). Caddy is unaffected: its ACME challenge is HTTP-01 over port 80
    and needs no DNS record.
    **Superseded 2026-11-30:** `oink.my.id` takes `TXT` records, and production
-   mail now goes through Resend once the owner completes the cut-over (see §1
+   mail goes through Resend since 2026-11-30 (see §1
    and `deploy/PROVISION.md` section 8). The Mailpit text above is historical.
 7. **A browser walk against the deployed install**, to the same standard every
    feature here has been held to. First-run is exactly where these walks have

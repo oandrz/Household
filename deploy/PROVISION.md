@@ -198,6 +198,7 @@ value in `DATABASE_URL` and `GOOSE_DBSTRING` too — and the Resend API key as
    `SMTP_USERNAME=resend`, `SMTP_FROM`) are already right in `.env.example`.
    Never put the key in the repo.
 4. There is no `SMTP_TLS_MODE` line and no Mailpit; do not add either.
+5. After editing, prove it: `grep -c -E "^(SMTP_TLS_MODE|MAILPIT_API_URL)=" .env` must print `0`. A key can appear twice in a hand-edited file, and a leftover `SMTP_TLS_MODE=none` would send the Resend key with TLS off.
 
 **Generate the password as hex, not base64**: it is substituted into two
 `postgres://` DSNs, and base64's `/`, `+` and `=` are all significant inside a

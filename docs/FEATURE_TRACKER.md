@@ -15,11 +15,17 @@ needed them to exist (see "Where things stand" below).
 
 **Where things stand:** 158 of 178 features built or partly built — and **five of the 178 are 🚫**, so the honest denominator for this release is 173.
 
+> **Recounted 2026-11-30 (Resend cut-over done)**. One row moves in §1:
+> "Production mail delivery through Resend" 🟡 → ✅, because the cut-over
+> happened and a real email arrived. Entry & authentication goes 24/2/1 →
+> 25/1/1. Totals **137/21/15/5 = 178**, Built + Partial **158** (unchanged:
+> a partial became built), denominator **173**. Recounted by script.
+
 > **Recounted 2026-11-30 (real email and password recovery)**. Three rows
 > change in §1. "Forgot?" password recovery moves 🟡 → ✅. Two rows the design
 > does not draw are added: "Set a new password after a sign-in link", ✅, and
-> "Production mail delivery through Resend", 🟡 (the owner's cut-over is
-> pending). Entry & authentication goes 22/2/1 → 24/2/1: built +2 (one moved
+> "Production mail delivery through Resend" (🟡 then; ✅ after the
+> cut-over, see the recount above). Entry & authentication goes 22/2/1 → 24/2/1: built +2 (one moved
 > up from partial, one new), partial −1 +1. Totals **136/22/15/5 = 178**,
 > Built + Partial **158**, denominator **173**. Recounted by script before and
 > after the edit; the section-1 count reproduced the previous table first.
@@ -551,11 +557,10 @@ needed them to exist (see "Where things stand" below).
 > the common case — only when the API itself is what is broken (see
 > `deploy/README.md`). See section 9's "Outbound message inspector" row.
 >
-> **Superseded 2026-11-30 for production, once the owner's cut-over is done.**
-> Mail then goes to Resend, so the caveat above (and the SSH tunnel and
-> `/admin/mail` as ways to relay a link) describe the old setup. Until the
-> cut-over the live box still behaves as described. See the "Production mail
-> delivery through Resend" row in section 1 and ADR 3's last amendment.
+> **Superseded 2026-11-30 for production.** Mail goes to Resend since the
+> cut-over, so the caveat above (and the SSH tunnel and `/admin/mail` as ways
+> to relay a link) describe the old setup. See the "Production mail delivery
+> through Resend" row in section 1 and ADR 3's last amendment.
 
 **The notifications correction, 2026-08-16 — four rows were ✅ for something no
 household can actually receive.** All four `Notifications — …` rows in Household
@@ -1238,7 +1243,7 @@ above now states Built + Partial **113** of **134**, denominator **129**.
 
 | Area | Built | Partial | Not started | Out of scope |
 |---|---|---|---|---|
-| Entry & authentication | 24 | 2 | 1 | 0 |
+| Entry & authentication | 25 | 1 | 1 | 0 |
 | Navigation shell | 7 | 1 | 1 | 0 |
 | Household settings | 18 | 8 | 2 | 0 |
 | Overview (home) | 9 | 2 | 1 | 0 |
@@ -1248,7 +1253,7 @@ above now states Built + Partial **113** of **134**, denominator **129**.
 | Household extras | 0 | 0 | 0 | 1 |
 | Platform administration | 7 | 1 | 0 | 1 |
 | Automation | 10 | 0 | 0 | 0 |
-| **Total** | **136** | **22** | **15** | **5** |
+| **Total** | **137** | **21** | **15** | **5** |
 
 ---
 
@@ -1331,7 +1336,7 @@ The full checklist is at the end of `docs/LEARNING.md`.
 | Browser security headers — HSTS, CSP, frame blocking (no mockup) | ✅ | Security review 2026-09-25, M2. `web/nginx.conf` now sends `Strict-Transport-Security`, a strict `Content-Security-Policy` (no inline script, no eval, `frame-ancestors 'none'`), `X-Frame-Options`, `nosniff`, `Referrer-Policy: no-referrer` and `Permissions-Policy`, and hides its version. Pinned by `web/src/nginxSecurityHeaders.test.ts`. Walked 2026-09-25 on the production nginx image: nine pages loaded with no CSP violation, an injected inline script was blocked, and the invite QR SVG rendered. **Not yet live on oink.mywire.org** until the next deploy |
 | "Forgot?" password recovery | ✅ | 2026-11-30. "Forgot?" sends a sign-in link; opening it signs the person in and, because the link came by email, opens a 15-minute window in which they can set a new password without the old one (next row). That is the whole recovery path: there is no separate reset screen, and `make reset-password` remains the operator's break-glass. It works end to end only where the link is delivered, which on the production box needs the Resend cut-over (the mail row below). Before 2026-11-30 this row was 🟡: the link only signed in, and in production it never left the box, so a person who forgot their password could not recover |
 | Set a new password after a sign-in link (no mockup) | ✅ | 2026-11-30. `AuthService.ConsumeMagicLink` writes `sessions.password_reset_until` (15 minutes, `usecase.PasswordResetWindow`; migration `00026`); only an **emailed** link opens it: each magic link records how it was delivered (`magic_links.delivered_by`, migration `00027`) and the consume grants the window only for exactly `email`, so a Telegram link signs in with no window and an old row (NULL) opens none (owner's decision 2026-11-30, after a security review found a stolen session could connect its own Telegram chat and use the window to replace the password). While it is open a banner (`PasswordResetBanner`) offers the change and the form hides "Current password"; `POST /auth/password` accepts an empty current password only in that window, and a wrong one is still refused. Other ways in (password sign-in, sign-up, invite) never open it. Same cut-off as any password change (every other way in, including a connected Telegram chat). `GET /auth/me` carries `passwordResetUntil`, null once the window has passed. The banner is hidden from an account with no email, like the password form. Tests across `auth_test.go`, `access_reset_api_test.go`, `magiclink_repo_test.go`, `PasswordResetBanner` and `ChangePasswordForm` tests |
-| Production mail delivery through Resend (no mockup) | 🟡 | 2026-11-30. The code and configuration are done: the production Compose file has no Mailpit, `deploy/.env.example` points at `smtp.resend.com:587` with mandatory TLS, sign-up mail is capped at 49 a day and 2 requests per IP per hour inside Resend's free 100 a day, and `/admin/mail` is development-only (its not-configured copy says so). **Gap:** the owner still has to create the Resend account, verify `oink.my.id`'s DNS and put the API key in the box's `.env`; until they do, the live box has the old setting and no email reaches anyone ([ADR 3](adr/0003-mail-stays-on-the-box.md), amended; `deploy/PROVISION.md` section 8). Moves to ✅ when a real sign-in link has arrived in a real inbox from the box |
+| Production mail delivery through Resend (no mockup) | ✅ | 2026-11-30. Done and verified in production: the production Compose file has no Mailpit, `deploy/.env.example` points at `smtp.resend.com:587` with mandatory TLS, sign-up mail is capped at 49 a day and 2 requests per IP per hour inside Resend's free 100 a day, and `/admin/mail` is development-only (its not-configured copy says so). The cut-over happened on 2026-11-30: `oink.my.id` is Verified in Resend, the box's `deploy/.env` sends through it, the old `mailpit` container is gone, and a real sign-in email reached the owner's inbox ([ADR 3](adr/0003-mail-stays-on-the-box.md), amended; `deploy/PROVISION.md` section 8) |
 | Telegram sign-up — a stranger creates a household from a chat | ✅ | Code-complete and reviewed across nine tasks: `POST /auth/telegram/start` mints a 10-minute nonce, the bot answers `/start` with a 24-hour sign-up link, and `SignupRepository.Provision` binds the chat inside the transaction that already creates the household, owner, membership, spaces and preferences — so an owner with **no email address at all** is a first-class user, the second kind after a child. `make lint && make test` green. **Walked against a real BotFather bot (`HearthOinkBot`) and passed, 2026-09-01**: a stranger's `/start` produced a sign-up link, the create-household screen showed the Telegram sentence with no email box anywhere on it, provisioning landed the new owner signed in with `email` NULL and a bound `telegram_accounts` row, and an `INSERT` naming both an email and a chat id was refused by the database's own `signups_have_exactly_one_channel` CHECK. Full record: `docs/superpowers/plans/2026-09-01-telegram-sign-in-verification.md`. Off unless configured — an install with no bot answers `404` and the sign-in screen hides the control |
 | Telegram sign-in — a returning member | ✅ | The bot resolves the chat to its bound user and sends the **existing** magic link, 15 minutes, single use — no new token type and no new session-issuing code anywhere. Three limits stack: 20/hour per IP on the start route (its own bucket, not sign-up's), 3 links/hour per chat, and the shared global daily sign-up ceiling. An unknown, expired, consumed, rate-limited or ceiling-blocked `/start` all get one identical refusal, word for word, so none of them can be told apart by probing. **Walked against the same real bot and passed, 2026-09-01**: a bound chat's `/start` sent a sign-in link rather than a second sign-up link — the discriminating result, since an unbound chat would have minted a second signup and could have created a second household, and the household count held at 6 throughout — tapping it signed the same user in (since 2026-09-25 the tap opens a "Continue signing in" page and the sign-in happens on that click, like every magic link — see the login-CSRF row), and the spent link and the fourth `/start` within the per-chat window were both refused with the identical wording. Full record: `docs/superpowers/plans/2026-09-01-telegram-sign-in-verification.md` |
 | The bot answers only private chats | ✅ | Partner-invite lobby milestone 2, 2026-09-20, closing security-review finding 2 (`docs/reviews/2026-09-19-security-review.md`). A bound **group** chat used to make every member of the room the account holder: any member could run `/spend`, confirm another member's pending transaction, and a working sign-in link would be posted into the group. `Message.Chat` now carries Telegram's own `Type`, and `isPrivateChatWithItsOwner` (`adapter/telegram/update.go`) gates both `ParseStart` and `ParseCommand` on a `switch` whose `default` refuses (fail closed on a value this build did not construct, per `CLAUDE.md`) plus `From.ID == Chat.ID`, the arithmetic that only holds one-to-one. Covered by `chat_type_test.go` and updated `update_test.go`/`commands_test.go` cases — this row's own ✅ rests on that test coverage rather than a browser walk, since a walk would need a second bot added to a group chat to exercise the refusal at all, outside the scope of the usual owner-signed-in walk. **A second gate, `CHECK (chat_id > 0)` on `telegram_accounts` and `telegram_link_requests`, is deliberately not added this milestone** — those two tables hold real production rows and the ALTER needs a restored-dump run first (migration `00011`'s own rule), plus confirming against the Bot API that private chat ids are always positive. `invites.knock_chat_id` gets that CHECK for free (`invites_knock_chat_is_a_person`), because no row has ever had the column. The database-level gate on the two older tables stays a live, un-closed security-review item, not silently dropped |

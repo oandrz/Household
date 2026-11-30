@@ -197,10 +197,9 @@ Hearth on mobile data. `oink.mywire.org` now only redirects
 
 What this changes here: the constraint this ADR was built on, that a free
 DDNS hostname takes no `TXT` record, is gone. `oink.my.id` takes `TXT` records,
-so DKIM and a hosted relay are possible. **The switch itself has not been
-made.** Mail is still Mailpit on the box, and the steps under "Exit
-condition" are still the ones to follow, with `SMTP_FROM` already on the new
-name. Whether to make the switch is the 2026-09-01 amendment's question
+so DKIM and a hosted relay are possible. **The switch had not been made at that
+date** (it was made on 2026-11-30, see the last amendment); the steps under "Exit
+condition" are the ones that were followed. Whether to make the switch is the 2026-09-01 amendment's question
 (does a third person need mail), not a domain question any more.
 
 ### Amended 2026-11-30 — mail now goes through Resend
@@ -238,9 +237,12 @@ provider, and Resend holds a log of them. That is the price of delivery. A
 link is still a complete sign-in for whoever opens it, so treat mail access
 as account access.
 
-The cut-over on the box (Resend account, DNS verification, the API key in the
-box's `.env`) is done by the owner by hand, after the code is merged. See
-`deploy/PROVISION.md` section 8.
+**The cut-over on the box was done on 2026-11-30**, after the code merged as #112: Resend
+verified `oink.my.id` (DKIM, a `send.` CNAME for bounces and SPF, and a DMARC
+record, all at Niagahoster), the owner typed the API key into the box's
+`.env`, and the old `mailpit` container was removed. The API logs
+`tls_mode=mandatory` and a real sign-in email reached the owner's inbox. See
+`deploy/PROVISION.md` section 8 and `docs/INFRASTRUCTURE.md`.
 
 ## See also
 

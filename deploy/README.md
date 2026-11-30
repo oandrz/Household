@@ -155,20 +155,15 @@ first: `exited (0)` is success, any other exit code is the answer. Roll
 
 ## Reading mail
 
-After the Resend cut-over, production mail leaves through Resend, so there is
-no inbox on the box to read. **That is only true once the old `mailpit`
-container is gone:** `deploy.sh` runs a plain `up -d`, which does not remove a
-container whose service left the Compose file, so the old one keeps running,
-still bound to `127.0.0.1:8025` and holding every old magic link. This
-change edits the Compose file, so the deploy must start with
-`git pull --ff-only` (step 3 of "Deploying a change" is not optional this
-time): without it the box's Compose file still lists `mailpit`, and
-`--remove-orphans` finds nothing to remove. Once, on the box:
+Production mail leaves through Resend (since 2026-11-30), so there is no inbox
+on the box to read. The old `mailpit` container was removed that day. If you
+ever rebuild the box and a `mailpit` container shows up, it is an orphan from
+an old Compose file: `deploy.sh` runs a plain `up -d`, which does not remove a
+container whose service left the file. Remove it:
 
 ```bash
 cd Household/deploy
-git pull --ff-only
-./deploy.sh <the git sha>
+git pull --ff-only    # first: an old checkout still lists mailpit
 docker compose -f docker-compose.prod.yml up -d --remove-orphans
 docker ps --format '{{.Names}}' | grep -i mailpit   # must print nothing
 ```
@@ -180,9 +175,11 @@ remove that container by the name it printed: `docker rm -f <name>`.
 Resend's dashboard (Emails) shows each message sent and whether it was
 delivered or bounced; that is where to look when someone says a link never
 arrived. The `/admin/mail` screen in the app reads the development mail
-catcher only. Once the cut-over is done and `MAILPIT_API_URL` is removed from
-the box's `.env`, it says it is not configured. That is expected; until then
-the box still sets it and reads the old Mailpit.
+catcher only. `MAILPIT_API_URL` is not set on the box, so in production it says
+it is not configured. That is expected.
+
+If a mail never arrived, look at the Resend dashboard first, then on the box:
+`docker compose -f docker-compose.prod.yml logs api | grep "failed to send"`.
 
 A magic link is a complete authentication bypass, so a link in a mail
 provider's log or someone's inbox is as sensitive as a password. Links are
