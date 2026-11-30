@@ -224,6 +224,12 @@ func TestAnExpiredResetWindowNeedsTheCurrentPasswordAndIsNot401(t *testing.T) {
 
 	clk.Advance(16 * time.Minute)
 
+	// The stored time is still in the row; /auth/me must not report a
+	// window that has already closed as if it were open.
+	if until := passwordResetUntil(t, env.authedGet(t, "/api/v1/auth/me", session)); until != nil {
+		t.Fatalf("/auth/me passwordResetUntil after the window = %v, want null", until)
+	}
+
 	rec := env.authed(t, http.MethodPost, passwordURL,
 		map[string]string{"currentPassword": "", "newPassword": "a-brand-new-password"}, session, csrf)
 	assertErrorResponse(t, rec, http.StatusForbidden, "CURRENT_PASSWORD_WRONG")

@@ -119,9 +119,9 @@ type meResponseBody struct {
 	// absence.
 	Features map[string]bool `json:"features"`
 	// PasswordResetUntil is when this session's chance to set a password
-	// without the current one ends, or null when it has none. Always sent,
-	// never omitted, so the client reads a closed window from null rather
-	// than from a missing key. Display-only: handleChangePassword decides
+	// without the current one ends, or null when it has none or it has
+	// passed. Always sent, never omitted, so the client reads a closed
+	// window from null rather than from a missing key. Display-only: handleChangePassword decides
 	// from the session row, never from this.
 	PasswordResetUntil *time.Time `json:"passwordResetUntil"`
 }
@@ -301,7 +301,12 @@ func handleMe(deps Deps) http.HandlerFunc {
 			MapDomainError(w, r, err)
 			return
 		}
-		body.PasswordResetUntil, _ = RequestPasswordReset(r)
+		// The row keeps its time after the window closes, so a lapsed one is
+		// sent as null: the client never has to decide whether a time it
+		// was handed is still open.
+		if until, _ := RequestPasswordReset(r); until != nil && deps.Clock.Now().Before(*until) {
+			body.PasswordResetUntil = until
+		}
 		WriteJSON(w, http.StatusOK, body)
 	}
 }
