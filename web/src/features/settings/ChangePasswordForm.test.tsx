@@ -74,6 +74,15 @@ describe("ChangePasswordForm", () => {
       "GET /api/v1/auth/me": { status: 200, body: meFixture({ passwordResetUntil: minutesFromNow(10) }) },
     });
 
+    // jsdom may not define scrollIntoView; restore exactly the previous state.
+    const proto = Element.prototype as unknown as { scrollIntoView?: unknown };
+    const hadScroll = Object.prototype.hasOwnProperty.call(proto, "scrollIntoView");
+    const originalScroll = proto.scrollIntoView;
+    afterEach(() => {
+      if (hadScroll) proto.scrollIntoView = originalScroll;
+      else delete proto.scrollIntoView;
+    });
+
     it("focuses and scrolls to New password when the window is open", async () => {
       const scroll = vi.fn();
       Element.prototype.scrollIntoView = scroll;
@@ -82,7 +91,8 @@ describe("ChangePasswordForm", () => {
       const input = await screen.findByLabelText("New password");
       await waitFor(() => expect(input).toHaveFocus());
       expect(scroll).toHaveBeenCalled();
-      expect(scroll.mock.contexts[0]).toBe(input);
+      // The router also scrolls the #change-password form into view, in either order.
+      expect(scroll.mock.contexts).toContain(input);
     });
 
     it("focuses nothing without the hash", async () => {
