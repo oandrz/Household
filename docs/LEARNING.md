@@ -2880,6 +2880,17 @@ module to a newer Go than the Dockerfile pins.
 **Pin tool versions and say why in a comment**, or someone will tidy them back
 to `@latest`.
 
+The vulnerability database is also a floating input, and pinning cannot fix
+it. That is intended: the database is supposed to move. On 2026-12-12, a
+CSS-only pull request failed `make lint-vuln`. Five Go standard-library
+advisories (GO-2026-7037/7039/7049/7051/7052, in `net/http` and
+`mime/multipart`) had been published against the pinned Go 1.26.11, two days
+after `main`'s last green run. **A red `lint-vuln` on a pull request that
+touched no Go code means `main` is red too.** Bump the `go` line in
+`api/go.mod` and both `FROM golang:` lines in `api/Dockerfile` to the "Fixed
+in" version, using the image's multi-platform index digest, and don't hunt
+for the cause in the diff.
+
 ### 8. Configuration that lies
 
 - `.env.example` claimed Compose read it. Compose hardcoded every value inline
