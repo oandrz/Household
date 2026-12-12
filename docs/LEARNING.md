@@ -2274,6 +2274,28 @@ Three things about running those mutation checks that cost time:
   defect the tooling in use cannot reach at any thoroughness, which is a
   different problem than testing harder solves.
 
+- 2026-12-12, iOS focus zoom: **every text field in the app made iOS Safari
+  zoom the page in, and the mobile round's whole width matrix could not see
+  it.** The product owner found it on a phone: "+ Add transaction" zoomed in
+  on tap, and the Transactions list stayed magnified and cut off at both
+  edges after the dialog closed. iOS zooms on focus whenever a field's
+  font-size is under 16px. `FIELD_CONTROL_CLASS` is 13.5px and the one-off
+  controls are 12.5–13px, so all 61 text fields measured on 11 screens and
+  dialogs were under it. Headless Chrome emulating an iPhone does not zoom,
+  the same blind spot as the `100vh` bullet above. **What it does compute is
+  the trigger**, so the check is a number, not a screenshot: walk every
+  dialog at phone width and read `getComputedStyle(field).fontSize`. A
+  zoomed screenshot from a user looks like horizontal overflow; measuring
+  `scrollWidth` showed no page wider than the screen, so the zoom was the
+  only cause. Fixed with one unlayered rule in `index.css`, not a class
+  change. Only some of the controls use the shared class, and an unlayered
+  rule beats Tailwind's `@layer utilities` whatever their specificity.
+  **Don't fix it with `maximum-scale=1`:** Android honours it and takes
+  pinch-zoom away from people who need it. `iosInputZoomRule.test.ts` fails
+  on either mistake (mutation-checked both ways). It cannot see a
+  control styled by an inline `style={{ fontSize }}`, which beats any
+  stylesheet; none exist today.
+
 - Mobile-responsive round, final review: **a Tailwind utility written
   immediately before `${` in a template literal is never extracted, in any
   environment — this is not a jsdom gap, it never reached the generated CSS
