@@ -114,6 +114,37 @@ body {
   outline-offset: var(--focus-ring-offset);
 }
 
+/* iOS Safari zooms the whole page in when a text field it focuses has a
+   font-size under 16px, and does not zoom back out when the field blurs --
+   so opening "Add transaction" on an iPhone left the Transactions list
+   magnified and cut off at both edges until the user pinched it back.
+   FIELD_CONTROL_CLASS's 13.5px, and the 13px many one-off controls use, are
+   both under that line.
+
+   Fixed here, once, rather than per control: 125 controls across the app set
+   their own text size and only some use FIELD_CONTROL_CLASS, so a class
+   change would miss the rest, and the next control someone writes would
+   bring the zoom back. This rule is deliberately outside any @layer: Tailwind
+   puts its utilities in `@layer utilities`, and an unlayered rule beats a
+   layered one whatever its specificity, so a `text-[13px]` on a control
+   cannot undo it.
+
+   Applied below `lg` -- the same phone/tablet line the 44px touch floor uses
+   (see fieldClasses.ts) -- and on any coarse primary pointer, which catches
+   an iPad held in landscape at 1024px or wider. A desktop with a mouse keeps
+   the design's 13.5px.
+
+   Don't "fix" this with `maximum-scale=1` in index.html's viewport tag
+   instead: Android Chrome honours it, which takes pinch-zoom away from
+   everyone who needs to enlarge the text (WCAG 1.4.4). */
+@media (max-width: 1023.98px), (pointer: coarse) {
+  input,
+  select,
+  textarea {
+    font-size: 16px;
+  }
+}
+
 /* Tabular figures. NOT on body: a heading containing a year should stay
    proportional. Belongs only where figures stack in a column and the eye
    travels down it -- a ledger column, a grid of categories. It does NOT
