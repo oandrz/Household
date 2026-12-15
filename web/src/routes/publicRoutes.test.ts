@@ -48,4 +48,24 @@ describe("public routes", () => {
     expect(PRE_AUTH_API_PREFIXES).toContain("/api/v1/auth/sign-up");
     expect(PRE_AUTH_API_PREFIXES).toContain("/api/v1/currencies");
   });
+
+  it("covers the add-email pages", () => {
+    expect(publicRoutePaths()).toContain("/account/email/approve");
+    expect(publicRoutePaths()).toContain("/account/email/verify");
+    expect(PUBLIC_ROUTE_PREFIXES).toContain("/account/email/");
+  });
+
+  it("exempts only the public add-email endpoints from the 401 handler", () => {
+    expect(PRE_AUTH_API_PREFIXES).toContain("/api/v1/auth/email/approve");
+    expect(PRE_AUTH_API_PREFIXES).toContain("/api/v1/auth/email/verify");
+  });
+
+  // The list is matched with startsWith. A prefix that swallowed the signed-in
+  // /requests routes would stop a dead session from being noticed there.
+  it("never exempts the signed-in add-email request routes", () => {
+    const signedInPath = "/api/v1/auth/email/requests";
+    expect(
+      PRE_AUTH_API_PREFIXES.filter((prefix) => signedInPath.startsWith(prefix)),
+    ).toEqual([]);
+  });
 });

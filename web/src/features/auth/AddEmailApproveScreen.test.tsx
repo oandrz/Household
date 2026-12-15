@@ -1,0 +1,94 @@
+import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
+import { stubFetchRoutes } from "../../test/fetchStub";
+import { renderWithRouter } from "../../test/renderWithRouter";
+import { AddEmailApproveScreen } from "./AddEmailApproveScreen";
+
+const preview = {
+  status: 200,
+  body: { email: "mia@example.com", displayName: "Mia" },
+};
+
+const expired = {
+  status: 410,
+  body: { error: { code: "TOKEN_EXPIRED", message: "Link expired." } },
+};
+
+function postCalls(fetchMock: ReturnType<typeof stubFetchRoutes>) {
+  return fetchMock.mock.calls.filter(
+    ([input, init]) =>
+      String(input) === "/api/v1/auth/email/approve" &&
+      (init as RequestInit | undefined)?.method === "POST",
+  );
+}
+
+describe("AddEmailApproveScreen", () => {
+  it("approve page shows the address before anything is approved", async () => {
+    const fetchMock = stubFetchRoutes({
+      "GET /api/v1/auth/email/approve/tok%2F1": preview,
+    });
+
+    renderWithRouter(<AddEmailApproveScreen token="tok/1" />);
+
+    expect(
+      await screen.findByText("Add mia@example.com to Mia's Hearth account?"),
+    ).toBeInTheDocument();
+    expect(postCalls(fetchMock)).toHaveLength(0);
+    // Nothing but the preview GET, and no session lookup.
+    expect(fetchMock.mock.calls.map(([input]) => String(input))).toEqual([
+      "/api/v1/auth/email/approve/tok%2F1",
+    ]);
+  });
+
+  it("approve page posts only on the button", async () => {
+    const captured: unknown[] = [];
+    const fetchMock = stubFetchRoutes({
+      "GET /api/v1/auth/email/approve/tok": preview,
+      "POST /api/v1/auth/email/approve": {
+        status: 200,
+        body: { email: "mia@example.com" },
+        capture: (body) => captured.push(body),
+      },
+    });
+
+    renderWithRouter(<AddEmailApproveScreen token="tok" />);
+    const button = await screen.findByRole("button", { name: /approve/i });
+    expect(postCalls(fetchMock)).toHaveLength(0);
+
+    fireEvent.click(button);
+    fireEvent.click(button);
+
+    expect(
+      await screen.findByText("Check mia@example.com for a link to finish."),
+    ).toBeInTheDocument();
+    expect(postCalls(fetchMock)).toHaveLength(1);
+    expect(captured).toEqual([{ token: "tok" }]);
+  });
+
+  it("a 410 on the preview says the link is dead", async () => {
+    stubFetchRoutes({ "GET /api/v1/auth/email/approve/tok": expired });
+    renderWithRouter(<AddEmailApproveScreen token="tok" />);
+    expect(
+      await screen.findByText(
+        "This link has expired or has already been used. Start again from Settings.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /approve/i })).not.toBeInTheDocument();
+  });
+
+  it("a 410 on the approve click says the link is dead", async () => {
+    stubFetchRoutes({
+      "GET /api/v1/auth/email/approve/tok": preview,
+      "POST /api/v1/auth/email/approve": expired,
+    });
+    renderWithRouter(<AddEmailApproveScreen token="tok" />);
+    fireEvent.click(await screen.findByRole("button", { name: /approve/i }));
+    await waitFor(() =>
+      expect(
+        screen.getByText(
+          "This link has expired or has already been used. Start again from Settings.",
+        ),
+      ).toBeInTheDocument(),
+    );
+  });
+});

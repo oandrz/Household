@@ -91,6 +91,8 @@ import {
 } from "../features/admin/directoryLimits";
 import { LoadingScreen } from "../components/LoadingScreen";
 import { InviteScreen } from "../features/auth/InviteScreen";
+import { AddEmailApproveScreen } from "../features/auth/AddEmailApproveScreen";
+import { AddEmailVerifyScreen } from "../features/auth/AddEmailVerifyScreen";
 import { MagicLinkConsumeScreen } from "../features/auth/MagicLinkConsumeScreen";
 import { SignInScreen } from "../features/auth/SignInScreen";
 import { SignUpScreen } from "../features/auth/SignUpScreen";
@@ -160,6 +162,33 @@ const signInMagicRoute = createRoute({
   component: function SignInMagicRouteComponent() {
     const { token } = useSearch({ from: "/sign-in/magic" });
     return <MagicLinkConsumeScreen token={token} />;
+  },
+});
+
+// The two pages reached from the add-email links. Public, and neither calls
+// useMe(): the person may have no session on this device at all. Inline
+// components for the same eslint react-refresh reason as signInMagicRoute.
+const addEmailApproveRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/account/email/approve",
+  validateSearch: (search: Record<string, unknown>): { token: string } => ({
+    token: typeof search.token === "string" ? search.token : "",
+  }),
+  component: function AddEmailApproveRouteComponent() {
+    const { token } = useSearch({ from: "/account/email/approve" });
+    return <AddEmailApproveScreen token={token} />;
+  },
+});
+
+const addEmailVerifyRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/account/email/verify",
+  validateSearch: (search: Record<string, unknown>): { token: string } => ({
+    token: typeof search.token === "string" ? search.token : "",
+  }),
+  component: function AddEmailVerifyRouteComponent() {
+    const { token } = useSearch({ from: "/account/email/verify" });
+    return <AddEmailVerifyScreen token={token} />;
   },
 });
 
@@ -685,6 +714,8 @@ const adminDatabaseTableRoute = createRoute({
 export const routeTree = rootRoute.addChildren([
   signInRoute,
   signInMagicRoute,
+  addEmailApproveRoute,
+  addEmailVerifyRoute,
   inviteRoute,
   signUpRoute,
   signUpCompleteRoute,
