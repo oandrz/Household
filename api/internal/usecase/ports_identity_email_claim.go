@@ -25,7 +25,10 @@ type EmailClaim struct {
 // may read or change one is decided by the service (ADR 8), never here.
 type EmailClaimRepository interface {
 	// Create closes the user's open claim and inserts the new one in one
-	// transaction, and returns the new claim's id.
+	// transaction, and returns the new claim's id. Two concurrent Creates
+	// for one user can both pass the close and lose to the partial unique
+	// index email_claims_one_open_per_user; the loser sees
+	// domain.ErrAlreadyExists.
 	Create(ctx context.Context, userID, email, passwordHash string, approveTokenHash []byte, approveExpiresAt, now time.Time) (string, error)
 
 	// ByID returns domain.ErrNotFound for an unknown id.
@@ -45,8 +48,14 @@ type EmailClaimRepository interface {
 	// completed or closed claim, and does not tell them apart.
 	LiveByVerifyToken(ctx context.Context, verifyTokenHash []byte, now time.Time) (EmailClaim, error)
 
-	// Complete writes the email and password onto the account and marks the
-	// claim completed, in one transaction.
+	// Complete writes the email and password onto the account, marks the
+	// claim completed and clears its password hash, in one transaction.
+	// domain.ErrNotFound means the token is unknown, expired, already spent
+	// or closed. domain.ErrEmailAlreadySet (the account gained an email) and
+	// domain.ErrEmailTaken (another account holds it) roll the transaction
+	// back and then close the claim, so the same link cannot be tried again.
+	// It does not check membership: removing a member closes their claim
+	// through AccessRevoker.
 	Complete(ctx context.Context, verifyTokenHash []byte, now time.Time) (EmailClaim, error)
 
 	// Close ends a claim and clears its password hash. It is idempotent: a

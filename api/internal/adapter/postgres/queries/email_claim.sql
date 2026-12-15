@@ -50,6 +50,23 @@ WHERE verify_token_hash = $1
   AND approved_at IS NOT NULL AND completed_at IS NULL AND closed_at IS NULL
   AND verify_expires_at > $2;
 
+-- CompleteEmailClaim spends the verify token: the guard and the stamp are
+-- one statement, so of two clicks on the link exactly one gets a row. It
+-- hands back password_hash because the caller still has to copy it onto
+-- the user; ClearEmailClaimPassword removes it afterwards. verify_token_hash
+-- is kept, because a completed row must still show it had a token.
+-- name: CompleteEmailClaim :one
+UPDATE email_claims SET completed_at = $2
+WHERE verify_token_hash = $1
+  AND approved_at IS NOT NULL AND completed_at IS NULL AND closed_at IS NULL
+  AND verify_expires_at > $2
+RETURNING id, user_id, email, password_hash, approve_expires_at, approved_at,
+          (verify_token_hash IS NOT NULL)::boolean AS has_verify_token,
+          verify_expires_at, completed_at, closed_at;
+
+-- name: ClearEmailClaimPassword :exec
+UPDATE email_claims SET password_hash = NULL WHERE id = $1;
+
 -- CloseEmailClaim is idempotent: a claim already completed or closed is
 -- left as it is, and the password hash is gone either way.
 -- name: CloseEmailClaim :exec

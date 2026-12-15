@@ -12,6 +12,12 @@ RETURNING id, email, password_hash, display_name, avatar_initial;
 -- name: SetPasswordHash :exec
 UPDATE users SET password_hash = $2 WHERE id = $1;
 
+-- SetEmailAndPasswordIfNoEmail gives a Telegram-only user an email and
+-- password. The email IS NULL guard is what refuses a user who already has
+-- one, so a row count of zero means "already set", not "no such user".
+-- name: SetEmailAndPasswordIfNoEmail :execrows
+UPDATE users SET email = $2, password_hash = $3 WHERE id = $1 AND email IS NULL;
+
 -- name: GetOrphanedCredentiallessUserByName :one
 -- A credential-less user (no email, no password) with this display name
 -- that currently holds no membership row at all -- the state a removed

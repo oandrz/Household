@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/andreasoentoro/hearth/api/internal/adapter/postgres/sqlcgen"
+	"github.com/andreasoentoro/hearth/api/internal/domain"
 	"github.com/andreasoentoro/hearth/api/internal/usecase"
 )
 
@@ -108,9 +109,72 @@ func (r *EmailClaimRepo) LiveByVerifyToken(ctx context.Context, verifyTokenHash 
 		row.ApprovedAt, row.HasVerifyToken, row.VerifyExpiresAt, row.CompletedAt, row.ClosedAt), nil
 }
 
-// Complete is not written yet.
+// Complete spends the verify token, writes the email and password onto the
+// user and stamps the claim completed, all in one transaction. The user
+// UPDATE can fail two ways, and both leave the claim closed rather than
+// retryable: the person cannot fix either by clicking the link again.
+//
+// Closing has to happen after the rollback, in its own statement: a unique
+// violation aborts the transaction, and a close inside it would roll back
+// with everything else, leaving the claim open for the next click.
 func (r *EmailClaimRepo) Complete(ctx context.Context, verifyTokenHash []byte, now time.Time) (usecase.EmailClaim, error) {
-	return usecase.EmailClaim{}, errors.New("not implemented")
+	claim, err := r.completeInTx(ctx, verifyTokenHash, now)
+	if errors.Is(err, domain.ErrEmailAlreadySet) || errors.Is(err, domain.ErrEmailTaken) {
+		// Best effort: the caller is told the real reason either way, and a
+		// claim left open merely expires.
+		_ = r.Close(ctx, claim.ID, now)
+	}
+	return claim, err
+}
+
+// completeInTx returns the claim's ID even on failure, so Complete knows
+// which claim to close.
+func (r *EmailClaimRepo) completeInTx(ctx context.Context, verifyTokenHash []byte, now time.Time) (usecase.EmailClaim, error) {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return usecase.EmailClaim{}, fmt.Errorf("begin complete email claim: %w", err)
+	}
+	// A no-op once Commit has succeeded.
+	defer func() { _ = tx.Rollback(ctx) }()
+	q := r.q.WithTx(tx)
+
+	row, err := q.CompleteEmailClaim(ctx, sqlcgen.CompleteEmailClaimParams{
+		VerifyTokenHash: verifyTokenHash,
+		CompletedAt:     timestamptz(now),
+	})
+	if err != nil {
+		return usecase.EmailClaim{}, translate(err, "complete email claim")
+	}
+	claim := toEmailClaim(row.ID, row.UserID, row.Email, row.PasswordHash, row.ApproveExpiresAt,
+		row.ApprovedAt, row.HasVerifyToken, row.VerifyExpiresAt, row.CompletedAt, row.ClosedAt)
+
+	changed, err := q.SetEmailAndPasswordIfNoEmail(ctx, sqlcgen.SetEmailAndPasswordIfNoEmailParams{
+		ID:           row.UserID,
+		Email:        &claim.Email,
+		PasswordHash: row.PasswordHash,
+	})
+	if err != nil {
+		return claimIDOnly(claim), translate(err, "set email on user")
+	}
+	if changed == 0 {
+		return claimIDOnly(claim), domain.ErrEmailAlreadySet
+	}
+
+	if err := q.ClearEmailClaimPassword(ctx, row.ID); err != nil {
+		return claimIDOnly(claim), translate(err, "clear email claim password")
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return claimIDOnly(claim), translate(err, "commit complete email claim")
+	}
+	claim.PasswordHash = ""
+	return claim, nil
+}
+
+// claimIDOnly is what a failed Complete returns: the ID so the caller can
+// close the claim, and nothing else, so no half-finished state or password
+// hash leaks out of a transaction that was rolled back.
+func claimIDOnly(c usecase.EmailClaim) usecase.EmailClaim {
+	return usecase.EmailClaim{ID: c.ID}
 }
 
 func (r *EmailClaimRepo) Close(ctx context.Context, id string, at time.Time) error {

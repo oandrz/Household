@@ -68,6 +68,13 @@ var uniqueConstraintErrors = map[string]error{
 	// name (HoldingRepository.Create's contract), so the screen can offer
 	// restore rather than show a bare 409.
 	"holdings_account_id_name_key": domain.ErrHoldingNameTaken,
+
+	// users' UNIQUE email (citext, so case-insensitive), 00002_identity.sql.
+	// EmailClaimRepo.Complete reads it as ErrEmailTaken. The same index is
+	// also hit by signup and invite acceptance, whose callers and HTTP table
+	// already treat it as ErrAlreadyExists (a 409), so the error answers to
+	// both: errors.Is matches either.
+	"users_email_key": errors.Join(domain.ErrEmailTaken, domain.ErrAlreadyExists),
 }
 
 // translate converts driver errors into domain errors so nothing above the

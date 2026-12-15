@@ -1361,6 +1361,27 @@ func (q *Queries) RevokeSessionsForUser(ctx context.Context, userID pgtype.UUID)
 	return err
 }
 
+const setEmailAndPasswordIfNoEmail = `-- name: SetEmailAndPasswordIfNoEmail :execrows
+UPDATE users SET email = $2, password_hash = $3 WHERE id = $1 AND email IS NULL
+`
+
+type SetEmailAndPasswordIfNoEmailParams struct {
+	ID           pgtype.UUID
+	Email        *string
+	PasswordHash *string
+}
+
+// SetEmailAndPasswordIfNoEmail gives a Telegram-only user an email and
+// password. The email IS NULL guard is what refuses a user who already has
+// one, so a row count of zero means "already set", not "no such user".
+func (q *Queries) SetEmailAndPasswordIfNoEmail(ctx context.Context, arg SetEmailAndPasswordIfNoEmailParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setEmailAndPasswordIfNoEmail, arg.ID, arg.Email, arg.PasswordHash)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const setPasswordHash = `-- name: SetPasswordHash :exec
 UPDATE users SET password_hash = $2 WHERE id = $1
 `

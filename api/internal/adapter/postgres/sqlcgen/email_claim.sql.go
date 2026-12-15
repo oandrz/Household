@@ -68,6 +68,15 @@ func (q *Queries) ApproveEmailClaim(ctx context.Context, arg ApproveEmailClaimPa
 	return i, err
 }
 
+const clearEmailClaimPassword = `-- name: ClearEmailClaimPassword :exec
+UPDATE email_claims SET password_hash = NULL WHERE id = $1
+`
+
+func (q *Queries) ClearEmailClaimPassword(ctx context.Context, id pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, clearEmailClaimPassword, id)
+	return err
+}
+
 const closeEmailClaim = `-- name: CloseEmailClaim :exec
 UPDATE email_claims SET closed_at = $2, password_hash = NULL
 WHERE id = $1 AND completed_at IS NULL AND closed_at IS NULL
@@ -104,6 +113,57 @@ type CloseOpenEmailClaimsForUserParams struct {
 func (q *Queries) CloseOpenEmailClaimsForUser(ctx context.Context, arg CloseOpenEmailClaimsForUserParams) error {
 	_, err := q.db.Exec(ctx, closeOpenEmailClaimsForUser, arg.UserID, arg.ClosedAt)
 	return err
+}
+
+const completeEmailClaim = `-- name: CompleteEmailClaim :one
+UPDATE email_claims SET completed_at = $2
+WHERE verify_token_hash = $1
+  AND approved_at IS NOT NULL AND completed_at IS NULL AND closed_at IS NULL
+  AND verify_expires_at > $2
+RETURNING id, user_id, email, password_hash, approve_expires_at, approved_at,
+          (verify_token_hash IS NOT NULL)::boolean AS has_verify_token,
+          verify_expires_at, completed_at, closed_at
+`
+
+type CompleteEmailClaimParams struct {
+	VerifyTokenHash []byte
+	CompletedAt     pgtype.Timestamptz
+}
+
+type CompleteEmailClaimRow struct {
+	ID               pgtype.UUID
+	UserID           pgtype.UUID
+	Email            string
+	PasswordHash     *string
+	ApproveExpiresAt pgtype.Timestamptz
+	ApprovedAt       pgtype.Timestamptz
+	HasVerifyToken   bool
+	VerifyExpiresAt  pgtype.Timestamptz
+	CompletedAt      pgtype.Timestamptz
+	ClosedAt         pgtype.Timestamptz
+}
+
+// CompleteEmailClaim spends the verify token: the guard and the stamp are
+// one statement, so of two clicks on the link exactly one gets a row. It
+// hands back password_hash because the caller still has to copy it onto
+// the user; ClearEmailClaimPassword removes it afterwards. verify_token_hash
+// is kept, because a completed row must still show it had a token.
+func (q *Queries) CompleteEmailClaim(ctx context.Context, arg CompleteEmailClaimParams) (CompleteEmailClaimRow, error) {
+	row := q.db.QueryRow(ctx, completeEmailClaim, arg.VerifyTokenHash, arg.CompletedAt)
+	var i CompleteEmailClaimRow
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.Email,
+		&i.PasswordHash,
+		&i.ApproveExpiresAt,
+		&i.ApprovedAt,
+		&i.HasVerifyToken,
+		&i.VerifyExpiresAt,
+		&i.CompletedAt,
+		&i.ClosedAt,
+	)
+	return i, err
 }
 
 const countEmailClaimsSince = `-- name: CountEmailClaimsSince :one

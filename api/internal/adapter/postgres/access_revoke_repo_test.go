@@ -23,6 +23,7 @@ type waysIn struct {
 	magicLinkHash []byte
 	openLinkID    string // a link request nobody has redeemed yet
 	pendingLinkID string // redeemed by a chat, waiting for the browser's confirm
+	claimVerify   []byte // verify token of an approved email claim
 	chatID        int64
 }
 
@@ -32,6 +33,7 @@ type revokeRepos struct {
 	tokens   *postgres.APITokenRepo
 	magic    *postgres.MagicLinkRepo
 	links    *postgres.TelegramLinkRepo
+	claims   *postgres.EmailClaimRepo
 	chats    *postgres.TelegramAccountRepo
 	revoker  *postgres.AccessRevokeRepo
 	pool     *pgxpool.Pool
@@ -41,7 +43,7 @@ func newRevokeRepos(db *postgres.DB) revokeRepos {
 	return revokeRepos{
 		users: postgres.NewUserRepo(db), sessions: postgres.NewSessionRepo(db),
 		tokens: postgres.NewAPITokenRepo(db), magic: postgres.NewMagicLinkRepo(db),
-		links: postgres.NewTelegramLinkRepo(db), chats: postgres.NewTelegramAccountRepo(db),
+		links: postgres.NewTelegramLinkRepo(db), claims: postgres.NewEmailClaimRepo(db), chats: postgres.NewTelegramAccountRepo(db),
 		revoker: postgres.NewAccessRevokeRepo(db), pool: db.Pool(),
 	}
 }
@@ -88,6 +90,14 @@ func giveEveryWayIn(t *testing.T, r revokeRepos, householdID, email, prefix stri
 	if err := r.chats.Create(ctx, usecase.TelegramBinding{UserID: u.ID, ChatID: chatID, ChatUsername: prefix}); err != nil {
 		t.Fatalf("bind chat: %v", err)
 	}
+	now := time.Now()
+	w.claimVerify = []byte(prefix + "-claim-verify")
+	if _, err := r.claims.Create(ctx, u.ID, prefix+"-new@hearth.family", "$argon2id$fake", []byte(prefix+"-claim-approve"), later, now); err != nil {
+		t.Fatalf("create email claim: %v", err)
+	}
+	if _, err := r.claims.Approve(ctx, []byte(prefix+"-claim-approve"), now, w.claimVerify, later); err != nil {
+		t.Fatalf("approve email claim: %v", err)
+	}
 	return w
 }
 
@@ -133,6 +143,9 @@ func assertNoWayIn(t *testing.T, r revokeRepos, w waysIn, wantChat bool) {
 		if row.ExpiresAt.After(dbNow) {
 			t.Errorf("link request %s still open until %v", id, row.ExpiresAt)
 		}
+	}
+	if _, err := r.claims.LiveByVerifyToken(ctx, w.claimVerify, time.Now()); !errors.Is(err, domain.ErrNotFound) {
+		t.Errorf("email claim's verify link still live: %v", err)
 	}
 	_, err := r.chats.ByUserID(ctx, w.userID)
 	if wantChat && err != nil {
@@ -211,6 +224,7 @@ func TestEveryWayInIsCoveredByRevokeAccess(t *testing.T) {
 		"magic_links":             "ended by RevokeAccess (marked used)",
 		"telegram_link_requests":  "ended by RevokeAccess (expired)",
 		"telegram_accounts":       "ended by RevokeAccess unless KeepChat",
+		"email_claims":            "ended by RevokeAccess (closed, password hash cleared)",
 		"users":                   "holds the password, which the caller changes before RevokeAccess",
 		"memberships":             "what a credential is checked against, not a credential",
 		"invites":                 "the invited person's way in, withdrawn by an owner",

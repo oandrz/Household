@@ -492,6 +492,7 @@ func run() error {
 		Signups:       postgres.NewSignupRepo(jobsDB),
 		LoginAttempts: postgres.NewLoginAttemptRepo(jobsDB),
 		TelegramLinks: postgres.NewTelegramLinkRepo(jobsDB),
+		EmailClaims:   postgres.NewEmailClaimRepo(jobsDB),
 		MagicLinks:    postgres.NewMagicLinkRepo(jobsDB),
 		Invites:       postgres.NewInviteRepo(jobsDB),
 		APITokens:     postgres.NewAPITokenRepo(jobsDB),

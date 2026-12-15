@@ -7,8 +7,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
+
 	"github.com/andreasoentoro/hearth/api/internal/adapter/postgres"
 	"github.com/andreasoentoro/hearth/api/internal/domain"
+	"github.com/andreasoentoro/hearth/api/internal/usecase"
 )
 
 // claimFixture is a database, a repo and one Telegram-only user.
@@ -20,6 +23,30 @@ func claimFixture(t *testing.T) (*postgres.DB, *postgres.EmailClaimRepo, string)
 		t.Fatalf("create user: %v", err)
 	}
 	return db, postgres.NewEmailClaimRepo(db), user.ID
+}
+
+// assertCheckViolation requires SQLSTATE 23514, so a test of a CHECK cannot
+// pass on an unrelated failure such as a typo in its own INSERT.
+func assertCheckViolation(t *testing.T, err error) {
+	t.Helper()
+	var pgErr *pgconn.PgError
+	if !errors.As(err, &pgErr) || pgErr.Code != "23514" {
+		t.Fatalf("err = %v, want a CHECK violation (SQLSTATE 23514)", err)
+	}
+}
+
+// approvedClaim creates and approves a claim for the user, so Complete has a
+// verify token to spend.
+func approvedClaim(t *testing.T, repo *postgres.EmailClaimRepo, userID, email, suffix string) {
+	t.Helper()
+	ctx := context.Background()
+	now := time.Now()
+	if _, err := repo.Create(ctx, userID, email, "hash-"+suffix, []byte("approve-"+suffix), now.Add(15*time.Minute), now); err != nil {
+		t.Fatalf("Create() = %v", err)
+	}
+	if _, err := repo.Approve(ctx, []byte("approve-"+suffix), now, []byte("verify-"+suffix), now.Add(time.Hour)); err != nil {
+		t.Fatalf("Approve() = %v", err)
+	}
 }
 
 func TestCreateClosesTheUsersEarlierOpenClaim(t *testing.T) {
@@ -71,9 +98,7 @@ func TestTheChecksRefuseAVerifyTokenOnAnUnapprovedRow(t *testing.T) {
 	_, err := db.Pool().Exec(context.Background(),
 		`INSERT INTO email_claims (user_id, email, approve_token_hash, approve_expires_at, verify_token_hash)
 		 VALUES ($1, 'a@hearth.family', 'approve-raw', now(), 'verify-raw')`, userID)
-	if err == nil {
-		t.Fatal("INSERT with a verify token and no approval succeeded, want a CHECK violation")
-	}
+	assertCheckViolation(t, err)
 }
 
 func TestTheChecksRefuseARowBothCompletedAndClosed(t *testing.T) {
@@ -82,9 +107,7 @@ func TestTheChecksRefuseARowBothCompletedAndClosed(t *testing.T) {
 		`INSERT INTO email_claims (user_id, email, approve_token_hash, approve_expires_at,
 		        approved_at, verify_token_hash, completed_at, closed_at)
 		 VALUES ($1, 'a@hearth.family', 'approve-raw', now(), now(), 'verify-raw', now(), now())`, userID)
-	if err == nil {
-		t.Fatal("INSERT of a completed and closed row succeeded, want a CHECK violation")
-	}
+	assertCheckViolation(t, err)
 }
 
 func TestApproveIsGuardedSoASecondApproveIsNotFound(t *testing.T) {
@@ -211,4 +234,123 @@ func TestPruneDeletesOnlyFinishedOrLapsedClaimsOlderThanTheCutoff(t *testing.T) 
 	if _, err := repo.LiveByApproveToken(ctx, []byte("a-live"), now); err != nil {
 		t.Fatalf("the live claim was pruned: %v", err)
 	}
+}
+
+func TestCompleteWritesTheEmailAndPasswordAndClearsTheStoredHash(t *testing.T) {
+	ctx := context.Background()
+	db, repo, userID := claimFixture(t)
+	approvedClaim(t, repo, userID, "New@Hearth.family", "1")
+
+	got, err := repo.Complete(ctx, []byte("verify-1"), time.Now())
+	if err != nil {
+		t.Fatalf("Complete() = %v", err)
+	}
+	if got.CompletedAt == nil || got.PasswordHash != "" || got.UserID != userID {
+		t.Fatalf("Complete() = %+v, want completed, no password hash, this user", got)
+	}
+
+	var email, hash *string
+	if err := db.Pool().QueryRow(ctx, `SELECT email, password_hash FROM users WHERE id = $1`, userID).Scan(&email, &hash); err != nil {
+		t.Fatalf("read user: %v", err)
+	}
+	if email == nil || *email != "New@Hearth.family" || hash == nil || *hash != "hash-1" {
+		t.Fatalf("user email/hash = %v / %v, want the claim's values", email, hash)
+	}
+	stored, err := repo.ByID(ctx, got.ID)
+	if err != nil || stored.CompletedAt == nil || stored.PasswordHash != "" {
+		t.Fatalf("stored claim = %+v, %v, want completed with the hash cleared", stored, err)
+	}
+}
+
+func TestCompleteOnATakenAddressIsEmailTakenAndClosesTheClaim(t *testing.T) {
+	ctx := context.Background()
+	db, repo, userID := claimFixture(t)
+	if _, err := postgres.NewUserRepo(db).Create(ctx, "A@B.com", "$argon2id$fake", "Owner"); err != nil {
+		t.Fatalf("create other user: %v", err)
+	}
+	approvedClaim(t, repo, userID, "a@b.com", "1")
+
+	_, err := repo.Complete(ctx, []byte("verify-1"), time.Now())
+	if !errors.Is(err, domain.ErrEmailTaken) {
+		t.Fatalf("Complete() = %v, want ErrEmailTaken", err)
+	}
+
+	var email *string
+	if err := db.Pool().QueryRow(ctx, `SELECT email FROM users WHERE id = $1`, userID).Scan(&email); err != nil {
+		t.Fatalf("read user: %v", err)
+	}
+	if email != nil {
+		t.Fatalf("user email = %q, want it still NULL", *email)
+	}
+	assertClaimClosed(t, db, userID)
+}
+
+func TestCompleteForAUserWhoAlreadyHasAnEmailIsEmailAlreadySet(t *testing.T) {
+	ctx := context.Background()
+	db, repo, userID := claimFixture(t)
+	approvedClaim(t, repo, userID, "new@hearth.family", "1")
+	if _, err := db.Pool().Exec(ctx, `UPDATE users SET email = 'other@hearth.family' WHERE id = $1`, userID); err != nil {
+		t.Fatalf("give the user an email: %v", err)
+	}
+
+	_, err := repo.Complete(ctx, []byte("verify-1"), time.Now())
+	if !errors.Is(err, domain.ErrEmailAlreadySet) {
+		t.Fatalf("Complete() = %v, want ErrEmailAlreadySet", err)
+	}
+	assertClaimClosed(t, db, userID)
+}
+
+// assertClaimClosed checks the user's claim ended as closed, never
+// completed, with no password hash left behind.
+func assertClaimClosed(t *testing.T, db *postgres.DB, userID string) {
+	t.Helper()
+	var closedAt, completedAt *time.Time
+	var hash *string
+	err := db.Pool().QueryRow(context.Background(),
+		`SELECT closed_at, completed_at, password_hash FROM email_claims WHERE user_id = $1`, userID).
+		Scan(&closedAt, &completedAt, &hash)
+	if err != nil {
+		t.Fatalf("read claim: %v", err)
+	}
+	if closedAt == nil || completedAt != nil || hash != nil {
+		t.Fatalf("claim closed/completed/hash = %v / %v / %v, want closed only, no hash", closedAt, completedAt, hash)
+	}
+}
+
+func TestCompleteTwiceIsNotFoundTheSecondTime(t *testing.T) {
+	ctx := context.Background()
+	_, repo, userID := claimFixture(t)
+	approvedClaim(t, repo, userID, "new@hearth.family", "1")
+
+	if _, err := repo.Complete(ctx, []byte("verify-1"), time.Now()); err != nil {
+		t.Fatalf("first Complete() = %v", err)
+	}
+	if _, err := repo.Complete(ctx, []byte("verify-1"), time.Now()); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("second Complete() = %v, want ErrNotFound", err)
+	}
+}
+
+func TestCompleteAfterTheVerifyLinkExpiredIsNotFound(t *testing.T) {
+	_, repo, userID := claimFixture(t)
+	approvedClaim(t, repo, userID, "new@hearth.family", "1")
+
+	_, err := repo.Complete(context.Background(), []byte("verify-1"), time.Now().Add(2*time.Hour))
+	if !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("Complete(after expiry) = %v, want ErrNotFound", err)
+	}
+}
+
+func TestRevokeAccessClosesAnOpenEmailClaimSoItsVerifyLinkIsDead(t *testing.T) {
+	ctx := context.Background()
+	db, repo, userID := claimFixture(t)
+	approvedClaim(t, repo, userID, "new@hearth.family", "1")
+
+	if err := postgres.NewAccessRevokeRepo(db).RevokeAccess(ctx, userID, usecase.KeepChat); err != nil {
+		t.Fatalf("RevokeAccess() = %v", err)
+	}
+
+	if _, err := repo.Complete(ctx, []byte("verify-1"), time.Now()); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("Complete() after RevokeAccess = %v, want ErrNotFound", err)
+	}
+	assertClaimClosed(t, db, userID)
 }
