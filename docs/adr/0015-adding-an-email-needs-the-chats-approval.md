@@ -123,7 +123,7 @@ everywhere" cancels a request someone else started.
 
 - `docs/superpowers/specs/2026-12-15-add-email-to-telegram-account-design.md`
 - [ADR 4](0004-telegram-as-a-second-delivery-channel.md),
-  [ADR 7](0007-api-tokens-are-secrets.md) (if present: tokens never outlive their
+  [ADR 7](0007-personal-api-tokens.md) (a token must never outlive its
   revocation), [ADR 8](0008-authorisation-at-each-channels-inbound-edge.md),
   [ADR 10](0010-binding-a-chat-needs-a-confirm.md)
 - `docs/SYSTEM_DESIGN.md` §4 (routes), §5 (the flow), §6 (`email_claims`)
