@@ -22,8 +22,8 @@ in three months or someone new.
 > ([ADR 15](adr/0015-adding-an-email-needs-the-chats-approval.md)).
 > Finishing signs out every browser and deletes API tokens (inside the
 > transaction that writes the email) but keeps the chat.
-> **Next:** a fresh local walk of the verify page's password field (the
-> earlier walk predates it), then walk it with `HearthOinkBot` or the dev bot (never add a sender
+> **Next:** the local walks are done (including the verify page's password
+> field); what is left is a walk with `HearthOinkBot` or the dev bot and a real chat (never add a sender
 > that logs message text: approve links must not reach a log), sign in with
 > the new password, then flip the row in `docs/FEATURE_TRACKER.md` from 🟡 to
 > ✅. The migration runs on deploy; nothing to configure.
