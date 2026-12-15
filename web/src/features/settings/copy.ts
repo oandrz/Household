@@ -89,6 +89,10 @@ export function telegramPollInterval(
   return status === "waiting" || status === "pending" ? 3000 : false;
 }
 
+// ADD_EMAIL_RETRY_INTERVAL is how soon the panel asks again when it has no
+// answer yet or the last ask failed.
+export const ADD_EMAIL_RETRY_INTERVAL = 3000;
+
 // addEmailPollInterval is the refetchInterval rule for an email request's
 // status: only the two "waiting on a person" statuses can still change on
 // their own. "done" and "expired" are final, so polling them is wasted work.

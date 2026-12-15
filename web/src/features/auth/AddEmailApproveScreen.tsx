@@ -5,11 +5,14 @@
 //
 // Opening the link only shows which address is being added. The approval
 // happens on the button, never on load: a link preview or scanner opening this
-// URL must not spend the token. firedRef stops a double click sending twice.
+// URL must not spend the token. firedRef stops a double click sending twice;
+// it is let go again after any failure except a dead link, so the person can
+// retry.
 import { useRef } from "react";
 import { AddEmailCard, headingClass, primaryButtonClass } from "./AddEmailCard";
 import {
   addEmailErrorMessage,
+  isDeadLink,
   useApproveEmail,
   useApproveEmailPreview,
 } from "./useAddEmailLinks";
@@ -22,7 +25,26 @@ export function AddEmailApproveScreen({ token }: { token: string }) {
   function onApprove() {
     if (firedRef.current) return;
     firedRef.current = true;
-    approve.mutate({ token });
+    approve.mutate(
+      { token },
+      {
+        onError: (err) => {
+          if (!isDeadLink(err)) firedRef.current = false;
+        },
+      },
+    );
+  }
+
+  // Success comes first: once approved, the token is spent, so the preview
+  // would 410 if it were ever read again. That must not hide "Check ...".
+  if (approve.isSuccess) {
+    return (
+      <AddEmailCard>
+        <p role="status" className="text-[14px] leading-relaxed">
+          Check {approve.data.email} for a link to finish.
+        </p>
+      </AddEmailCard>
+    );
   }
 
   if (preview.isPending) {
@@ -43,16 +65,7 @@ export function AddEmailApproveScreen({ token }: { token: string }) {
     );
   }
 
-  if (approve.isSuccess) {
-    return (
-      <AddEmailCard>
-        <p role="status" className="text-[14px] leading-relaxed">
-          Check {approve.data.email} for a link to finish.
-        </p>
-      </AddEmailCard>
-    );
-  }
-
+  const dead = approve.isError && isDeadLink(approve.error);
   return (
     <AddEmailCard>
       <h1 className={headingClass}>
@@ -63,7 +76,7 @@ export function AddEmailApproveScreen({ token }: { token: string }) {
           {addEmailErrorMessage(approve.error)}
         </p>
       )}
-      {!approve.isError && (
+      {!dead && (
         <button
           type="button"
           onClick={onApprove}

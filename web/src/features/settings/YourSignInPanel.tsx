@@ -6,6 +6,7 @@ import { useState } from "react";
 import { apiErrorMessage } from "../../api/errorMessage";
 import { Modal } from "../../components/Modal";
 import { ModalActions } from "../../components/ModalActions";
+import { useFeature } from "../admin/useFeature";
 import { useMe, useSignOutEverywhere } from "../auth/useAuth";
 import { AddEmailPanel } from "./AddEmailPanel";
 import { ChangePasswordForm } from "./ChangePasswordForm";
@@ -22,6 +23,9 @@ export function YourSignInPanel() {
   // A Telegram-only account has no email: its password signs nothing in, and
   // its chat is kept by the server (it is the only way back in).
   const hasEmail = (me.data?.user.email ?? "") !== "";
+  // Adding an email is approved in the Telegram chat, so its routes sit
+  // behind the telegram_sign_in flag; with the flag off they answer 404.
+  const telegramSignIn = useFeature("telegram_sign_in");
 
   return (
     <section className="rounded-xl border border-hairline bg-card p-[22px]">
@@ -29,7 +33,7 @@ export function YourSignInPanel() {
       <p className="mb-4 text-xs text-muted">Only you. Nothing here changes anyone else's access.</p>
       {me.isSuccess && (
         <div className="flex flex-col gap-5">
-          {hasEmail ? <ChangePasswordForm /> : <AddEmailPanel />}
+          {hasEmail ? <ChangePasswordForm /> : telegramSignIn && <AddEmailPanel />}
           <div>
             <button type="button" onClick={() => setConfirming(true)}
               className="min-h-11 rounded-lg border border-hairline px-3 py-1.5 text-[13px] font-semibold text-danger lg:min-h-0">

@@ -15,7 +15,12 @@ const approvePreviewSchema = z.object({
   displayName: z.string(),
 });
 const approvedSchema = z.object({ email: z.string() });
-const verifyPreviewSchema = z.object({ email: z.string() });
+// The verify page names the account too: the person is about to choose its
+// password.
+const verifyPreviewSchema = z.object({
+  email: z.string(),
+  displayName: z.string(),
+});
 const verifiedSchema = z.object({
   email: z.string(),
   signedOutEverywhere: z.boolean(),
@@ -26,16 +31,36 @@ const verifiedSchema = z.object({
 const DEAD_LINK_MESSAGE =
   "This link has expired or has already been used. Start again from Settings.";
 
-// Turns a failed request into the sentence shown to the person. A 409 carries
-// a message written for them (the address was taken meanwhile); anything else
+// The answers whose server message is written for the person: the address
+// was taken meanwhile (409), the password was refused (422), too many tries
+// (429), or the server is busy hashing (503).
+const PERSON_WORDED_STATUSES = new Set([409, 422, 429, 503]);
+
+// Turns a failed request into the sentence shown to the person. Anything
 // unexpected gets a plain retry hint rather than a raw error.
 export function addEmailErrorMessage(err: unknown): string {
   if (err instanceof ApiError) {
     if (err.status === 410) return DEAD_LINK_MESSAGE;
-    if (err.status === 409) return err.message;
+    if (PERSON_WORDED_STATUSES.has(err.status)) return err.message;
   }
   return "Something went wrong. Please try again.";
 }
+
+// isDeadLink is the one failure a page must not offer to retry: the link is
+// spent or expired, and pressing the button again cannot change that.
+export function isDeadLink(err: unknown): boolean {
+  return err instanceof ApiError && err.status === 410;
+}
+
+// The previews are read once and never again. Pressing the button spends
+// the token, so a later refetch (a returning tab, a stale timer) would 410
+// and could replace the page's success with "this link has expired". A dead
+// link also never becomes valid by retrying.
+const READ_ONCE = {
+  staleTime: Infinity,
+  refetchOnWindowFocus: false,
+  retry: false,
+} as const;
 
 // The token travels in the path of the GETs, so it is encoded: it is opaque
 // and must not be able to add path segments.
@@ -47,8 +72,7 @@ export function useApproveEmailPreview(token: string) {
         approvePreviewSchema,
         `/api/v1/auth/email/approve/${encodeURIComponent(token)}`,
       ),
-    // A dead link never becomes valid by retrying.
-    retry: false,
+    ...READ_ONCE,
   });
 }
 
@@ -70,13 +94,16 @@ export function useVerifyEmailPreview(token: string) {
         verifyPreviewSchema,
         `/api/v1/auth/email/verify/${encodeURIComponent(token)}`,
       ),
-    retry: false,
+    ...READ_ONCE,
   });
 }
 
+// The password travels here, not when the request was started: the chat
+// approved an address, and only the person holding the mailbox chooses the
+// password.
 export function useVerifyEmail() {
   return useMutation({
-    mutationFn: (vars: { token: string }) =>
+    mutationFn: (vars: { token: string; password: string }) =>
       fetchAndParse(verifiedSchema, "/api/v1/auth/email/verify", {
         method: "POST",
         body: JSON.stringify(vars),

@@ -90,5 +90,49 @@ describe("AddEmailApproveScreen", () => {
         ),
       ).toBeInTheDocument(),
     );
+    // A dead link is final: nothing to press again.
+    expect(screen.queryByRole("button", { name: /approve/i })).not.toBeInTheDocument();
+  });
+
+  it("after a failure that is not a dead link, the button stays and a second press sends again", async () => {
+    const fetchMock = stubFetchRoutes({
+      "GET /api/v1/auth/email/approve/tok": preview,
+      "POST /api/v1/auth/email/approve": [
+        { status: 500, body: { error: { code: "INTERNAL", message: "boom" } } },
+        { status: 200, body: { email: "mia@example.com" } },
+      ],
+    });
+    renderWithRouter(<AddEmailApproveScreen token="tok" />);
+    fireEvent.click(await screen.findByRole("button", { name: /approve/i }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Something went wrong. Please try again.",
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /approve/i }));
+    expect(
+      await screen.findByText("Check mia@example.com for a link to finish."),
+    ).toBeInTheDocument();
+    expect(postCalls(fetchMock)).toHaveLength(2);
+  });
+
+  // Approving spends the token, so reading the preview again answers 410.
+  // That must not replace the success with the dead-link message.
+  it("keeps showing success when the preview is read again after approving", async () => {
+    stubFetchRoutes({
+      "GET /api/v1/auth/email/approve/tok": [preview, expired],
+      "POST /api/v1/auth/email/approve": { status: 200, body: { email: "mia@example.com" } },
+    });
+    const { queryClient } = renderWithRouter(<AddEmailApproveScreen token="tok" />);
+    fireEvent.click(await screen.findByRole("button", { name: /approve/i }));
+    await screen.findByText("Check mia@example.com for a link to finish.");
+
+    await queryClient.refetchQueries({ queryKey: ["add-email-approve-preview", "tok"] });
+    await waitFor(() =>
+      expect(
+        queryClient.getQueryState(["add-email-approve-preview", "tok"])?.status,
+      ).toBe("error"),
+    );
+    expect(screen.getByText("Check mia@example.com for a link to finish.")).toBeInTheDocument();
+    expect(screen.queryByText(/expired or has already been used/)).not.toBeInTheDocument();
   });
 });
