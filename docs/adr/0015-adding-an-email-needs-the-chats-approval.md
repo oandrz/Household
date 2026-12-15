@@ -19,18 +19,30 @@ they would just sign back in with the password. The owner closed the same kind
 of hole on 2026-11-30, when a Telegram sign-in link stopped opening the
 password-reset window.
 
+There is a second shape of the same attack, which the first version of this
+design missed: the thief starts a request for the **owner's own** address. The
+owner sees a familiar address in the chat and approves it, then finishes from
+their own mailbox. If the request carried a password, the account would now
+have the thief's. Approving an address is not approving a password.
+
 ## Decision
 
 **Adding an email needs two proofs: the account's Telegram chat approves, then
-the mailbox confirms.** The thief has the browser but not the phone.
+the mailbox confirms. The password is chosen only at the second, by whoever
+holds the mailbox.** The thief has the browser but not the phone, and nothing
+the browser sends becomes the password.
 
-1. A signed-in browser session (never an API token) posts the email and
-   password. The bot sends an approve link to the account's bound chat.
+1. A signed-in browser session (never an API token) posts the email, and only
+   the email. The bot sends an approve link to the account's bound chat.
 2. Opening that link and pressing Approve proves you hold the chat. Hearth then
    emails the address a second link.
-3. Opening the mailed link and pressing Finish writes the email and password in
-   one transaction, signs the account out everywhere (sessions and API tokens)
-   and keeps the chat.
+3. Opening the mailed link, typing a new password and pressing Finish writes
+   the email and that password, and ends every session and API token, in one
+   transaction. The chat is kept.
+
+**Rule: when an approval step confirms one field, the request must carry no
+other field that ends up on the account.** Whatever the approver was not shown
+is unapproved. Here that means the password is never part of the request.
 
 The flow is drawn in `docs/SYSTEM_DESIGN.md` §5.
 
@@ -90,20 +102,35 @@ mailbox**, or the feature would let anyone find out who has an account. So:
 - Only the verify POST, which proves the mailbox, says `EMAIL_TAKEN`. The
   unique index on `users.email` is the real gate there.
 
-### Why finishing signs out every browser
+### Why finishing signs out every browser, in the same write
 
 Before the email exists a stolen session cannot touch the chat. After it exists,
 `Unlink` stops refusing, so an earlier-stolen session could disconnect the chat
-and connect its own. `AccessRevoker.RevokeAccess(KeepChat)` closes that window at
-almost no cost, since no session is issued by the finish page anyway. Open
-requests are a credential too, so `RevokeAccess` also closes them: "Sign out
-everywhere" cancels a request someone else started.
+and connect its own. So every session and API token ends **in the same
+transaction that writes the email** (`EmailClaimRepository.Complete`): there is
+no moment with the email committed and an old session alive. This costs almost
+nothing, since no session is issued by the finish page anyway. After the
+commit, `AccessRevoker.RevokeAccess(KeepChat)` ends the rest (unused sign-in
+links, pending chat-link requests). Open requests are a credential too, so
+`RevokeAccess` also closes them: "Sign out everywhere" cancels a request someone
+else started.
+
+### The threat model, in one table
+
+| A thief with a stolen browser session tries to… | Stopped by |
+|---|---|
+| add **their own** address | the chat must approve it; the owner sees a stranger's address |
+| add the **owner's own** address with the thief's password | Start takes no password; the password is typed on the verify page, which only the mailbox holder opens |
+| swap in their own chat first | `Confirm` refuses a second chat; `Unlink` refuses while there is no email |
+| unlink the chat the moment the email is written | sessions and API tokens end in the same transaction as the email |
 
 ## Consequences
 
 - **A new table, `email_claims`** (migration `00028`), pruned by
-  `RetentionService` after 30 days. It holds a password hash only while a claim
-  is open.
+  `RetentionService` after 30 days. It has no password column, by the rule
+  above.
+- **A password refused on the verify page does not spend the link**, so the
+  person can fix it and press Finish again.
 - **The bot message now carries an email address**, not just a URL. This amends
   [ADR 4](0004-telegram-as-a-second-delivery-channel.md)'s "only a URL crosses
   the chat". The later "was added" notice carries it too. Nothing else about a

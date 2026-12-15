@@ -2669,6 +2669,7 @@ different component, after it was already written down here once.
 
 Three times, a fix closed the reported sequence and left the class open. Each
 time a reviewer found it by building a probe rather than reading the diff.
+The last bullet is the same mistake made the first time round, not in a fix.
 
 - Clearing an error **on mode change** could not cancel an error that arrived
   *after* the change — an abandoned request settling later rendered on a screen
@@ -2690,6 +2691,17 @@ time a reviewer found it by building a probe rather than reading the diff.
   by anchoring the relevant comparison to `today` explicitly rather than to
   whatever month the caller happened to be walking, with a test for each
   that only distinguishes the two months when they actually differ.
+
+- **The sign-out ran one commit too late, 2026-12-15** (adding an email to a
+  Telegram-only account). Finishing wrote `users.email` in one transaction and
+  then signed every session out in a second. In between, the account had an
+  email, so `TelegramLinkService.Unlink` stopped refusing, and a session
+  stolen earlier was still alive to unlink the chat and link its own. The
+  guard (sign everyone out) was right; the interval it covered started one
+  commit after the moment it had to cover. Fixed by revoking sessions and API
+  tokens inside the transaction that writes the email
+  (`EmailClaimRepository.Complete`), with a Postgres test that no session or
+  token survives `Complete` even when `RevokeAccess` is never called.
 
 **Ask what interval the guard actually covers, and what can arrive outside it.**
 
@@ -5115,6 +5127,26 @@ like it was closed by one milestone's own fix.
   one (a session) can do to obtain it.** If the session can mint or redirect
   the credential, the credential proves nothing beyond the session.
 
+- **The chat approved an address, and the password rode along, 2026-12-15**
+  (adding an email to a Telegram-only account). The whole design existed to
+  stop a stolen browser session from adding a way in: the chat approves the
+  address, then the mailbox confirms it. Both proofs were real. But the
+  request also carried the **password**, typed in Settings by whoever held the
+  session. So a thief could ask to add the *owner's own* address with the
+  *thief's* password; the owner would see a familiar address in the chat,
+  approve it, finish from their own mailbox, and give the account a password
+  the thief knew. The approve page showed only the address, so the chat had
+  consented to the address and nothing else. Every test was green, the spec
+  and the ADR said "a stolen session cannot do this", and the per-task reviews
+  agreed; only the **final whole-branch review** caught it, by asking what
+  else the approved request carried. Fixed by moving the password to the
+  verify page (Start takes `{email}` only, `email_claims` has no password
+  column), with `TestAStolenSessionCannotChooseThePassword` and an HTTP test
+  that a password sent to Start does not sign in. What would have caught it
+  sooner: **when an approval step confirms one field, list every other field
+  the request carries. Each of them is unapproved.** Either show it to the
+  approver or take it later, from someone who has proved more.
+
 **When a check passes, ask what it actually proved, and about whom.** "This
 chat is bound" proved a binding exists, not that one person is on the other
 end of it. "This token is valid" proved the invite is real, not that this
@@ -5965,6 +5997,17 @@ route with a missing guard has no second line of defence.
 
 ### Frontend
 
+- **A success screen was replaced by "link expired" after it succeeded**
+  (adding an email to a Telegram-only account, 2026-12-15). The approve and
+  verify pages checked the preview query's error before the mutation's
+  success, and the preview refetched on window focus once it went stale. But
+  pressing the button spends the token, so the refetch answered 410 and the
+  page swapped "Done" for "This link has expired". Fixed by rendering the
+  success branch first and reading the preview once (`staleTime: Infinity`,
+  no focus refetch, no retry). The test forces the refetch through the
+  `QueryClient`, because a focus event no longer triggers it. **A GET that
+  describes a single-use token goes dead the moment the token is used; never
+  let it outrank the result of using it.**
 - **A mutation must invalidate every cache its endpoint writes to, not every
   cache its own feature owns.** Bills' `useMarkPaid`/`useUndoPayment`
   invalidated only the bills keys — but `POST /bills/{id}/pay` writes a real
@@ -8267,7 +8310,10 @@ no test suite can hold.
    it is `lib/householdDate.ts` with `useHouseholdZone()`, never
    `new Date()`'s own components.
 7. If it writes twice, ask what happens when the second write fails.
-8. Add what you learned to this file.
-9. `git status` before you push. A file you created and never `git add`ed
+8. If a person approves something (a chat link, a confirm screen), list
+   every field the request carries besides the one they were shown. Each of
+   those is unapproved (pattern 25, the add-email password).
+9. Add what you learned to this file.
+10. `git status` before you push. A file you created and never `git add`ed
    is present for every local check and absent from the commit — CI is the
    first thing that reads what you actually pushed.

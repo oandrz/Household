@@ -15,11 +15,15 @@ in three months or someone new.
 > not deployed, and not yet walked in a real browser against a real bot.**
 > Settings → Your sign-in shows "Add an email" for an account with no email.
 > The bot sends an approve link to the account's chat, then a mailed link
-> finishes it (six routes under `/auth/email/`, table `email_claims`,
-> migration `00028`). The chat approves first so a stolen browser session
-> cannot do it ([ADR 15](adr/0015-adding-an-email-needs-the-chats-approval.md)).
-> Finishing signs out every browser and deletes API tokens but keeps the chat.
-> **Next:** walk it with `HearthOinkBot` or the dev bot (never add a sender
+> opens a page where the person chooses the password and finishes (six routes
+> under `/auth/email/`, table `email_claims`, migration `00028`). The chat
+> approves first and the password is chosen only from the mailbox, so a stolen
+> browser session cannot do it or pick the password
+> ([ADR 15](adr/0015-adding-an-email-needs-the-chats-approval.md)).
+> Finishing signs out every browser and deletes API tokens (inside the
+> transaction that writes the email) but keeps the chat.
+> **Next:** a fresh local walk of the verify page's password field (the
+> earlier walk predates it), then walk it with `HearthOinkBot` or the dev bot (never add a sender
 > that logs message text: approve links must not reach a log), sign in with
 > the new password, then flip the row in `docs/FEATURE_TRACKER.md` from 🟡 to
 > ✅. The migration runs on deploy; nothing to configure.

@@ -29,10 +29,11 @@ There are two kinds of Telegram-only account, and this feature serves both:
 
 ## Goals
 
-- A signed-in Telegram-only member can add an email address and choose a
-  password from Settings. After that, password sign-in, emailed sign-in
-  links and `adminctl reset-password --email=` all work for them, exactly
-  as they do for an account that signed up by email.
+- A signed-in Telegram-only member can start adding an email address from
+  Settings, and chooses the password on the page the emailed link opens.
+  After that, password sign-in, emailed sign-in links and `adminctl
+  reset-password --email=` all work for them, exactly as they do for an
+  account that signed up by email.
 - Their Telegram chat stays connected the whole time and afterwards.
 - **A stolen browser session cannot do this.** This is the reason for the
   shape below (see "The threat").
@@ -55,6 +56,9 @@ There are two kinds of Telegram-only account, and this feature serves both:
   account.
 - The email is written before both the chat **and** the mailbox have said
   yes.
+- The account ends up with a password the chat never approved. The chat
+  approves an address; anything else the request carried would be
+  unapproved, so the password is not carried by the request at all.
 - A personal API token can start the change. A leaked token must never be
   able to add a way in that outlives the token's own revocation (ADR 7's
   rule, the same one `requireCookieSession` already enforces for
@@ -72,6 +76,12 @@ the password.
 
 The owner closed the same kind of hole on 2026-11-30, when a Telegram
 sign-in link stopped opening the password-reset window.
+
+A second shape of the same attack: the thief starts a request for the
+**owner's own** address. The owner sees a familiar address in the chat,
+approves it, and finishes from their own mailbox. If the password had been
+typed at the start, the account would now have the thief's password. So the
+password is chosen only at the last step, by whoever holds the mailbox.
 
 So the request also has to be approved from the account's Telegram chat.
 The thief has the browser but not the phone. This holds because a
@@ -114,20 +124,25 @@ restart forgets it.
 
 ```
 Settings → Your sign-in            (only for an account with no email)
-  "Add an email so you can sign in without Telegram."
-  [ Email ]  [ New password (12–256) ]  [ Add email ]
+  "Add an email so you can sign in without Telegram. You'll choose a
+   password when you finish from the email."
+  [ Email ]  [ Add email ]
       ↓
   "Approve it in your Telegram chat. The link there works for 15 minutes."
       ↓  bot message in their chat:
-  "Someone asked to add a@b.com and a new password to your Hearth account.
-   If that was you, open this link to approve it: <link>
+  "Someone asked to add a@b.com to your Hearth account, so it can be used
+   to sign in. If that was you, open this link to approve it: <link>
    If it wasn't you, ignore this and use Sign out everywhere in Settings."
       ↓  the link opens /account/email/approve
   "Add a@b.com to Andreas's Hearth account?"   [ Approve ]
       ↓
-  "Check a@b.com for a link to finish."
-      ↓  email to a@b.com, link opens /account/email/verify
-  "Finish adding this email to your Hearth account?"   [ Finish ]
+  "Check a@b.com for a link to finish."  (Settings: "...You'll choose your
+   password there.")
+      ↓  email to a@b.com ("you'll choose your password on that page"),
+         link opens /account/email/verify
+  "Finish adding a@b.com to Andreas's Hearth account?"
+  "If you didn't ask for this, close this page. Nothing changes."
+  [ New password (at least 12 characters) ]   [ Finish ]
       ↓
   "Done. You can now sign in with a@b.com and your new password."
   Bot posts to the chat: "a@b.com was added to your Hearth account."
@@ -146,9 +161,10 @@ and that is not a real confirmation.
 
 ### Step 1 — start (signed-in browser)
 
-`POST /api/v1/auth/email/requests` with `{ email, password }`. It needs a browser
-session: `requireSession`, `requireCSRF`, `requireCookieSession` and the
-household limit, plus its own per-IP limiter (it runs a password hash). If
+`POST /api/v1/auth/email/requests` with `{ email }` (no password: see step 3).
+It needs a browser session: `requireSession`, `requireCSRF`,
+`requireCookieSession` and the household limit, plus its own per-IP limiter
+(it sends a chat message). If
 `FlagTelegramSignIn` is off, the route refuses: the chat could not be
 reached. The flag is checked on the two signed-in routes (start and status). Flags
 are worked out per household from the session, and the four public routes
@@ -157,12 +173,11 @@ are worked out per household from the session, and the four public routes
 1. Refuses if the account already has an email (409). Refuses if it has no
    Telegram binding (409, which covers a child's profile with neither).
    Refuses over **3 requests per user per hour** (429).
-2. Checks the password with the same `validatePassword` as everywhere else
-   (12–256), and the email's format. **It does not check whether the
-   address is taken.** That check happens later, and only the mailbox ever
-   learns the answer.
-3. Hashes the password, then writes a request row (see Data) with a hashed
-   approve token that expires in **15 minutes**. Any earlier open request
+2. Checks the email's format. **It does not check whether the address is
+   taken.** That check happens later, and only the mailbox ever learns the
+   answer.
+3. Writes a request row (see Data) with a hashed approve token that expires
+   in **15 minutes**. Any earlier open request
    from the same user is closed in the same transaction, so a user has at
    most one live request.
 4. Sends the bot message to the bound chat, **after the commit**. If the
@@ -216,8 +231,15 @@ id (the `TelegramLinkService.Status` rule).
 ### Step 3 — finish (whoever holds the emailed link; no session)
 
 - `GET /api/v1/auth/email/verify/{token}` is a preview. It answers
-  `{ email }`, or 410.
-- `POST /api/v1/auth/email/verify` with `{ token }`, in one transaction:
+  `{ email, displayName }` (the page is about to ask for that account's
+  password), or 410.
+- `POST /api/v1/auth/email/verify` with `{ token, password }`. **The
+  password is chosen here**, by whoever holds the mailbox; the chat approved
+  only the address. Before anything is spent, the password is checked with
+  `validatePassword` (12–256; a refusal answers 422 and leaves the link
+  usable), the token is checked to be live (a dead one answers 410 before
+  any hash runs), membership is checked, and a full hasher queue answers
+  503. Then the password is hashed and, in one transaction:
   1. Consume the verify token with one guarded UPDATE that requires an
      unexpired token **and** `completed_at IS NULL AND closed_at IS NULL`.
      Unknown, used, expired **or closed** all answer 410. The closed case
@@ -239,23 +261,25 @@ id (the `TelegramLinkService.Status` rule).
      has just proved they own the address. A unique violation aborts the
      Postgres transaction, so closing the request happens in a **separate
      statement after the rollback**.
-  4. Mark the request completed and clear its password hash. A stored hash
-     with no remaining use is a liability.
-- After the commit, `AccessRevoker.RevokeAccess(userID, KeepChat)` signs
-  the account out of every browser and deletes its API tokens, but keeps
-  the chat. Here is why. Before this moment, a stolen session cannot touch
-  the chat. From this moment on, the account has an email, so
-  `TelegramLinkService.Unlink` stops refusing, and a session stolen
-  earlier could disconnect the chat and connect its own. Revoking closes
-  that window at almost no cost: no session is issued here anyway, and the
-  person is sent to sign in with the new password. A failed revoke is
-  logged and reported on the page ("added, but we could not sign out your
-  other devices; use Sign out everywhere"), never rolled back over the
+  4. Revoke every session and API token of the account, **in this same
+     transaction**. Here is why. Before this moment, a stolen session
+     cannot touch the chat. From the moment the email is committed,
+     `TelegramLinkService.Unlink` stops refusing, and a session stolen
+     earlier could disconnect the chat and connect its own. Revoking inside
+     the transaction leaves no moment where both are true.
+  5. Mark the request completed.
+- After the commit, `AccessRevoker.RevokeAccess(userID, KeepChat)` does the
+  rest of the cut-off (unused sign-in links, pending chat-link requests,
+  open claims), keeping the chat. This costs almost nothing: no session is
+  issued here anyway, and the person is sent to sign in with the new
+  password. A failed `RevokeAccess` is logged and reported on the page
+  ("your other devices are signed out, but we couldn't cancel every old
+  sign-in link; use Sign out everywhere"), never rolled back over the
   email.
 - After that, the bot posts "a@b.com was added to your Hearth
   account." to the chat. This gives the person a record in the place the
   thief can't reach. A failed send is logged, not answered as an error.
-- Answers `200 { email }`. **No session is issued, and no cookie is set or
+- Answers `200 { email, signedOutEverywhere }`. **No session is issued, and no cookie is set or
   cleared** (the verify page is public and may be open in a browser signed
   in as a different member). The person tries their
   new password on the sign-in screen, which is also the best proof that it
@@ -264,7 +288,7 @@ id (the `TelegramLinkService.Status` rule).
 ### What does not change, deliberately
 
 - **Every browser session and API token is revoked when the email is
-  added, but the chat is kept** (step 3). This includes the browser that
+  added (inside the writing transaction), but the chat is kept** (step 3). This includes the browser that
   started it, so the Settings tab lands on the sign-in screen once it sees
   "done". *Our call; the owner can reverse it.*
 - **The chat stays connected.** From now on `chatRuleFor` treats the
@@ -276,14 +300,15 @@ id (the `TelegramLinkService.Status` rule).
 ### Data
 
 New table `email_claims` (migration `00028`). It is one row per attempt,
-and the state is read from which timestamps are set:
+and the state is read from which timestamps are set. It has **no password
+column**: the password arrives with the verify POST and goes straight onto
+`users` in the finishing transaction.
 
 | column | |
 |---|---|
 | `id` uuid PK | |
 | `user_id` → `users` ON DELETE CASCADE | |
 | `email` citext NOT NULL | the address asked for, not unique here |
-| `password_hash` text NULL | cleared once completed or closed |
 | `approve_token_hash` bytea UNIQUE NOT NULL | |
 | `approve_expires_at` timestamptz NOT NULL | |
 | `approved_at` timestamptz NULL | |
@@ -418,3 +443,19 @@ has been corrected to match):
    it on the taken one**, so a failed mint cannot happen on one branch alone.
 5. **The signed-in routes live under `/auth/email/requests`** (`POST` to start,
    `GET /{id}` for status), as written above.
+6. **The password moved from Start to the verify page** (found by the final
+   whole-branch review). Start used to take `{email, password}` and store the
+   hash on the claim. A stolen session could then ask for the owner's *own*
+   address with the *thief's* password; the owner would approve a familiar
+   address, finish from their own mailbox, and hand the account a password
+   the thief knew. **Consent to an address is not consent to a password.**
+   Start now takes only `{email}`, `email_claims.password_hash` is gone
+   (migration `00028` edited in place: it was never deployed), and the verify
+   POST takes `{token, password}`, refusing a bad password before the link is
+   spent. The verify page names the account it is changing.
+7. **Sessions and API tokens are revoked inside the finishing transaction**
+   (same review). They used to be revoked by `RevokeAccess` after the commit,
+   which left a moment where the account had an email (so `Unlink` stopped
+   refusing) while a stolen session was still alive. `RevokeAccess` still
+   runs after the commit for the rest; `signedOutEverywhere` reports that
+   part.
