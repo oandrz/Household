@@ -16,6 +16,8 @@
 //     inviting a member, the Telegram knock, and the pairing code
 //   - ports_identity_signup.go: the identity slice's self-serve sign-up
 //     ports
+//   - ports_identity_email_claim.go: the identity slice's port for a
+//     Telegram-only account adding an email and password
 //   - ports_channel.go: the channel slice's ports: Telegram sending,
 //     account linking, the invite hand-offs between the bot and
 //     InviteService, and nudges
