@@ -3,6 +3,7 @@ package usecase_test
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -11,11 +12,14 @@ import (
 )
 
 // emailClaimDouble is the in-memory EmailClaimRepository. It honours the
-// port's contract: Create closes the user's earlier open claim, and the Live*
-// lookups answer domain.ErrNotFound for any row that is not live.
+// port's contract: Create closes the user's earlier open claim, the Live*
+// lookups answer domain.ErrNotFound for any row that is not live, and
+// Complete writes onto users -- or fails and closes the claim -- the way the
+// real transaction does.
 type emailClaimDouble struct {
-	rows []*emailClaimRow
-	n    int
+	users *userDouble
+	rows  []*emailClaimRow
+	n     int
 }
 
 type emailClaimRow struct {
@@ -25,7 +29,9 @@ type emailClaimRow struct {
 	createdAt   time.Time
 }
 
-func newEmailClaimDouble() *emailClaimDouble { return &emailClaimDouble{} }
+func newEmailClaimDouble(users *userDouble) *emailClaimDouble {
+	return &emailClaimDouble{users: users}
+}
 
 func (d *emailClaimDouble) byID(id string) *emailClaimRow {
 	for _, r := range d.rows {
@@ -103,6 +109,25 @@ func (d *emailClaimDouble) Complete(ctx context.Context, hash []byte, now time.T
 		return usecase.EmailClaim{}, err
 	}
 	r := d.byID(live.ID)
+	user, ok := d.users.byID[r.UserID]
+	if !ok {
+		return usecase.EmailClaim{}, fmt.Errorf("user %s vanished", r.UserID)
+	}
+	// Read the map directly, not through ByEmail, so a test counting the
+	// service's own ByEmail calls is not thrown off by this one.
+	holder, taken := d.users.byEmail[emailKey(r.Email)]
+	switch {
+	case user.Email != "":
+		_ = d.Close(ctx, r.ID, now)
+		return r.EmailClaim, domain.ErrEmailAlreadySet
+	case taken && holder != r.UserID:
+		_ = d.Close(ctx, r.ID, now)
+		return r.EmailClaim, errors.Join(domain.ErrEmailTaken, domain.ErrAlreadyExists)
+	}
+	user.Email = r.Email
+	user.PasswordHash = r.PasswordHash
+	d.users.put(user)
+
 	completedAt := now
 	r.CompletedAt = &completedAt
 	r.PasswordHash = ""
