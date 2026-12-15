@@ -3,7 +3,7 @@
 // react-refresh/only-export-components rule never has to think about a file
 // that mixes components with other exports.
 import { limitedAccessClause } from "../auth/copy";
-import type { TelegramLinkStatus } from "./schemas";
+import type { EmailClaimStatus, TelegramLinkStatus } from "./schemas";
 
 // The Members panel's description line reads "Parent · full access" for an
 // owner and "Kid · calendar & chores only" / "Kid · calendar only" for a
@@ -87,6 +87,15 @@ export function telegramPollInterval(
   status: TelegramLinkStatus["status"] | undefined,
 ): number | false {
   return status === "waiting" || status === "pending" ? 3000 : false;
+}
+
+// addEmailPollInterval is the refetchInterval rule for an email request's
+// status: only the two "waiting on a person" statuses can still change on
+// their own. "done" and "expired" are final, so polling them is wasted work.
+export function addEmailPollInterval(
+  status: EmailClaimStatus["status"] | undefined,
+): number | false {
+  return status === "awaiting_chat" || status === "awaiting_email" ? 3000 : false;
 }
 
 // linkedAt arrives as an ISO string (see telegramBindingSchema); this is the

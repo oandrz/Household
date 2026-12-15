@@ -7,6 +7,7 @@ import { apiErrorMessage } from "../../api/errorMessage";
 import { Modal } from "../../components/Modal";
 import { ModalActions } from "../../components/ModalActions";
 import { useMe, useSignOutEverywhere } from "../auth/useAuth";
+import { AddEmailPanel } from "./AddEmailPanel";
 import { ChangePasswordForm } from "./ChangePasswordForm";
 
 const SIGN_OUT_EVERYWHERE_WITH_EMAIL =
@@ -28,7 +29,7 @@ export function YourSignInPanel() {
       <p className="mb-4 text-xs text-muted">Only you. Nothing here changes anyone else's access.</p>
       {me.isSuccess && (
         <div className="flex flex-col gap-5">
-          {hasEmail && <ChangePasswordForm />}
+          {hasEmail ? <ChangePasswordForm /> : <AddEmailPanel />}
           <div>
             <button type="button" onClick={() => setConfirming(true)}
               className="min-h-11 rounded-lg border border-hairline px-3 py-1.5 text-[13px] font-semibold text-danger lg:min-h-0">
