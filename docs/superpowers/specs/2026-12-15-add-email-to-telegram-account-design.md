@@ -223,8 +223,9 @@ id (the `TelegramLinkService.Status` rule).
      Unknown, used, expired **or closed** all answer 410. The closed case
      matters: after Sign out everywhere closes the request (see Data), the
      emailed link must stop working.
-  2. Check the membership still exists. If not, answer 409 and write
-     nothing.
+  2. Check the membership still exists. If not, close the claim, write
+     nothing and answer 410 (link expired). It reveals nothing to a link
+     holder.
   3. `UPDATE users SET email = …, password_hash = … WHERE id = $1 AND
      email IS NULL`, checked by rows affected (0 rows means the account
      already has an email: 409). Write it this way, not as a read followed
@@ -233,8 +234,8 @@ id (the `TelegramLinkService.Status` rule).
      between approve and finish) is mapped to its own named error, the way
      `InviteRepository.Admit` maps its clashes. Today `users_email_key` is
      not in `uniqueConstraintErrors` (`postgres/translate.go`), so it would
-     otherwise arrive as a bare `ErrAlreadyExists`. It answers 409 "this
-     address can no longer be added". Saying so here is fine: the caller
+     otherwise arrive as a bare `ErrAlreadyExists`. It answers 409
+     `EMAIL_TAKEN`, "this address can no longer be added". Saying so here is fine: the caller
      has just proved they own the address. A unique violation aborts the
      Postgres transaction, so closing the request happens in a **separate
      statement after the rollback**.
@@ -254,7 +255,9 @@ id (the `TelegramLinkService.Status` rule).
 - After that, the bot posts "a@b.com was added to your Hearth
   account." to the chat. This gives the person a record in the place the
   thief can't reach. A failed send is logged, not answered as an error.
-- Answers `200 { email }`. **No session is issued.** The person tries their
+- Answers `200 { email }`. **No session is issued, and no cookie is set or
+  cleared** (the verify page is public and may be open in a browser signed
+  in as a different member). The person tries their
   new password on the sign-in screen, which is also the best proof that it
   worked.
 
@@ -395,3 +398,23 @@ sign-up uses), and the file split inside each layer.
 6. A taken-address request looks exactly like a free one in the Settings
    poll until it expires an hour later.
 7. Sign out everywhere (and every other cut-off) cancels an open request.
+
+## Changes during the build
+
+Decisions made while building that differ from the text above (the text above
+has been corrected to match):
+
+1. **A verify for an account no longer in a household answers 410** (link
+   expired), not 409. It reveals nothing to a link holder, and the claim is
+   closed.
+2. **`POST /email/verify` sets and clears no cookies.** The verify page is
+   public and may be opened in a browser signed in as a different member. The
+   starting tab's revoked session answers 401 on its next request and the app
+   redirects to sign-in.
+3. **`EMAIL_TAKEN` is mapped only in the verify handler.** `users_email_key`
+   violations now carry both `ErrEmailTaken` and `ErrAlreadyExists`, and a
+   global error row would change what sign-up and invite-accept answer.
+4. **The service mints a verify token on both approve branches and discards
+   it on the taken one**, so a failed mint cannot happen on one branch alone.
+5. **The signed-in routes live under `/auth/email/requests`** (`POST` to start,
+   `GET /{id}` for status), as written above.

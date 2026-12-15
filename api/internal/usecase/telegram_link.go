@@ -123,6 +123,8 @@ func (s *TelegramLinkService) Confirm(ctx context.Context, userID, linkID string
 		return TelegramBinding{}, fmt.Errorf("look up telegram account by chat: %w", err)
 	}
 	if _, err := s.d.Accounts.ByUserID(ctx, userID); err == nil {
+		// Adding an email to a Telegram-only account relies on this (ADR 15):
+		// a stolen session must not be able to swap the chat that approves it.
 		return TelegramBinding{}, domain.ErrTelegramAlreadyLinked
 	} else if !errors.Is(err, domain.ErrNotFound) {
 		return TelegramBinding{}, fmt.Errorf("look up telegram account by user: %w", err)
@@ -230,6 +232,8 @@ func (s *TelegramLinkService) Unlink(ctx context.Context, userID string) error {
 		return fmt.Errorf("look up user: %w", err)
 	}
 	if user.Email == "" {
+		// Adding an email to a Telegram-only account relies on this (ADR 15):
+		// a stolen session must not be able to swap the chat that approves it.
 		return domain.ErrTelegramUnlinkWouldLockOut
 	}
 	return s.d.Accounts.Delete(ctx, userID)

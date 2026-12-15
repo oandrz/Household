@@ -120,6 +120,12 @@ that revoking the bot token with `@BotFather` is an immediate kill switch that
 needs no deploy. `docs/INFRASTRUCTURE.md` carries this as a dependency row
 rather than leaving it here.
 
+> **Amended 2026-12-15 by [ADR 15](0015-adding-an-email-needs-the-chats-approval.md).**
+> "Only a URL" is no longer the whole story: the bot message that asks the chat
+> to approve adding an email also carries the **email address** being added, and
+> the later "was added" notice carries it too. Nothing else about a household
+> crosses the channel.
+
 **Exactly one process may call `getUpdates`, forever.** Telegram hands each
 update to a single caller, so a second `api` replica would silently steal
 updates and the symptom would be "Telegram sign-in works about half the time" —

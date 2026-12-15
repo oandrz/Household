@@ -1020,10 +1020,12 @@ shape. It arrives when CSV import gives it a second implementation to
 abstract over, not automatically "with the Money slice". Automatic sync via
 SGFinDex is not available to an app like this.
 
-Seven repositories carry a `Prune(ctx, before)` method:
+Eight repositories carry a `Prune(ctx, before)` method:
 `LoginAttemptRepository`, `SignupRepository`, `TelegramLinkRepository`,
-`MagicLinkRepository`, `InviteRepository`, `APITokenRepository` and
-`SessionRepository`. The first four back tables a
+`MagicLinkRepository`, `InviteRepository`, `APITokenRepository`,
+`SessionRepository` and `EmailClaimRepository` (its own file,
+`ports_identity_email_claim.go`; an email claim row is a pair of one-time
+tokens, so it is pruned like the nonce tables). The first four back tables a
 stranger can grow without holding an account (§6 explains why);
 `telegram_link_requests` is the nonce table, where a link nobody redeemed has
 no `chat_id`, so nothing else bounds how many a stranger can mint. Invites are
@@ -1499,6 +1501,12 @@ rows, and a link redemption writes neither.
 | POST | `/auth/telegram/link` | same group as the row above — mints a link nonce carrying this session's `user_id`, returns `{id, url, expiresAt}`; **`429`** on the fourth mint inside an hour (`CountMintsSince`, decision 12: per-**user**, table-growth control, not a security one — the session is already authenticated) |
 | GET | `/auth/telegram/link/{id}` | same group — the derived status of one link request the panel polls every 3s while `waiting`/`pending`: `waiting`, `pending` (+ chat `@username`), `connected`, `refused` (+ reason), `expired`. `{id}` is the row id, not the nonce; a row belonging to another member is `404`, never `403`, the same rule every other route in this API follows so a row id cannot be tested for existence |
 | POST | `/auth/telegram/link/{id}/confirm` | same group — writes the binding, re-checking everything `Status` derived (row belongs to this session, consumed, not expired, neither side already bound) because minutes can pass between a poll and a click and the other chat can be bound in between; `409` with one of `ErrTelegramChatTaken`/`ErrTelegramAlreadyLinked`/`ErrTelegramLinkNotPending` on a real conflict |
+| POST | `/auth/email/requests` | session · household limit · `requireFeature(telegram_sign_in)` · CSRF · **cookie** session (`requireCookieSession`), plus its own per-IP bucket (10/hour, it runs a password hash) — a Telegram-only account asks to add `{email, password}`. `202 {id, email, approveExpiresAt}`; **`409`** if the account already has an email or has no chat; **`429`** on the fourth request in an hour (per user). It never looks the address up, so a taken address answers exactly like a free one. The flag is checked only here: the three public routes below have no session to work a household flag out from |
+| GET | `/auth/email/requests/{id}` | same group — the status the Settings panel polls. Someone else's row id is `404`, the same as an unknown one |
+| GET | `/auth/email/approve/{token}` | none — the token from the chat message is the credential. Its own per-IP bucket (20/hour, shared by these three public routes and `verify`, separate from the start bucket). A preview only: `{email, displayName}`, or `410` for an unknown, expired or used token |
+| POST | `/auth/email/approve` | none, same bucket — spends the approve token with one guarded UPDATE and mails the address. Answers `200 {email}` on **both** branches (address free or taken); every failure after the token check is logged, never answered |
+| GET | `/auth/email/verify/{token}` | none, same bucket — preview of the mailed link: `{email}`, or `410` |
+| POST | `/auth/email/verify` | none, same bucket — writes the email and password in one transaction, then `RevokeAccess(KeepChat)`. `200 {email, signedOutEverywhere}`; `410` for an unknown, expired, used, closed link **or** an account no longer in a household; `409 EMAIL_TAKEN` (mapped here only) or `409` if the account already has an email. **Sets and clears no cookie:** the page is public and may be open in a browser signed in as someone else |
 | DELETE | `/auth/telegram` | same group — removes the binding; `200 {"connected":false}`, not `204`, so `apiFetch` never meets an ok response it cannot parse; `409 ErrTelegramUnlinkWouldLockOut` when `users.email IS NULL`, because a Telegram-only account has no other door back in (§5) |
 | GET | `/auth/me` | session (cookie or token) — carries `passwordResetUntil` while an emailed link sign-in's 15-minute password window is open, else null (also null once it has passed, though the session row keeps the time) |
 | POST | `/auth/sign-out` | session · CSRF — **403 `SESSION_REQUIRED` to a token**: a token has no session to end |
@@ -2388,9 +2396,10 @@ refuses with `ErrTelegramUnlinkWouldLockOut` when `users.email IS NULL` — a
 Telegram-only account (the sign-up half of the flow above) has no other
 door: `GetUserByEmail` is `WHERE email = $1`, and NULL never matches a
 parameter, so there is no magic link and no `adminctl reset-password` to
-reach it. The already-tracked ⬜ "attach an email address to a Telegram-only
-account" is the fix for *those* accounts; until it exists, this guard is
-what stands between a member and a household only `make psql` can reopen.
+reach it. "Adding an email to a Telegram-only account" (§5) is the fix for *those*
+accounts. That flow also **relies on this refusal** (ADR 15): while the
+account has no email, a stolen browser session cannot disconnect the chat
+and connect its own.
 
 **Reconnecting the same chat does not restore a muted digest.** Disconnect
 deletes the whole `telegram_accounts` row, and `nudges_enabled` goes with
@@ -2398,6 +2407,99 @@ it, so an owner who had said `/nudges off` and later relinks the same chat
 is unmuted. Accepted, not a defect: reconnecting is a deliberate act, and
 carrying the flag across a deleted row would mean keeping a tombstone whose
 only job is remembering one boolean.
+
+### Telegram-only account adds an email — the chat approves, the mailbox finishes
+
+A Telegram sign-up leaves `users.email` NULL, so every way in except Telegram
+(password, emailed link, `adminctl reset-password`) looks for an email that is
+not there. This flow lets that account add an email and a password from
+Settings. Its one hard rule: **a stolen browser session must not be able to do
+it**, so the chat has to approve first and the mailbox has to confirm second.
+The reasoning and the alternatives are in
+[ADR 15](adr/0015-adding-an-email-needs-the-chats-approval.md).
+
+```mermaid
+sequenceDiagram
+    participant B as Settings (browser session)
+    participant H as HTTP + EmailClaimService
+    participant T as Telegram chat
+    participant P as Phone / any browser
+    participant M as Mailbox
+    participant DB as Postgres
+    B->>H: POST /auth/email/requests {email, password}<br/>(session, CSRF, cookie only, flag, per-IP limit)
+    H->>DB: close any open claim, insert email_claims row (hashed approve token)
+    H->>T: "Someone asked to add a@b.com... open this link" (after the commit)
+    H-->>B: 202 {id, email, approveExpiresAt}
+    loop every few seconds
+        B->>H: GET /auth/email/requests/{id}
+        H-->>B: waiting for Telegram / waiting for email / done / expired
+    end
+    P->>H: GET /auth/email/approve/{token}  (preview: shows the address)
+    P->>H: POST /auth/email/approve {token}  (no session)
+    H->>DB: one guarded UPDATE: approved_at, verify_expires_at (+ verify token only if the address is free)
+    H-->>M: free: "finish" link / taken: "already in use" mail, no link (off the request path)
+    H-->>P: 200 {email}  (same answer on both branches)
+    P->>H: GET /auth/email/verify/{token}  (preview)
+    P->>H: POST /auth/email/verify {token}  (no session)
+    H->>DB: ONE transaction: consume token, UPDATE users SET email, password_hash WHERE email IS NULL, complete claim
+    H->>DB: RevokeAccess(KeepChat): every session and API token ends, chat stays
+    H->>T: "a@b.com was added to your Hearth account."
+    H-->>P: 200 {email, signedOutEverywhere}
+```
+
+**Why the chat approves.** Proving you own an *address* says nothing about who
+owns the *account*. With only the email check, a thief with a copied cookie
+could add their own address, finish from their own mailbox and keep the account
+for good: "Sign out everywhere" would not help because they would sign back in
+with the password. The thief has the browser, not the phone. This only holds
+because the chat cannot be swapped from the browser: `TelegramLinkService.Confirm`
+refuses to bind a second chat to a user who has one, and `Unlink` refuses for an
+account with no email. Both carry a comment pointing at ADR 15. Do not loosen
+either without reading it.
+
+**A taken address must look exactly like a free one.** Start never checks
+whether the address is taken. Approve branches silently: the free branch mints a
+verify token and mails a "finish" link; the taken branch mails "this address is
+already in use" and stores no token. Both branches set `approved_at` and the same
+`verify_expires_at`, both send mail off the request path, and both answer the
+same `200 {email}`. The service mints the verify token on both branches and
+throws it away on the taken one, so a failed mint cannot happen on one branch
+only. The row also stays open on the taken branch: if it closed straight away,
+the Settings poll would flip to "expired" while a free address still read
+"waiting for your email", and that difference would leak the answer to someone
+who has not proved they own the mailbox. Cost: a taken-address row stays the
+user's open request for an hour, until the next Start closes it. Only after the
+person proves the mailbox (the verify POST) is the clash named, as `409
+EMAIL_TAKEN`.
+
+**The database is the real gate at the end.** Verify writes with `UPDATE users
+SET email = … WHERE id = … AND email IS NULL` and checks rows affected, in one
+transaction with the claim's completion (`EmailClaimRepository.Complete`).
+`users.email` is `citext UNIQUE`, so a clash between approve and finish is caught
+there (`ErrEmailTaken`, carried by `users_email_key` together with
+`ErrAlreadyExists`). A unique violation aborts the transaction, so the claim is
+closed in a separate statement after the rollback.
+
+**Verify is public and sets no cookies.** The verify page may be open in a
+browser signed in as a different member, so the route neither issues nor clears a
+session. The tab that started the request sees its session end (every browser is
+signed out when the email is added) and lands on the sign-in screen at its next
+request. A person who has since left the household gets `410`, the same as a dead
+link: it reveals nothing to someone holding the link, and the claim is closed.
+
+**Everything is signed out, but the chat stays.** After the commit,
+`AccessRevoker.RevokeAccess(userID, KeepChat)` ends every session and API token.
+Once the account has an email, `Unlink` stops refusing, so a session stolen
+earlier could disconnect the chat and connect its own. Revoking closes that
+window and costs little, because no session is issued here anyway: the person
+signs in with the new password (the best proof it worked). A failed revoke is
+logged and shown on the page, never rolled back over the email. `chatRuleFor`
+then treats the account as an email account, so a later password change disconnects
+the chat like any other.
+
+**Where authorisation lives.** `EmailClaimService` takes a `userID` read from the
+session, never an actor (ADR 8). The signed-in routes carry the guards; the three
+public routes have the token as the credential and a per-IP limiter.
 
 ### Telegram invites — a knock, then Let in
 
@@ -2578,10 +2680,11 @@ flowchart LR
     AR --> Tok["every API token"]
     AR --> ML["unused magic links: marked used"]
     AR --> TLR["open Telegram link requests: expired"]
+    AR --> EC["open email claims: closed, password hash cleared"]
     AR --> Chat["the chat binding, unless KeepChat"]
 ```
 
-**All or nothing.** The five writes share one transaction
+**All or nothing.** The six writes share one transaction
 (`postgres.AccessRevokeRepo`). If any fails, none happened, so the person is
 told the truth: "nothing was signed out, try again", and they are still
 signed in to do so. That is why it is one port and one transaction rather
@@ -2593,6 +2696,12 @@ where the chat is the only way back in (`TelegramLinkService.Unlink` refuses
 for the same reason). `AccessResetService` decides per account
 (`chatRuleFor`); removal and the operator reset always remove it. The zero
 `ChatRule` is refused.
+
+**Open email claims are a credential too.** A claim in flight holds a
+password hash and two links (§5, "Telegram-only account adds an email"),
+so the sweep closes it and clears the hash. That is what makes the bot
+message's advice, "use Sign out everywhere", really cancel a request
+someone else started, and why a closed claim's emailed link answers `410`.
 
 **Marked, not deleted.** Magic links are marked used and link requests are
 expired rather than deleted: both have per-hour limits that count rows by
@@ -4136,6 +4245,7 @@ erDiagram
     users ||--o{ login_attempts : may_reference
     users ||--o{ invites : invited_by
     users ||--o| telegram_accounts : "may be bound to one chat (UNIQUE both ways)"
+    users ||--o{ email_claims : "a Telegram-only account may try to add an email (at most one open)"
     users ||--o{ telegram_link_requests : "may mint link nonces (nullable — a sign-in nonce names no user)"
     users ||--o| platform_admins : "may be one (UNIQUE user_id, the PK)"
     users ||--o{ admin_audit_log : acted_as
@@ -4275,6 +4385,20 @@ erDiagram
         timestamptz created_at
         uuid user_id FK "nullable — NULL is a sign-in nonce (00011), set is a link nonce minted by that member; ON DELETE CASCADE"
         text chat_username "nullable — stamped with chat_id at redemption; display only, never a check"
+    }
+    email_claims {
+        uuid id PK
+        uuid user_id FK "ON DELETE CASCADE"
+        citext email "the address asked for; NOT unique here"
+        text password_hash "nullable — cleared once completed or closed"
+        bytea approve_token_hash "NOT NULL, UNIQUE"
+        timestamptz approve_expires_at "15 minutes"
+        timestamptz approved_at "nullable"
+        bytea verify_token_hash "nullable, UNIQUE — NULL on the taken-address branch"
+        timestamptz verify_expires_at "nullable — set on BOTH approve branches (1 hour)"
+        timestamptz completed_at "nullable"
+        timestamptz closed_at "nullable — never set with completed_at"
+        timestamptz created_at
     }
     login_attempts {
         uuid id PK
@@ -4598,6 +4722,17 @@ Notes that are not obvious from the shapes:
 - **Only hashes are stored** — passwords, session tokens, magic-link tokens,
   invite tokens and sign-up tokens. A raw token exists in memory and in an
   email, never in a column.
+- **`email_claims` is read from its timestamps, not from a status column**
+  (migration `00028`), so two columns can never disagree about where a request
+  is. Like `telegram_link_requests` it has no `household_id`: it hangs off
+  `user_id`. Four CHECKs keep the states coherent (a verify token or expiry
+  only after approval; completed and closed never both; a completed row has a
+  verify token). One thing looks like a defect and is not: an approved row may
+  have `verify_expires_at` with **no** `verify_token_hash`. That is the
+  taken-address branch, kept looking live on purpose (§5). The partial unique
+  index `email_claims_one_open_per_user` makes "one open request per person" a
+  database rule. The `password_hash` column holds a hash only while the claim is
+  open; completing or closing clears it.
 - **Every household-scoped table carries `household_id`, with two shapes of
   exception.** Repository methods take it as their first argument after the
   context wherever it is present. `magic_links` and `signups` carry neither:
@@ -5826,7 +5961,7 @@ prefix, which is what made the duplication stop being optional.
 | Telegram | **Off unless configured**, and both values travel together: `config.Load` refuses a boot where exactly one of `TELEGRAM_BOT_TOKEN`/`TELEGRAM_BOT_USERNAME` is set, the same both-or-neither rule `SMTP_USERNAME`/`SMTP_PASSWORD` already follow, because a half-configured channel misbehaves silently. Both empty means `POST /auth/telegram/start` answers `404`, the poller never starts, and `adminctl` (which runs `config.Load` before every subcommand) is unaffected; whether the production box sets them is recorded, with its uncertainty, in `docs/INFRASTRUCTURE.md` (§1). Chat commands, free-text parsing and the daily digest all hang off this same switch, so none of them runs without it. **Exactly one process may call `getUpdates`:** Telegram hands each update to a single caller, so a second `api` replica would silently steal updates and the symptom would be "sign-in works about half the time" — an operational constraint on ever scaling this service horizontally, not just a code comment (§1). Outbound only; no webhook, so nothing new faces the internet. The bot token is never logged in any branch, including error paths — `client.go` builds its errors from the method name rather than the request URL, because Telegram's own API URLs embed the token in the path and a `*url.Error` carries that URL |
 | Database browse | **Off unless configured, and off on the production box today by the owner's decision.** `DATABASE_READONLY_URL` points at `hearth_readonly`, a `SELECT`-only role created by `deploy/readonly-role.sql` during provisioning — **not by a migration**, because a role is cluster-level rather than schema, and for the same reason it is in **no backup this product takes** (`backup.sh` dumps one database with `--no-privileges`), so a restore re-runs that script. Idempotent, so "after every restore" is the whole rule. Unset means both `/admin/db/*` routes answer `503 DB_BROWSE_NOT_CONFIGURED` naming the variable; there is deliberately **no fallback to `DATABASE_URL`**, so a half-provisioned box degrades to "you cannot use this panel", never to "you are using it through the read-write connection". Set but unparseable, or set to a role that can write, **refuses the boot** — `OpenReadOnly` runs a privilege check in `AfterConnect`, so it holds on every connection the pool opens, not only the first. Set but merely unreachable does **not** refuse the boot: that is restore day, and taking the household product down over an operator panel would invert the promise. It answers `503 DB_BROWSE_UNAVAILABLE` instead, from a stand-in browser that carries the boot failure so the log says why (§3). Turning it on in production is `deploy/PROVISION.md` §10, not a deploy |
 | Seeding | `adminctl seed`, refused unless `APP_ENV=development` **and** the database host is local — both checked before the connection opens |
-| Retention | **The API prunes itself, daily, on every box.** `RetentionService` runs on the first tick of the schedule after start-up and every 24 hours after, with a 30-day window (`usecase.RetentionWindow`), over `signups`, `login_attempts`, `telegram_link_requests`, `magic_links`, lapsed unaccepted `invites`, and spent `api_tokens` and `sessions` (keeping each person's most recently used session per household). Each run logs `retention prune signups=… login_attempts=… telegram_link_requests=… magic_links=… expired_invites=… api_tokens=… sessions=…`; a failed run logs `retention prune failed` and is tried again on the next tick. `adminctl prune --older-than=<days>` (default 30, floor 7) is the same service run by hand. `nudge_deliveries` is pruned beside each day's digest, a month back. Not pruned, by decision: `admin_audit_log` (a log the operator can edit stops meaning anything) |
+| Retention | **The API prunes itself, daily, on every box.** `RetentionService` runs on the first tick of the schedule after start-up and every 24 hours after, with a 30-day window (`usecase.RetentionWindow`), over `signups`, `login_attempts`, `telegram_link_requests`, `email_claims`, `magic_links`, lapsed unaccepted `invites`, and spent `api_tokens` and `sessions` (keeping each person's most recently used session per household). Each run logs `retention prune signups=… login_attempts=… telegram_link_requests=… magic_links=… expired_invites=… api_tokens=… sessions=…`; a failed run logs `retention prune failed` and is tried again on the next tick. `adminctl prune --older-than=<days>` (default 30, floor 7) is the same service run by hand. `nudge_deliveries` is pruned beside each day's digest, a month back. Not pruned, by decision: `admin_audit_log` (a log the operator can edit stops meaning anything) |
 | Household limits | **What one household can store is capped** ([ADR 13](adr/0013-per-household-limits-on-stored-data.md)): transactions per month and in total, named things, records, members, invites, active tokens, text lengths and which months a budget can be saved for. The caps bound one household, not many: the disk alarm (`deploy/disk-check.sh`, a second healthchecks.io check, `deploy/PROVISION.md` §12) watches for the rest |
 | Request limits | **Each household has a request allowance** ([ADR 14](adr/0014-per-household-request-limits-and-time-limits.md)): 60 requests, refilling at 10 a second, at most 4 running at once and 56 more waiting up to 5 s, answered `429 RATE_LIMITED` with `Retry-After` beyond that. In memory, per process: a restart resets it, a second API container would double it. A household's refusals are logged at warn, at most once a minute (`household request limit reached household_id=…`). `hearthctl transaction import` sends 5 rows a second and waits out a `429` |
 | Time limits | 5 s per query on the request pool, 60 s on the jobs pool; 15 s per request (`503 TIMEOUT`, logged at warn as `request ran out of time`); `WriteTimeout` 20 s, `IdleTimeout` 90 s; nginx `proxy_read_timeout` 30 s and upstream `keepalive_timeout` 60 s. A query stopped at 5 s is still a `500` and an `unhandled error` log: on capped data it is a defect |

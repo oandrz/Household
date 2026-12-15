@@ -193,6 +193,31 @@ form is not shown (your password cannot sign you in), and Sign out
 everywhere keeps your Telegram chat connected, because it is how you sign
 in.
 
+### Add an email to a Telegram account
+
+If you signed up through Telegram (or were let in through a Telegram invite),
+your account has no email address, so Telegram is the only way in. You can add
+an email and a password so you can also sign in on the web.
+
+1. Go to **Settings → Your sign-in**. Under "Add an email so you can sign in
+   without Telegram", type the email and a new password (12 to 256 characters),
+   then press **Add email**.
+2. Hearth's bot sends a link to your Telegram chat. Open it, check the address
+   it shows, and press **Approve**. The link works for 15 minutes. If you did
+   not ask for this, ignore the message and use **Sign out everywhere**, which
+   cancels the request.
+3. Hearth emails that address a second link. Open it and press **Finish**. It
+   works for an hour. If the address already belongs to another account, the
+   email says so instead of giving you a link; nothing has changed.
+4. The bot tells your chat the email was added. Every browser is signed out
+   (including the one you started in) and your API tokens stop working, but your
+   Telegram chat stays connected. Sign in with your email and the new password.
+
+The panel in Settings shows where you are: waiting for Telegram, waiting for
+your email, done or expired. "Start again" is always there. You can start three
+times an hour. Anyone who steals your browser session cannot do this, because
+the chat has to approve it.
+
 ---
 
 ## Logging spending from Telegram
