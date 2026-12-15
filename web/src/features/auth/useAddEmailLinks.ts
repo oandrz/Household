@@ -23,7 +23,7 @@ const verifiedSchema = z.object({
 
 // A 410 on either page means the same thing, and the server's own wording
 // there is generic, so the page says what to do next instead.
-export const DEAD_LINK_MESSAGE =
+const DEAD_LINK_MESSAGE =
   "This link has expired or has already been used. Start again from Settings.";
 
 // Turns a failed request into the sentence shown to the person. A 409 carries

@@ -47,7 +47,6 @@ func (c *claimChat) text() string {
 // claimMailer records the verify link; every other mail is the noop one.
 type claimMailer struct {
 	noopMailer
-	mu   sync.Mutex
 	urls chan string
 }
 
