@@ -219,8 +219,8 @@ func (s *EmailClaimService) PreviewApprove(ctx context.Context, token string) (E
 // (Status reads them the same), and both mail off the request path, so the
 // timing matches too. That is why every failure after the token check is
 // logged and answered as success: a step that can fail on one branch only
-// would otherwise put the branch on the wire. Don't add a returned error
-// below the token check.
+// would otherwise put the branch on the wire. Don't add an error below the
+// token check that only one branch can reach.
 func (s *EmailClaimService) Approve(ctx context.Context, token string) (string, error) {
 	now := s.d.Clock.Now()
 	approveHash := s.d.Tokens.HashToken(token)
@@ -334,8 +334,11 @@ func (s *EmailClaimService) Verify(ctx context.Context, token string) (EmailClai
 		if !errors.Is(err, domain.ErrNotFound) {
 			return EmailClaimVerified{}, fmt.Errorf("look up membership: %w", err)
 		}
+		// A failed close is logged, not answered: the link is dead to this
+		// person either way, and a claim left open merely expires.
 		if err := s.d.Claims.Close(ctx, claim.ID, now); err != nil {
-			return EmailClaimVerified{}, fmt.Errorf("close claim of a removed member: %w", err)
+			slog.Error("email claim verify: closing a removed member's claim failed", "error", err,
+				"email_hash", hashPrefix(s.d.Tokens.HashToken(claim.Email), 12))
 		}
 		return EmailClaimVerified{}, domain.ErrTokenExpired
 	}

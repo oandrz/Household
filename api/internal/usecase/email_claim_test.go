@@ -305,11 +305,14 @@ func assertStatus(t *testing.T, svc *usecase.EmailClaimService, userID, claimID 
 
 func TestApproveOnAFreeAddressMailsAVerifyLink(t *testing.T) {
 	svc, d := newEmailClaimService(t)
-	_, approveToken := startClaim(t, svc, d, emailClaimUser, emailClaimChat, "me@example.com")
+	id, approveToken := startClaim(t, svc, d, emailClaimUser, emailClaimChat, "me@example.com")
 
 	got, err := svc.Approve(context.Background(), approveToken)
 	if err != nil || got != "me@example.com" {
 		t.Fatalf("Approve() = %q, %v, want me@example.com, nil", got, err)
+	}
+	if row, _ := d.claims.ByID(context.Background(), id); !row.HasVerifyToken {
+		t.Fatal("approved row has no verify token, want one")
 	}
 	d.mailer.waitForSends(t, 1)
 	verifications, notices := d.mailer.emailClaimMail()
@@ -328,11 +331,15 @@ func TestApproveOnAFreeAddressMailsAVerifyLink(t *testing.T) {
 func TestApproveOnATakenAddressMailsTheInUseNoticeAndNoLink(t *testing.T) {
 	svc, d := newEmailClaimService(t)
 	d.users.mustCreate(t, "taken@example.com", "", "Taken")
-	_, approveToken := startClaim(t, svc, d, emailClaimUser, emailClaimChat, "taken@example.com")
+	id, approveToken := startClaim(t, svc, d, emailClaimUser, emailClaimChat, "taken@example.com")
 
 	got, err := svc.Approve(context.Background(), approveToken)
 	if err != nil || got != "taken@example.com" {
 		t.Fatalf("Approve() = %q, %v, want taken@example.com, nil", got, err)
+	}
+	// No stored verify token means no link, mailed or guessed, can complete it.
+	if row, _ := d.claims.ByID(context.Background(), id); row.HasVerifyToken {
+		t.Fatal("taken-address row stores a verify token, want none")
 	}
 	d.mailer.waitForSends(t, 1)
 	verifications, notices := d.mailer.emailClaimMail()
@@ -651,5 +658,65 @@ func TestVerifyStillSignsOutEverywhereWhenTheCallerLeavesAfterTheWrite(t *testin
 	}
 	if len(d.access.calls) != 1 {
 		t.Fatalf("RevokeAccess calls = %d, want 1", len(d.access.calls))
+	}
+}
+
+// userByIDFailer fails Users.ByID once failByID is armed, so a test can let
+// Start through and break only the approve that follows.
+type userByIDFailer struct {
+	*userDouble
+	failByID error
+}
+
+func (u *userByIDFailer) ByID(ctx context.Context, id string) (usecase.StoredUser, error) {
+	if u.failByID != nil {
+		return usecase.StoredUser{}, u.failByID
+	}
+	return u.userDouble.ByID(ctx, id)
+}
+
+// A failed account lookup must look the same whether or not the address is
+// taken. That holds only because the lookup runs before the branch is known.
+func TestApproveAnswersTheSameWhenTheAccountCannotBeRead(t *testing.T) {
+	for _, tc := range []struct{ name, email string }{
+		{"free address", "free@example.com"},
+		{"taken address", "taken@example.com"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var users *userByIDFailer
+			svc, d := newEmailClaimServiceWith(t, func(deps *usecase.EmailClaimDeps) {
+				users = &userByIDFailer{userDouble: deps.Users.(*userDouble)}
+				deps.Users = users
+			})
+			d.users.mustCreate(t, "taken@example.com", "", "Taken")
+			id, approveToken := startClaim(t, svc, d, emailClaimUser, emailClaimChat, tc.email)
+			users.failByID = errors.New("connection reset")
+
+			got, err := svc.Approve(context.Background(), approveToken)
+			if err != nil || got != tc.email {
+				t.Fatalf("Approve() = %q, %v, want %s, nil", got, err, tc.email)
+			}
+			d.mailer.assertNoSendsWithin(t, 50*time.Millisecond)
+			assertStatus(t, svc, emailClaimUser, id, usecase.EmailClaimAwaitingChat)
+		})
+	}
+}
+
+// closeFailer is the claim double with a Close that always fails.
+type closeFailer struct{ *emailClaimDouble }
+
+func (closeFailer) Close(context.Context, string, time.Time) error {
+	return errors.New("connection reset")
+}
+
+func TestVerifyForAnAccountThatLeftTheHouseholdIsExpiredEvenWhenTheCloseFails(t *testing.T) {
+	svc, d := newEmailClaimServiceWith(t, func(deps *usecase.EmailClaimDeps) {
+		deps.Claims = closeFailer{deps.Claims.(*emailClaimDouble)}
+	})
+	_, verifyToken := approvedFreeClaim(t, svc, d)
+	d.members.remove("membership-of-" + emailClaimUser)
+
+	if _, err := svc.Verify(context.Background(), verifyToken); !errors.Is(err, domain.ErrTokenExpired) {
+		t.Fatalf("Verify() = %v, want ErrTokenExpired", err)
 	}
 }
