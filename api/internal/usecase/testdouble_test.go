@@ -1597,6 +1597,8 @@ type mailerDouble struct {
 	invites                []sentMail
 	signupLinks            []signupMail
 	existingAccountNotices []signupMail
+	emailVerifications     []sentMail
+	emailInUseNotices      []string
 	failNext               error
 	panicNext              string
 
@@ -1703,6 +1705,28 @@ func (d *mailerDouble) SendSignupForExistingAccount(_ context.Context, to, signI
 		return d.sendErr
 	}
 	d.existingAccountNotices = append(d.existingAccountNotices, signupMail{To: to, URL: signInURL})
+	return nil
+}
+
+func (d *mailerDouble) SendEmailVerification(_ context.Context, to, name, url string) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	defer d.signalSent()
+	if d.sendErr != nil {
+		return d.sendErr
+	}
+	d.emailVerifications = append(d.emailVerifications, sentMail{To: to, Name: name, URL: url})
+	return nil
+}
+
+func (d *mailerDouble) SendEmailAlreadyInUse(_ context.Context, to string) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	defer d.signalSent()
+	if d.sendErr != nil {
+		return d.sendErr
+	}
+	d.emailInUseNotices = append(d.emailInUseNotices, to)
 	return nil
 }
 
@@ -4079,6 +4103,8 @@ var _ usecase.TelegramAccountRepository = (*telegramAccountRepoDouble)(nil)
 // synchronously on the request path.
 type telegramSenderDouble struct {
 	sentTo map[int64]string // chatID -> most recently sent text
+	calls  int              // every SendMessage attempt, failed or not
+	err    error            // when set, SendMessage fails with it and records nothing
 }
 
 func newTelegramSenderDouble() *telegramSenderDouble {
@@ -4086,6 +4112,10 @@ func newTelegramSenderDouble() *telegramSenderDouble {
 }
 
 func (d *telegramSenderDouble) SendMessage(_ context.Context, chatID int64, text string) error {
+	d.calls++
+	if d.err != nil {
+		return d.err
+	}
 	d.sentTo[chatID] = text
 	return nil
 }

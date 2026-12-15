@@ -26,7 +26,7 @@ type SMTPMailer struct {
 	host     string
 	port     int
 	from     string
-	baseURL  string // currently unused: both callers already hand over a fully-built url.
+	baseURL  string // used only by SendEmailAlreadyInUse; every other caller hands over a fully-built url.
 	username string
 	password string
 	tls      gomail.TLSPolicy
@@ -129,6 +129,26 @@ func (m *SMTPMailer) SendSignupForExistingAccount(ctx context.Context, to, signI
 		"Sign in here:\n\n" + signInURL + "\n\n" +
 		"If you have forgotten your password, that page can email you a one-time sign-in link.\n"
 	return m.send(ctx, to, "You already have a Hearth account", body)
+}
+
+// SendEmailVerification mails the link that finishes adding this address to
+// an account that signed up through Telegram.
+func (m *SMTPMailer) SendEmailVerification(ctx context.Context, to, name, url string) error {
+	body := "Hi " + name + ",\n\n" +
+		"Open this link to finish adding this email address and password to your Hearth account. " +
+		"It works once, and expires in one hour.\n\n" +
+		url + "\n\n" +
+		"If you did not ask for this, you can ignore this email. Nothing has changed.\n"
+	return m.send(ctx, to, "Finish adding this email to Hearth", body)
+}
+
+// SendEmailAlreadyInUse tells the owner of an address that someone tried to
+// add it to another account. It carries no token: nothing was changed.
+func (m *SMTPMailer) SendEmailAlreadyInUse(ctx context.Context, to string) error {
+	body := "Someone tried to add this email address to a Hearth account, but it already belongs to one.\n\n" +
+		"Nothing has changed. If you meant to add it, the account that already uses it can sign in at " +
+		m.baseURL + "/sign-in\n"
+	return m.send(ctx, to, "This email already has a Hearth account", body)
 }
 
 func (m *SMTPMailer) send(ctx context.Context, to, subject, body string) error {

@@ -63,4 +63,11 @@ type Mailer interface {
 	// anyone who can observe the mailbox that the address is registered, which
 	// is the oracle the identical 202 exists to prevent.
 	SendSignupForExistingAccount(ctx context.Context, to, signInURL string) error
+	// SendEmailVerification mails the link that finishes adding this address
+	// to a Telegram-only account.
+	SendEmailVerification(ctx context.Context, to, name, url string) error
+	// SendEmailAlreadyInUse is the taken-address twin of SendEmailVerification.
+	// It carries no token and changes nothing; sending it keeps both branches
+	// of the request looking identical to the member who made it.
+	SendEmailAlreadyInUse(ctx context.Context, to string) error
 }

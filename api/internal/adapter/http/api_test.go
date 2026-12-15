@@ -68,6 +68,11 @@ func (noopMailer) SendSignupForExistingAccount(context.Context, string, string) 
 	return nil
 }
 
+func (noopMailer) SendEmailVerification(context.Context, string, string, string) error {
+	return nil
+}
+func (noopMailer) SendEmailAlreadyInUse(context.Context, string) error { return nil }
+
 // noopInviteChats mirrors noopMailer: these tests exercise HTTP wiring and
 // authorization for POST /household/invites/{id}/link, not Telegram
 // delivery, and no bot exists in this test environment.
@@ -121,6 +126,12 @@ func (m *signupMailer) SendSignupLink(_ context.Context, _, url string) error {
 func (m *signupMailer) SendSignupForExistingAccount(context.Context, string, string) error {
 	return nil
 }
+
+func (m *signupMailer) SendEmailVerification(context.Context, string, string, string) error {
+	return nil
+}
+
+func (m *signupMailer) SendEmailAlreadyInUse(context.Context, string) error { return nil }
 
 // testEnv wires the full router against a disposable Postgres database, with
 // one seeded household carrying an owner and a limited (non-owner) member,
