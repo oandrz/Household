@@ -116,6 +116,15 @@ const magicLinkRequestsPerIPPerHour = 10
 // all the same, since it is reachable without a session.
 const telegramStartsPerIPPerHour = 20
 
+// emailClaimStartsPerIPPerHour limits POST /auth/email/requests, which hashes
+// a password and sends a chat message. The service also limits each account
+// to three an hour; this caps what one address can do across accounts.
+const emailClaimStartsPerIPPerHour = 10
+
+// emailClaimLinksPerIPPerHour limits the four public link routes. A person
+// opens a link once or twice; the limit only stops token guessing.
+const emailClaimLinksPerIPPerHour = 20
+
 // clientIP is the address the per-IP limiters and the admin audit log use:
 // r.RemoteAddr, already replaced with nginx's X-Real-IP by trustedProxyRealIP
 // when, and only when, the request came from a trusted proxy. The port is

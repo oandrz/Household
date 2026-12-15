@@ -37,7 +37,7 @@ func TestRouteTableMatchesRouterGo(t *testing.T) {
 	// api.Route("/admin"): /session, /flags, /households, /db, /mail) sits
 	// behind its own re-authentication; the family calendar is a dark stub;
 	// health probes are not API.
-	skip := regexp.MustCompile(`^(GET|POST|PUT|PATCH|DELETE) (/(sign-up|magic-link|telegram)|/invites|/session|/flags|/households|/db|/mail|/healthz|/readyz|/family)`)
+	skip := regexp.MustCompile(`^(GET|POST|PUT|PATCH|DELETE) (/(sign-up|magic-link|telegram|email)|/invites|/session|/flags|/households|/db|/mail|/healthz|/readyz|/family)`)
 	for key := range registered {
 		if skip.MatchString(key) {
 			continue

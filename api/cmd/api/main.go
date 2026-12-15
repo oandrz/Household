@@ -210,6 +210,7 @@ func run() error {
 	// here, rather than re-derived by every consumer.
 	var telegramSvc *usecase.TelegramAuthService
 	var telegramLinkSvc *usecase.TelegramLinkService
+	var emailClaimSvc *usecase.EmailClaimService
 	var telegramPoller *telegram.Poller
 	var telegramClient *telegram.Client
 	if cfg.TelegramEnabled() {
@@ -248,6 +249,21 @@ func run() error {
 			Tokens:      tokens,
 			Clock:       sysClock,
 			BotUsername: cfg.TelegramBotUsername,
+		})
+		// The approve link travels over the bot, so adding an email exists
+		// only when one is configured; nil makes its routes answer 404.
+		emailClaimSvc = usecase.NewEmailClaimService(usecase.EmailClaimDeps{
+			Claims:   postgres.NewEmailClaimRepo(db),
+			Users:    users,
+			Members:  memberships,
+			Accounts: telegramAccounts,
+			Telegram: client,
+			Mailer:   mailer,
+			Hasher:   hasher,
+			Tokens:   tokens,
+			Access:   accessRevoker,
+			Clock:    sysClock,
+			BaseURL:  cfg.AppBaseURL,
 		})
 	}
 
@@ -389,6 +405,7 @@ func run() error {
 		APITokenRepo:     apiTokens,
 		Telegram:         telegramSvc,
 		TelegramLink:     telegramLinkSvc,
+		EmailClaim:       emailClaimSvc,
 		Access:           accessSvc,
 		Admin:            adminSvc,
 		AdminReauth:      adminReauthSvc,

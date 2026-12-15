@@ -44,6 +44,10 @@ func TestAccessRoutesRefuseAnAPIToken(t *testing.T) {
 		"GET /api/v1/auth/sign-up/{token}":           true,
 		"POST /api/v1/auth/sign-up/{token}/complete": true,
 		"POST /api/v1/auth/telegram/start":           true,
+		"GET /api/v1/auth/email/approve/{token}":     true,
+		"POST /api/v1/auth/email/approve":            true,
+		"GET /api/v1/auth/email/verify/{token}":      true,
+		"POST /api/v1/auth/email/verify":             true,
 		// Reads that show no secret: who the token belongs to, and the
 		// token list by prefix only (the raw value is shown once, at mint).
 		"GET /api/v1/auth/me":     true,
