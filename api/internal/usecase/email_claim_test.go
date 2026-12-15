@@ -39,6 +39,7 @@ type emailClaimDoubles struct {
 	telegram *telegramSenderDouble
 	mailer   *mailerDouble
 	access   *accessRevokerDouble
+	tokens   *seqTokens
 	hasher   *countingHasher
 	clock    *fixedClock
 }
@@ -46,6 +47,13 @@ type emailClaimDoubles struct {
 // newEmailClaimService builds the service over in-memory doubles with one
 // Telegram-only household member (emailClaimUser) bound to emailClaimChat.
 func newEmailClaimService(t *testing.T) (*usecase.EmailClaimService, *emailClaimDoubles) {
+	t.Helper()
+	return newEmailClaimServiceWith(t, func(*usecase.EmailClaimDeps) {})
+}
+
+// newEmailClaimServiceWith is newEmailClaimService with a chance to swap a
+// dependency for a wrapper before the service is built.
+func newEmailClaimServiceWith(t *testing.T, adjust func(*usecase.EmailClaimDeps)) (*usecase.EmailClaimService, *emailClaimDoubles) {
 	t.Helper()
 	users := newUserDouble()
 	clock := &fixedClock{now: time.Now()}
@@ -57,11 +65,12 @@ func newEmailClaimService(t *testing.T) (*usecase.EmailClaimService, *emailClaim
 		telegram: newTelegramSenderDouble(),
 		mailer:   newMailerDouble(),
 		access:   newAccessRevokerDouble(newSessionDouble(clock), newAPITokenDouble()),
+		tokens:   &seqTokens{},
 		hasher:   &countingHasher{},
 		clock:    clock,
 	}
 	d.addTelegramMember(emailClaimUser, emailClaimChat)
-	svc := usecase.NewEmailClaimService(usecase.EmailClaimDeps{
+	deps := usecase.EmailClaimDeps{
 		Claims:   d.claims,
 		Users:    d.users,
 		Members:  d.members,
@@ -69,12 +78,13 @@ func newEmailClaimService(t *testing.T) (*usecase.EmailClaimService, *emailClaim
 		Telegram: d.telegram,
 		Mailer:   d.mailer,
 		Hasher:   d.hasher,
-		Tokens:   &seqTokens{},
+		Tokens:   d.tokens,
 		Access:   d.access,
 		Clock:    d.clock,
 		BaseURL:  "https://hearth.test",
-	})
-	return svc, d
+	}
+	adjust(&deps)
+	return usecase.NewEmailClaimService(deps), d
 }
 
 // addTelegramMember writes a household member with no email, a display name
@@ -563,7 +573,7 @@ func TestVerifyOnAnAddressTakenSinceApproveIsEmailTaken(t *testing.T) {
 
 func TestVerifyOnAnAccountThatGainedAnEmailIsEmailAlreadySet(t *testing.T) {
 	svc, d := newEmailClaimService(t)
-	_, verifyToken := approvedFreeClaim(t, svc, d)
+	id, verifyToken := approvedFreeClaim(t, svc, d)
 	user, _ := d.users.ByID(context.Background(), emailClaimUser)
 	user.Email = "other@example.com"
 	d.users.put(user)
@@ -571,6 +581,10 @@ func TestVerifyOnAnAccountThatGainedAnEmailIsEmailAlreadySet(t *testing.T) {
 	if _, err := svc.Verify(context.Background(), verifyToken); !errors.Is(err, domain.ErrEmailAlreadySet) {
 		t.Fatalf("Verify() = %v, want ErrEmailAlreadySet", err)
 	}
+	if len(d.access.calls) != 0 {
+		t.Fatalf("RevokeAccess calls = %d, want 0", len(d.access.calls))
+	}
+	assertStatus(t, svc, emailClaimUser, id, usecase.EmailClaimExpired)
 }
 
 func TestStatusReadsExpiredForAClaimALaterStartReplaced(t *testing.T) {
@@ -584,4 +598,58 @@ func TestStatusReadsExpiredForAClaimALaterStartReplaced(t *testing.T) {
 	}
 
 	assertStatus(t, svc, emailClaimUser, first.ID, usecase.EmailClaimExpired)
+}
+
+// A failed token mint must look the same whether or not the address is
+// taken. That holds only because the mint runs before the branch is known.
+func TestApproveAnswersTheSameWhenTheVerifyTokenCannotBeMinted(t *testing.T) {
+	for _, tc := range []struct{ name, email string }{
+		{"free address", "free@example.com"},
+		{"taken address", "taken@example.com"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			svc, d := newEmailClaimService(t)
+			d.users.mustCreate(t, "taken@example.com", "", "Taken")
+			id, approveToken := startClaim(t, svc, d, emailClaimUser, emailClaimChat, tc.email)
+			d.tokens.failNext(errors.New("entropy exhausted"))
+
+			got, err := svc.Approve(context.Background(), approveToken)
+			if err != nil || got != tc.email {
+				t.Fatalf("Approve() = %q, %v, want %s, nil", got, err, tc.email)
+			}
+			d.mailer.assertNoSendsWithin(t, 50*time.Millisecond)
+			assertStatus(t, svc, emailClaimUser, id, usecase.EmailClaimAwaitingChat)
+		})
+	}
+}
+
+// cancelOnComplete is the claim double with a caller who leaves the moment
+// the email has been written.
+type cancelOnComplete struct {
+	*emailClaimDouble
+	cancel context.CancelFunc
+}
+
+func (c cancelOnComplete) Complete(ctx context.Context, hash []byte, now time.Time) (usecase.EmailClaim, error) {
+	claim, err := c.emailClaimDouble.Complete(ctx, hash, now)
+	c.cancel()
+	return claim, err
+}
+
+func TestVerifyStillSignsOutEverywhereWhenTheCallerLeavesAfterTheWrite(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	svc, d := newEmailClaimServiceWith(t, func(deps *usecase.EmailClaimDeps) {
+		deps.Claims = cancelOnComplete{emailClaimDouble: deps.Claims.(*emailClaimDouble), cancel: cancel}
+		deps.Access = ctxCheckingRevoker{deps.Access.(*accessRevokerDouble)}
+	})
+	_, verifyToken := approvedFreeClaim(t, svc, d)
+
+	got, err := svc.Verify(ctx, verifyToken)
+	if err != nil || !got.SignedOutEverywhere {
+		t.Fatalf("Verify() = %+v, %v, want signed out everywhere although the caller left", got, err)
+	}
+	if len(d.access.calls) != 1 {
+		t.Fatalf("RevokeAccess calls = %d, want 1", len(d.access.calls))
+	}
 }

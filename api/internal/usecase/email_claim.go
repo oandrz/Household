@@ -27,6 +27,10 @@ const (
 	// same expiry with no link, so both rows read the same until it passes.
 	emailClaimVerifyTTL = time.Hour
 
+	// emailClaimFinishTimeout bounds Verify's write, sign-out and chat
+	// message once they no longer follow the caller's context.
+	emailClaimFinishTimeout = 10 * time.Second
+
 	// emailClaimSendTimeout bounds the background send so a wedged relay
 	// cannot hold a goroutine open forever.
 	emailClaimSendTimeout = 30 * time.Second
@@ -336,7 +340,12 @@ func (s *EmailClaimService) Verify(ctx context.Context, token string) (EmailClai
 		return EmailClaimVerified{}, domain.ErrTokenExpired
 	}
 
-	done, err := s.d.Claims.Complete(ctx, verifyHash, now)
+	// The write, the sign-out and the chat message run to the end even if
+	// the caller leaves: an email written with the old sessions still alive
+	// is the one state nobody would be told about.
+	finish, cancel := context.WithTimeout(context.WithoutCancel(ctx), emailClaimFinishTimeout)
+	defer cancel()
+	done, err := s.d.Claims.Complete(finish, verifyHash, now)
 	if err != nil {
 		if errors.Is(err, domain.ErrNotFound) {
 			return EmailClaimVerified{}, domain.ErrTokenExpired
@@ -345,11 +354,11 @@ func (s *EmailClaimService) Verify(ctx context.Context, token string) (EmailClai
 	}
 
 	signedOut := true
-	if err := s.d.Access.RevokeAccess(ctx, done.UserID, KeepChat); err != nil {
+	if err := s.d.Access.RevokeAccess(finish, done.UserID, KeepChat); err != nil {
 		slog.Error("email claim verify: sign-out everywhere failed", "error", err, "user_id", done.UserID)
 		signedOut = false
 	}
-	s.tellChat(ctx, done.UserID, done.Email)
+	s.tellChat(finish, done.UserID, done.Email)
 	return EmailClaimVerified{Email: done.Email, SignedOutEverywhere: signedOut}, nil
 }
 
