@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -100,7 +101,22 @@ func newEmailClaimHarness(t *testing.T) (*emailClaimHarness, *http.Cookie, *http
 func (h *emailClaimHarness) start(t *testing.T, session, csrf *http.Cookie, email string) *httptest.ResponseRecorder {
 	t.Helper()
 	return doOnAuthed(h.router, http.MethodPost, emailClaimBase+"/requests",
-		map[string]string{"email": email, "password": emailClaimPassword}, session, csrf)
+		map[string]string{"email": email}, session, csrf)
+}
+
+// verify finishes a claim from the mailed link with the given password.
+func (h *emailClaimHarness) verify(token, password string) *httptest.ResponseRecorder {
+	return doOn(h.router, http.MethodPost, emailClaimBase+"/verify",
+		map[string]string{"token": token, "password": password})
+}
+
+// signInStatus tries a password sign-in and returns only the status, so a
+// test can show a password does NOT work.
+func (h *emailClaimHarness) signInStatus(email, password string) int {
+	h.env.signInSeq++
+	addr := fmt.Sprintf("198.51.100.%d:1234", h.env.signInSeq%250+1)
+	return h.env.doFrom(addr, http.MethodPost, "/api/v1/auth/sign-in",
+		map[string]string{"email": email, "password": password}).Code
 }
 
 func tokenIn(t *testing.T, text, marker string) string {
@@ -141,7 +157,7 @@ func TestStartingAnEmailClaimNeedsABrowserSession(t *testing.T) {
 	tok := h.env.mustCreateToken(t, session, csrf, "email-claim-guard")
 
 	rec := doOn(h.router, http.MethodPost, emailClaimBase+"/requests",
-		map[string]string{"email": "me@example.com", "password": emailClaimPassword})
+		map[string]string{"email": "me@example.com"})
 	assertErrorResponse(t, rec, http.StatusUnauthorized, "UNAUTHENTICATED")
 
 	for _, r := range emailClaimRoutes[:2] {
@@ -156,7 +172,7 @@ func TestStartingAnEmailClaimNeedsABrowserSession(t *testing.T) {
 func TestStartingAnEmailClaimNeedsCSRF(t *testing.T) {
 	h, session, _ := newEmailClaimHarness(t)
 	rec := doOn(h.router, http.MethodPost, emailClaimBase+"/requests",
-		map[string]string{"email": "me@example.com", "password": emailClaimPassword}, session)
+		map[string]string{"email": "me@example.com"}, session)
 	assertErrorResponse(t, rec, http.StatusForbidden, "CSRF_INVALID")
 }
 
@@ -186,10 +202,59 @@ func TestStartMapsItsRefusals(t *testing.T) {
 	h, session, csrf := newEmailClaimHarness(t)
 	rec := h.start(t, session, csrf, "not-an-address")
 	assertErrorResponse(t, rec, http.StatusUnprocessableEntity, "EMAIL_NOT_VALID")
+}
 
-	rec = doOnAuthed(h.router, http.MethodPost, emailClaimBase+"/requests",
-		map[string]string{"email": "me@example.com", "password": "short"}, session, csrf)
+// A stolen session can start a request for the owner's own address, and the
+// owner may well approve a familiar address. A password sent to Start is
+// ignored, so the account's password is the one typed on the verify page
+// and the thief's does not sign in.
+func TestStartIgnoresAPasswordSoOnlyTheVerifyPagesPasswordSignsIn(t *testing.T) {
+	h, session, csrf := newEmailClaimHarness(t)
+	const email = "owner-mailbox@example.com"
+	const thiefsPassword = "the-thiefs-chosen-password"
+	const ownersPassword = "the-owners-own-password"
+
+	rec := doOnAuthed(h.router, http.MethodPost, emailClaimBase+"/requests",
+		map[string]string{"email": email, "password": thiefsPassword}, session, csrf)
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("start = %d %s, want 202 (the password field ignored)", rec.Code, rec.Body.String())
+	}
+	doOn(h.router, http.MethodPost, emailClaimBase+"/approve", map[string]string{"token": h.approveToken(t)})
+	if rec := h.verify(h.verifyToken(t), ownersPassword); rec.Code != http.StatusOK {
+		t.Fatalf("verify = %d %s", rec.Code, rec.Body.String())
+	}
+
+	if got := h.signInStatus(email, thiefsPassword); got != http.StatusUnauthorized {
+		t.Fatalf("sign-in with the password sent to Start = %d, want 401", got)
+	}
+	if got := h.signInStatus(email, ownersPassword); got != http.StatusOK {
+		t.Fatalf("sign-in with the verify page's password = %d, want 200", got)
+	}
+}
+
+// The verify body carries a password at its 256-byte ceiling, which JSON
+// escaping can push past the 1 KiB default; it must reach the service, not
+// stop at 413.
+func TestVerifyTakesALongestPasswordEvenWhenEscaped(t *testing.T) {
+	h, _, _ := newEmailClaimHarness(t)
+	rec := h.verify("nope", strings.Repeat("<", 256)) // each '<' is sent as \u003c
+	assertErrorResponse(t, rec, http.StatusGone, "TOKEN_EXPIRED")
+}
+
+// A refused password must not spend the link: the person fixes it and
+// presses Finish again.
+func TestVerifyWithoutAPasswordIs422AndTheLinkStillWorks(t *testing.T) {
+	h, session, csrf := newEmailClaimHarness(t)
+	h.start(t, session, csrf, "me@example.com")
+	doOn(h.router, http.MethodPost, emailClaimBase+"/approve", map[string]string{"token": h.approveToken(t)})
+	token := h.verifyToken(t)
+
+	rec := doOn(h.router, http.MethodPost, emailClaimBase+"/verify", map[string]string{"token": token})
 	assertErrorResponse(t, rec, http.StatusUnprocessableEntity, "PASSWORD_TOO_SHORT")
+
+	if rec := h.verify(token, emailClaimPassword); rec.Code != http.StatusOK {
+		t.Fatalf("second verify = %d %s, want 200", rec.Code, rec.Body.String())
+	}
 }
 
 func TestApprovePreviewOfADeadTokenIs410(t *testing.T) {
@@ -203,7 +268,7 @@ func TestApprovePreviewOfADeadTokenIs410(t *testing.T) {
 	}
 	rec := doOn(h.router, http.MethodPost, emailClaimBase+"/approve", map[string]string{"token": "nope"})
 	assertErrorResponse(t, rec, http.StatusGone, "TOKEN_EXPIRED")
-	rec = doOn(h.router, http.MethodPost, emailClaimBase+"/verify", map[string]string{"token": "nope"})
+	rec = h.verify("nope", emailClaimPassword)
 	assertErrorResponse(t, rec, http.StatusGone, "TOKEN_EXPIRED")
 }
 
@@ -247,11 +312,13 @@ func TestVerifyAnswers200AndLeavesTheCallingBrowsersCookiesAlone(t *testing.T) {
 	token := h.verifyToken(t)
 
 	preview := doOn(h.router, http.MethodGet, emailClaimBase+"/verify/"+token, nil)
-	if preview.Code != http.StatusOK || !strings.Contains(preview.Body.String(), `"email":"me@example.com"`) {
-		t.Fatalf("verify preview = %d %s", preview.Code, preview.Body.String())
+	if preview.Code != http.StatusOK ||
+		!strings.Contains(preview.Body.String(), `"email":"me@example.com"`) ||
+		!strings.Contains(preview.Body.String(), `"displayName":"Andreas"`) {
+		t.Fatalf("verify preview = %d %s, want the address and the account's name", preview.Code, preview.Body.String())
 	}
 
-	rec := doOn(h.router, http.MethodPost, emailClaimBase+"/verify", map[string]string{"token": token})
+	rec := h.verify(token, emailClaimPassword)
 	if rec.Code != http.StatusOK ||
 		!strings.Contains(rec.Body.String(), `"email":"me@example.com"`) ||
 		!strings.Contains(rec.Body.String(), `"signedOutEverywhere":true`) {
@@ -282,7 +349,7 @@ func TestVerifyOnATakenAddressAnswers409EmailTaken(t *testing.T) {
 	if _, err := h.env.users.Create(context.Background(), email, "x", "Late"); err != nil {
 		t.Fatalf("register the address: %v", err)
 	}
-	rec := doOn(h.router, http.MethodPost, emailClaimBase+"/verify", map[string]string{"token": token})
+	rec := h.verify(token, emailClaimPassword)
 	assertErrorResponse(t, rec, http.StatusConflict, "EMAIL_TAKEN")
 }
 
@@ -307,6 +374,7 @@ func TestEmailClaimRefusalsAreMapped(t *testing.T) {
 		{domain.ErrNoTelegramChat, http.StatusConflict, "NO_TELEGRAM_CHAT"},
 		{domain.ErrEmailClaimsRateLimited, http.StatusTooManyRequests, "EMAIL_CLAIM_RATE_LIMITED"},
 		{domain.ErrTelegramUnreachable, http.StatusServiceUnavailable, "TELEGRAM_UNREACHABLE"},
+		{usecase.ErrPasswordTooShort, http.StatusUnprocessableEntity, "PASSWORD_TOO_SHORT"},
 		{usecase.ErrPasswordTooLong, http.StatusUnprocessableEntity, "PASSWORD_TOO_LONG"},
 	}
 	for _, c := range cases {

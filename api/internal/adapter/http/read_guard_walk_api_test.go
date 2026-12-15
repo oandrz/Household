@@ -44,10 +44,11 @@ func TestReadRoutesRejectALimitedMember(t *testing.T) {
 		// Public, pre-auth: the sign-up form reads both before any session
 		// exists, so there is no caller to refuse.
 		"GET /api/v1/auth/sign-up/{token}": true,
-		// Public, pre-auth: the link's token is the credential.
+		"GET /api/v1/currencies":           true,
+		// Public, pre-auth: the add-email pages read these from a link in
+		// the chat or the mailbox; the link's token is the credential.
 		"GET /api/v1/auth/email/approve/{token}": true,
 		"GET /api/v1/auth/email/verify/{token}":  true,
-		"GET /api/v1/currencies":                 true,
 		// The caller's own identity and their own credentials. Both are
 		// user-scoped: neither shows another member's rows.
 		"GET /api/v1/auth/me":                 true,

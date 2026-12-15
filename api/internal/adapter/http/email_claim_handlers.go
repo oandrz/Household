@@ -12,9 +12,10 @@ import (
 
 const emailTakenMessage = "This address can no longer be added. It belongs to another account."
 
+// emailClaimStartRequest has no password field on purpose: the password is
+// chosen on the verify page. A "password" sent here is ignored.
 type emailClaimStartRequest struct {
-	Email    string `json:"email"`
-	Password string `json:"password"`
+	Email string `json:"email"`
 }
 
 type emailClaimStartResponse struct {
@@ -23,9 +24,8 @@ type emailClaimStartResponse struct {
 	ApproveExpiresAt time.Time `json:"approveExpiresAt"`
 }
 
-// handleEmailClaimStart records a request to add an email and password to
-// this session's account and sends the approve link to its Telegram chat.
-// The body limit fits two long passwords, like POST /auth/password.
+// handleEmailClaimStart records a request to add an email to this session's
+// account and sends the approve link to its Telegram chat.
 func handleEmailClaimStart(deps Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if deps.EmailClaim == nil {
@@ -33,11 +33,11 @@ func handleEmailClaimStart(deps Deps) http.HandlerFunc {
 			return
 		}
 		var req emailClaimStartRequest
-		if !decodeJSONBodyLimit(w, r, &req, maxChangePasswordBodyBytes) {
+		if !decodeJSONBody(w, r, &req) {
 			return
 		}
 		scope, _ := RequestScope(r)
-		start, err := deps.EmailClaim.Start(r.Context(), scope.UserID, req.Email, req.Password)
+		start, err := deps.EmailClaim.Start(r.Context(), scope.UserID, req.Email)
 		if err != nil {
 			MapDomainError(w, r, err)
 			return
@@ -108,20 +108,28 @@ func handleEmailClaimApprove(deps Deps) http.HandlerFunc {
 	}
 }
 
-// handleEmailClaimVerifyPreview reads the mailed link without spending it.
+// handleEmailClaimVerifyPreview reads the mailed link without spending it. It
+// names the account too, because the page asks for that account's password.
 func handleEmailClaimVerifyPreview(deps Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if deps.EmailClaim == nil {
 			writeNotFound(w)
 			return
 		}
-		email, err := deps.EmailClaim.PreviewVerify(r.Context(), chi.URLParam(r, "token"))
+		preview, err := deps.EmailClaim.PreviewVerify(r.Context(), chi.URLParam(r, "token"))
 		if err != nil {
 			MapDomainError(w, r, err)
 			return
 		}
-		WriteJSON(w, http.StatusOK, map[string]string{"email": email})
+		WriteJSON(w, http.StatusOK, map[string]string{"email": preview.Email, "displayName": preview.DisplayName})
 	}
+}
+
+// emailClaimVerifyRequest carries the password because it is chosen here,
+// by whoever holds the mailbox, never at Start.
+type emailClaimVerifyRequest struct {
+	Token    string `json:"token"`
+	Password string `json:"password"`
 }
 
 type emailClaimVerifyResponse struct {
@@ -129,7 +137,9 @@ type emailClaimVerifyResponse struct {
 	SignedOutEverywhere bool   `json:"signedOutEverywhere"`
 }
 
-// handleEmailClaimVerify spends the mailed link and finishes the claim.
+// handleEmailClaimVerify spends the mailed link and finishes the claim with
+// the password typed on the verify page. The body limit is POST
+// /auth/password's, which fits a password at its ceiling after JSON escaping.
 //
 // It touches no cookies. The page is public and may be open in a browser
 // signed in as another household member; clearing cookies there would sign
@@ -146,11 +156,11 @@ func handleEmailClaimVerify(deps Deps) http.HandlerFunc {
 			writeNotFound(w)
 			return
 		}
-		var req emailClaimTokenRequest
-		if !decodeJSONBody(w, r, &req) {
+		var req emailClaimVerifyRequest
+		if !decodeJSONBodyLimit(w, r, &req, maxChangePasswordBodyBytes) {
 			return
 		}
-		done, err := deps.EmailClaim.Verify(r.Context(), req.Token)
+		done, err := deps.EmailClaim.Verify(r.Context(), req.Token, req.Password)
 		if errors.Is(err, domain.ErrEmailTaken) {
 			WriteError(w, http.StatusConflict, "EMAIL_TAKEN", emailTakenMessage, nil)
 			return

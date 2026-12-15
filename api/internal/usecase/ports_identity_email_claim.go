@@ -1,5 +1,6 @@
 // This file holds the identity slice's port for a Telegram-only account
-// adding an email and password. ports.go lists every ports file.
+// adding an email (and, at the finishing step, a password). ports.go lists
+// every ports file.
 
 package usecase
 
@@ -8,11 +9,14 @@ import (
 	"time"
 )
 
-// EmailClaim is one attempt to add an email and password to an account that
-// has none. The state is read from which timestamps are set.
+// EmailClaim is one attempt to add an email to an account that has none.
+// The state is read from which timestamps are set.
+//
+// It carries no password. The chat approves an address, not a password, so
+// the password is chosen on the verify page by whoever holds the mailbox and
+// handed straight to Complete.
 type EmailClaim struct {
 	ID, UserID, Email string
-	PasswordHash      string // "" once completed or closed
 	ApproveExpiresAt  time.Time
 	ApprovedAt        *time.Time
 	HasVerifyToken    bool       // false on the taken-address branch
@@ -29,7 +33,7 @@ type EmailClaimRepository interface {
 	// for one user can both pass the close and lose to the partial unique
 	// index email_claims_one_open_per_user; the loser sees
 	// domain.ErrAlreadyExists.
-	Create(ctx context.Context, userID, email, passwordHash string, approveTokenHash []byte, approveExpiresAt, now time.Time) (string, error)
+	Create(ctx context.Context, userID, email string, approveTokenHash []byte, approveExpiresAt, now time.Time) (string, error)
 
 	// ByID returns domain.ErrNotFound for an unknown id.
 	ByID(ctx context.Context, id string) (EmailClaim, error)
@@ -48,18 +52,23 @@ type EmailClaimRepository interface {
 	// completed or closed claim, and does not tell them apart.
 	LiveByVerifyToken(ctx context.Context, verifyTokenHash []byte, now time.Time) (EmailClaim, error)
 
-	// Complete writes the email and password onto the account, marks the
-	// claim completed and clears its password hash, in one transaction.
+	// Complete writes the email and passwordHash onto the account, marks the
+	// claim completed, and ends every session and API token the account
+	// has, all in one transaction. The sign-out has to be inside it: the
+	// moment the email is committed the chat can be unlinked from a
+	// browser, so a session stolen earlier must already be dead by then.
+	//
 	// domain.ErrNotFound means the token is unknown, expired, already spent
 	// or closed. domain.ErrEmailAlreadySet (the account gained an email) and
 	// domain.ErrEmailTaken (another account holds it) roll the transaction
-	// back and then close the claim, so the same link cannot be tried again.
-	// It does not check membership: removing a member closes their claim
-	// through AccessRevoker.
-	Complete(ctx context.Context, verifyTokenHash []byte, now time.Time) (EmailClaim, error)
+	// back and then close the claim, so the same link cannot be tried again;
+	// if that close fails too, its error is joined onto the returned one
+	// (errors.Is still finds the sentinel). It does not check membership:
+	// removing a member closes their claim through AccessRevoker.
+	Complete(ctx context.Context, verifyTokenHash []byte, passwordHash string, now time.Time) (EmailClaim, error)
 
-	// Close ends a claim and clears its password hash. It is idempotent: a
-	// claim already completed or closed is left alone.
+	// Close ends a claim. It is idempotent: a claim already completed or
+	// closed is left alone.
 	Close(ctx context.Context, id string, at time.Time) error
 
 	// CountSince counts claims created since the cutoff, of any state.

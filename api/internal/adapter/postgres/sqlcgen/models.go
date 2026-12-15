@@ -161,7 +161,6 @@ type EmailClaim struct {
 	ID               pgtype.UUID
 	UserID           pgtype.UUID
 	Email            string
-	PasswordHash     *string
 	ApproveTokenHash []byte
 	ApproveExpiresAt pgtype.Timestamptz
 	ApprovedAt       pgtype.Timestamptz

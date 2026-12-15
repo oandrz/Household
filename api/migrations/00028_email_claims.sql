@@ -1,8 +1,13 @@
 -- +goose Up
 
--- One row per attempt by a Telegram-only account to add an email and
--- password. The state is read from which timestamps are set, not from a
--- status column, so two columns can never disagree about it.
+-- One row per attempt by a Telegram-only account to add an email. The state
+-- is read from which timestamps are set, not from a status column, so two
+-- columns can never disagree about it.
+--
+-- There is no password column. The chat approves an address, not a
+-- password, so the password is typed on the verify page and goes straight
+-- onto the user in the finishing transaction. Don't add one back: a stored
+-- password would be one chosen by whoever started the request.
 --
 -- A taken-address request is approved like any other, but gets a
 -- verify_expires_at and NO verify_token_hash: nothing can ever complete it,
@@ -13,7 +18,6 @@ CREATE TABLE email_claims (
     id                 uuid        PRIMARY KEY DEFAULT gen_random_uuid(),
     user_id            uuid        NOT NULL REFERENCES users (id) ON DELETE CASCADE,
     email              citext      NOT NULL,
-    password_hash      text,
     approve_token_hash bytea       NOT NULL UNIQUE,
     approve_expires_at timestamptz NOT NULL,
     approved_at        timestamptz,

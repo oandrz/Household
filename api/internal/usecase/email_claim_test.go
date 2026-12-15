@@ -34,6 +34,8 @@ func (h *countingHasher) Full() bool { return h.full }
 type emailClaimDoubles struct {
 	claims   *emailClaimDouble
 	users    *userDouble
+	sessions *sessionDouble
+	apiToks  *apiTokenDouble
 	members  *membershipDouble
 	accounts *telegramAccountRepoDouble
 	telegram *telegramSenderDouble
@@ -57,14 +59,18 @@ func newEmailClaimServiceWith(t *testing.T, adjust func(*usecase.EmailClaimDeps)
 	t.Helper()
 	users := newUserDouble()
 	clock := &fixedClock{now: time.Now()}
+	sessions := newSessionDouble(clock)
+	apiToks := newAPITokenDouble()
 	d := &emailClaimDoubles{
-		claims:   newEmailClaimDouble(users),
+		claims:   newEmailClaimDouble(users, sessions, apiToks),
 		users:    users,
+		sessions: sessions,
+		apiToks:  apiToks,
 		members:  newMembershipDouble(users),
 		accounts: newTelegramAccountRepoDouble(),
 		telegram: newTelegramSenderDouble(),
 		mailer:   newMailerDouble(),
-		access:   newAccessRevokerDouble(newSessionDouble(clock), newAPITokenDouble()),
+		access:   newAccessRevokerDouble(sessions, apiToks),
 		tokens:   &seqTokens{},
 		hasher:   &countingHasher{},
 		clock:    clock,
@@ -98,7 +104,7 @@ func (d *emailClaimDoubles) addTelegramMember(userID string, chatID int64) {
 func TestStartSendsTheApproveLinkToTheBoundChat(t *testing.T) {
 	svc, d := newEmailClaimService(t)
 
-	got, err := svc.Start(context.Background(), emailClaimUser, "  me@example.com ", emailClaimPassword)
+	got, err := svc.Start(context.Background(), emailClaimUser, "  me@example.com ")
 	if err != nil {
 		t.Fatalf("Start() = %v, want nil", err)
 	}
@@ -122,7 +128,7 @@ func TestStartRefusesAnAccountThatAlreadyHasAnEmail(t *testing.T) {
 	d.users.mustCreate(t, "has@example.com", "", "Has") // user-1
 	d.accounts.bind(888, "user-1")
 
-	_, err := svc.Start(context.Background(), "user-1", "new@example.com", emailClaimPassword)
+	_, err := svc.Start(context.Background(), "user-1", "new@example.com")
 	if !errors.Is(err, domain.ErrEmailAlreadySet) {
 		t.Fatalf("Start() = %v, want ErrEmailAlreadySet", err)
 	}
@@ -135,31 +141,63 @@ func TestStartRefusesAnAccountWithNoTelegramChat(t *testing.T) {
 	svc, d := newEmailClaimService(t)
 	d.users.addTelegramOnly("lonely")
 
-	_, err := svc.Start(context.Background(), "lonely", "me@example.com", emailClaimPassword)
+	_, err := svc.Start(context.Background(), "lonely", "me@example.com")
 	if !errors.Is(err, domain.ErrNoTelegramChat) {
 		t.Fatalf("Start() = %v, want ErrNoTelegramChat", err)
 	}
 }
 
-func TestStartRefusesAShortPasswordBeforeHashing(t *testing.T) {
+// A password refused at the finishing step must cost nothing: no hash, and
+// the mailed link still works for a second try.
+func TestVerifyRefusesAShortPasswordAndTheLinkStillWorks(t *testing.T) {
 	svc, d := newEmailClaimService(t)
+	id, verifyToken := approvedFreeClaim(t, svc, d)
 
-	_, err := svc.Start(context.Background(), emailClaimUser, "me@example.com", "elevenchars") // 11
+	_, err := svc.Verify(context.Background(), verifyToken, "elevenchars") // 11
 	if !errors.Is(err, usecase.ErrPasswordTooShort) {
-		t.Fatalf("Start() = %v, want ErrPasswordTooShort", err)
+		t.Fatalf("Verify() = %v, want ErrPasswordTooShort", err)
 	}
 	if d.hasher.hashCalls != 0 {
 		t.Fatalf("hash calls = %d, want 0", d.hasher.hashCalls)
 	}
-	if d.claims.rowCount() != 0 {
-		t.Fatalf("claims written = %d, want 0", d.claims.rowCount())
+	assertStatus(t, svc, emailClaimUser, id, usecase.EmailClaimAwaitingEmail)
+
+	if _, err := svc.Verify(context.Background(), verifyToken, emailClaimPassword); err != nil {
+		t.Fatalf("Verify() with a good password = %v, want nil", err)
+	}
+}
+
+func TestVerifyRefusesAnOverlongPasswordAndTheLinkStillWorks(t *testing.T) {
+	svc, d := newEmailClaimService(t)
+	id, verifyToken := approvedFreeClaim(t, svc, d)
+
+	_, err := svc.Verify(context.Background(), verifyToken, strings.Repeat("x", 257))
+	if !errors.Is(err, usecase.ErrPasswordTooLong) {
+		t.Fatalf("Verify() = %v, want ErrPasswordTooLong", err)
+	}
+	if d.hasher.hashCalls != 0 {
+		t.Fatalf("hash calls = %d, want 0", d.hasher.hashCalls)
+	}
+	assertStatus(t, svc, emailClaimUser, id, usecase.EmailClaimAwaitingEmail)
+}
+
+// The verify route is public, so a guessed or dead token must be turned
+// away before the expensive hash runs.
+func TestVerifyOnADeadLinkCostsNoHash(t *testing.T) {
+	svc, d := newEmailClaimService(t)
+
+	if _, err := svc.Verify(context.Background(), "no-such-token", emailClaimPassword); !errors.Is(err, domain.ErrTokenExpired) {
+		t.Fatalf("Verify() = %v, want ErrTokenExpired", err)
+	}
+	if d.hasher.hashCalls != 0 {
+		t.Fatalf("hash calls = %d, want 0", d.hasher.hashCalls)
 	}
 }
 
 func TestStartRefusesAnImplausibleAddress(t *testing.T) {
 	svc, d := newEmailClaimService(t)
 
-	_, err := svc.Start(context.Background(), emailClaimUser, "not-an-address", emailClaimPassword)
+	_, err := svc.Start(context.Background(), emailClaimUser, "not-an-address")
 	if !errors.Is(err, domain.ErrEmailNotPlausible) {
 		t.Fatalf("Start() = %v, want ErrEmailNotPlausible", err)
 	}
@@ -168,28 +206,68 @@ func TestStartRefusesAnImplausibleAddress(t *testing.T) {
 	}
 }
 
-func TestStartRefusesWhileTheHasherIsFull(t *testing.T) {
+func TestVerifyRefusesWhileTheHasherIsFullAndTheLinkStillWorks(t *testing.T) {
+	svc, d := newEmailClaimService(t)
+	id, verifyToken := approvedFreeClaim(t, svc, d)
+	d.hasher.full = true
+
+	_, err := svc.Verify(context.Background(), verifyToken, emailClaimPassword)
+	if !errors.Is(err, usecase.ErrHasherBusy) {
+		t.Fatalf("Verify() = %v, want ErrHasherBusy", err)
+	}
+	if d.hasher.hashCalls != 0 {
+		t.Fatalf("hash calls = %d, want 0", d.hasher.hashCalls)
+	}
+	assertStatus(t, svc, emailClaimUser, id, usecase.EmailClaimAwaitingEmail)
+
+	d.hasher.full = false
+	if _, err := svc.Verify(context.Background(), verifyToken, emailClaimPassword); err != nil {
+		t.Fatalf("Verify() once the hasher has room = %v, want nil", err)
+	}
+}
+
+// Start never hashes: it has no password to hash. A busy hasher therefore
+// cannot refuse it.
+func TestStartDoesNotHash(t *testing.T) {
 	svc, d := newEmailClaimService(t)
 	d.hasher.full = true
 
-	_, err := svc.Start(context.Background(), emailClaimUser, "me@example.com", emailClaimPassword)
-	if !errors.Is(err, usecase.ErrHasherBusy) {
-		t.Fatalf("Start() = %v, want ErrHasherBusy", err)
+	if _, err := svc.Start(context.Background(), emailClaimUser, "me@example.com"); err != nil {
+		t.Fatalf("Start() = %v, want nil", err)
 	}
-	if d.claims.rowCount() != 0 {
-		t.Fatalf("claims written = %d, want 0", d.claims.rowCount())
+	if d.hasher.hashCalls != 0 {
+		t.Fatalf("hash calls = %d, want 0", d.hasher.hashCalls)
+	}
+}
+
+// A thief holding a stolen browser session can start a request for the
+// owner's own address. The owner, seeing a familiar address, approves it in
+// the chat and finishes from their own mailbox. The account must end up
+// with the password the owner typed on the verify page: Start takes none,
+// so there is nothing the thief could have chosen.
+func TestAStolenSessionCannotChooseThePassword(t *testing.T) {
+	svc, d := newEmailClaimService(t)
+	const ownersPassword = "the owner's own password"
+	_, verifyToken := approvedFreeClaim(t, svc, d) // the thief's Start
+
+	if _, err := svc.Verify(context.Background(), verifyToken, ownersPassword); err != nil {
+		t.Fatalf("Verify() = %v, want nil", err)
+	}
+	user, _ := d.users.ByID(context.Background(), emailClaimUser)
+	if user.PasswordHash != "hashed:"+ownersPassword {
+		t.Fatalf("password hash = %q, want the one typed on the verify page", user.PasswordHash)
 	}
 }
 
 func TestStartIsLimitedToThreeAnHour(t *testing.T) {
 	svc, d := newEmailClaimService(t)
 	for i := 0; i < 3; i++ {
-		if _, err := svc.Start(context.Background(), emailClaimUser, "me@example.com", emailClaimPassword); err != nil {
+		if _, err := svc.Start(context.Background(), emailClaimUser, "me@example.com"); err != nil {
 			t.Fatalf("Start #%d = %v, want nil", i+1, err)
 		}
 	}
 
-	_, err := svc.Start(context.Background(), emailClaimUser, "me@example.com", emailClaimPassword)
+	_, err := svc.Start(context.Background(), emailClaimUser, "me@example.com")
 	if !errors.Is(err, domain.ErrEmailClaimsRateLimited) {
 		t.Fatalf("fourth Start() = %v, want ErrEmailClaimsRateLimited", err)
 	}
@@ -202,7 +280,7 @@ func TestStartNeverLooksTheAddressUp(t *testing.T) {
 	svc, d := newEmailClaimService(t)
 	d.users.mustCreate(t, "taken@example.com", "", "Taken")
 
-	if _, err := svc.Start(context.Background(), emailClaimUser, "taken@example.com", emailClaimPassword); err != nil {
+	if _, err := svc.Start(context.Background(), emailClaimUser, "taken@example.com"); err != nil {
 		t.Fatalf("Start() = %v, want nil: a taken address must look like any other", err)
 	}
 	if d.users.byEmailCalls != 0 {
@@ -214,19 +292,19 @@ func TestStartClosesTheRowWhenTheChatCannotBeReached(t *testing.T) {
 	svc, d := newEmailClaimService(t)
 	d.telegram.err = errors.New("bot blocked")
 
-	_, err := svc.Start(context.Background(), emailClaimUser, "me@example.com", emailClaimPassword)
+	_, err := svc.Start(context.Background(), emailClaimUser, "me@example.com")
 	if !errors.Is(err, domain.ErrTelegramUnreachable) {
 		t.Fatalf("Start() = %v, want ErrTelegramUnreachable", err)
 	}
 	row, _ := d.claims.ByID(context.Background(), "claim-1")
-	if row.ClosedAt == nil || row.PasswordHash != "" {
-		t.Fatalf("row = %+v, want closed with its password hash cleared", row)
+	if row.ClosedAt == nil {
+		t.Fatalf("row = %+v, want closed", row)
 	}
 }
 
 func TestStatusMovesFromAwaitingChatToExpiredAfterFifteenMinutes(t *testing.T) {
 	svc, d := newEmailClaimService(t)
-	started, err := svc.Start(context.Background(), emailClaimUser, "me@example.com", emailClaimPassword)
+	started, err := svc.Start(context.Background(), emailClaimUser, "me@example.com")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -244,7 +322,7 @@ func TestStatusMovesFromAwaitingChatToExpiredAfterFifteenMinutes(t *testing.T) {
 
 func TestStatusHidesAnotherMembersClaim(t *testing.T) {
 	svc, _ := newEmailClaimService(t)
-	started, err := svc.Start(context.Background(), emailClaimUser, "me@example.com", emailClaimPassword)
+	started, err := svc.Start(context.Background(), emailClaimUser, "me@example.com")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -261,7 +339,7 @@ func TestStatusHidesAnotherMembersClaim(t *testing.T) {
 // token, read out of the link the chat was sent.
 func startClaim(t *testing.T, svc *usecase.EmailClaimService, d *emailClaimDoubles, userID string, chatID int64, email string) (string, string) {
 	t.Helper()
-	started, err := svc.Start(context.Background(), userID, email, emailClaimPassword)
+	started, err := svc.Start(context.Background(), userID, email)
 	if err != nil {
 		t.Fatalf("Start() = %v, want nil", err)
 	}
@@ -454,10 +532,10 @@ func TestPreviewVerifyShowsTheAddressAndChangesNothing(t *testing.T) {
 	_, verifyToken := approvedFreeClaim(t, svc, d)
 
 	got, err := svc.PreviewVerify(context.Background(), verifyToken)
-	if err != nil || got != "me@example.com" {
-		t.Fatalf("PreviewVerify() = %q, %v, want me@example.com, nil", got, err)
+	if err != nil || got.Email != "me@example.com" || got.DisplayName != "Name of "+emailClaimUser {
+		t.Fatalf("PreviewVerify() = %+v, %v, want the address and the account's name", got, err)
 	}
-	if _, err := svc.Verify(context.Background(), verifyToken); err != nil {
+	if _, err := svc.Verify(context.Background(), verifyToken, emailClaimPassword); err != nil {
 		t.Fatalf("Verify() after preview = %v, want nil", err)
 	}
 }
@@ -466,7 +544,7 @@ func TestVerifyWritesTheEmailSignsOutEverywhereAndTellsTheChat(t *testing.T) {
 	svc, d := newEmailClaimService(t)
 	id, verifyToken := approvedFreeClaim(t, svc, d)
 
-	got, err := svc.Verify(context.Background(), verifyToken)
+	got, err := svc.Verify(context.Background(), verifyToken, emailClaimPassword)
 	if err != nil {
 		t.Fatalf("Verify() = %v, want nil", err)
 	}
@@ -474,8 +552,8 @@ func TestVerifyWritesTheEmailSignsOutEverywhereAndTellsTheChat(t *testing.T) {
 		t.Fatalf("Verify() = %+v, want me@example.com, signed out everywhere", got)
 	}
 	user, _ := d.users.ByID(context.Background(), emailClaimUser)
-	if user.Email != "me@example.com" || user.PasswordHash == "" {
-		t.Fatalf("user = %+v, want the email and a password hash written", user)
+	if user.Email != "me@example.com" || user.PasswordHash != "hashed:"+emailClaimPassword {
+		t.Fatalf("user = %+v, want the email and the verify page's password written", user)
 	}
 	if len(d.access.calls) != 1 || d.access.calls[0] != (revokeCall{UserID: emailClaimUser, Chat: usecase.KeepChat}) {
 		t.Fatalf("RevokeAccess calls = %+v, want one for the user, keeping the chat", d.access.calls)
@@ -485,17 +563,25 @@ func TestVerifyWritesTheEmailSignsOutEverywhereAndTellsTheChat(t *testing.T) {
 		t.Fatalf("chat message = %q, want %q", msg, want)
 	}
 	assertStatus(t, svc, emailClaimUser, id, usecase.EmailClaimDone)
-	if _, err := svc.Verify(context.Background(), verifyToken); !errors.Is(err, domain.ErrTokenExpired) {
+	if _, err := svc.Verify(context.Background(), verifyToken, emailClaimPassword); !errors.Is(err, domain.ErrTokenExpired) {
 		t.Fatalf("second Verify() = %v, want ErrTokenExpired", err)
 	}
 }
 
-func TestVerifyReportsAFailedSignOutWithoutUndoingTheEmail(t *testing.T) {
+// Sessions and API tokens end inside the write itself, so even when the rest
+// of the cut-off fails no old session outlives the email.
+func TestVerifyReportsAFailedCutOffWithoutUndoingTheEmailAndSessionsAreStillGone(t *testing.T) {
 	svc, d := newEmailClaimService(t)
 	_, verifyToken := approvedFreeClaim(t, svc, d)
+	if err := d.sessions.Create(context.Background(), []byte("stolen"), emailClaimUser, "household-1", d.clock.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.apiToks.Create(context.Background(), []byte("tok"), "hth_", domain.APIToken{UserID: emailClaimUser}); err != nil {
+		t.Fatal(err)
+	}
 	d.access.failNext(errors.New("connection reset"))
 
-	got, err := svc.Verify(context.Background(), verifyToken)
+	got, err := svc.Verify(context.Background(), verifyToken, emailClaimPassword)
 	if err != nil {
 		t.Fatalf("Verify() = %v, want nil", err)
 	}
@@ -505,6 +591,12 @@ func TestVerifyReportsAFailedSignOutWithoutUndoingTheEmail(t *testing.T) {
 	if user, _ := d.users.ByID(context.Background(), emailClaimUser); user.Email != "me@example.com" {
 		t.Fatalf("user email = %q, want it kept", user.Email)
 	}
+	if n := d.sessions.liveForUser(emailClaimUser); n != 0 {
+		t.Fatalf("live sessions = %d, want 0", n)
+	}
+	if _, err := d.apiToks.ByTokenHash(context.Background(), []byte("tok")); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("API token lookup = %v, want ErrNotFound (revoked)", err)
+	}
 }
 
 func TestVerifySucceedsWhenTheChatCannotBeTold(t *testing.T) {
@@ -512,7 +604,7 @@ func TestVerifySucceedsWhenTheChatCannotBeTold(t *testing.T) {
 	_, verifyToken := approvedFreeClaim(t, svc, d)
 	d.telegram.err = errors.New("bot blocked")
 
-	got, err := svc.Verify(context.Background(), verifyToken)
+	got, err := svc.Verify(context.Background(), verifyToken, emailClaimPassword)
 	if err != nil || got.Email != "me@example.com" {
 		t.Fatalf("Verify() = %+v, %v, want success", got, err)
 	}
@@ -524,7 +616,10 @@ func TestVerifyOnADeadLinkIsTokenExpired(t *testing.T) {
 	d.clock.Advance(time.Hour + time.Second)
 
 	for name, call := range map[string]func(string) error{
-		"Verify":         func(tok string) error { _, err := svc.Verify(context.Background(), tok); return err },
+		"Verify": func(tok string) error {
+			_, err := svc.Verify(context.Background(), tok, emailClaimPassword)
+			return err
+		},
 		"PreviewVerify":  func(tok string) error { _, err := svc.PreviewVerify(context.Background(), tok); return err },
 		"Approve":        func(tok string) error { _, err := svc.Approve(context.Background(), tok); return err },
 		"PreviewApprove": func(tok string) error { _, err := svc.PreviewApprove(context.Background(), tok); return err },
@@ -533,7 +628,7 @@ func TestVerifyOnADeadLinkIsTokenExpired(t *testing.T) {
 			t.Errorf("%s(unknown) = %v, want ErrTokenExpired", name, err)
 		}
 	}
-	if _, err := svc.Verify(context.Background(), verifyToken); !errors.Is(err, domain.ErrTokenExpired) {
+	if _, err := svc.Verify(context.Background(), verifyToken, emailClaimPassword); !errors.Is(err, domain.ErrTokenExpired) {
 		t.Fatalf("Verify(expired) = %v, want ErrTokenExpired", err)
 	}
 	if user, _ := d.users.ByID(context.Background(), emailClaimUser); user.Email != "" {
@@ -546,7 +641,7 @@ func TestVerifyForAnAccountThatLeftTheHouseholdClosesTheClaimAndWritesNothing(t 
 	id, verifyToken := approvedFreeClaim(t, svc, d)
 	d.members.remove("membership-of-" + emailClaimUser)
 
-	if _, err := svc.Verify(context.Background(), verifyToken); !errors.Is(err, domain.ErrTokenExpired) {
+	if _, err := svc.Verify(context.Background(), verifyToken, emailClaimPassword); !errors.Is(err, domain.ErrTokenExpired) {
 		t.Fatalf("Verify() = %v, want ErrTokenExpired", err)
 	}
 	if user, _ := d.users.ByID(context.Background(), emailClaimUser); user.Email != "" {
@@ -569,7 +664,7 @@ func TestVerifyOnAnAddressTakenSinceApproveIsEmailTaken(t *testing.T) {
 	id, verifyToken := approvedFreeClaim(t, svc, d)
 	d.users.mustCreate(t, "ME@example.com", "", "Quicker")
 
-	if _, err := svc.Verify(context.Background(), verifyToken); !errors.Is(err, domain.ErrEmailTaken) {
+	if _, err := svc.Verify(context.Background(), verifyToken, emailClaimPassword); !errors.Is(err, domain.ErrEmailTaken) {
 		t.Fatalf("Verify() = %v, want ErrEmailTaken", err)
 	}
 	if len(d.access.calls) != 0 {
@@ -585,7 +680,7 @@ func TestVerifyOnAnAccountThatGainedAnEmailIsEmailAlreadySet(t *testing.T) {
 	user.Email = "other@example.com"
 	d.users.put(user)
 
-	if _, err := svc.Verify(context.Background(), verifyToken); !errors.Is(err, domain.ErrEmailAlreadySet) {
+	if _, err := svc.Verify(context.Background(), verifyToken, emailClaimPassword); !errors.Is(err, domain.ErrEmailAlreadySet) {
 		t.Fatalf("Verify() = %v, want ErrEmailAlreadySet", err)
 	}
 	if len(d.access.calls) != 0 {
@@ -596,11 +691,11 @@ func TestVerifyOnAnAccountThatGainedAnEmailIsEmailAlreadySet(t *testing.T) {
 
 func TestStatusReadsExpiredForAClaimALaterStartReplaced(t *testing.T) {
 	svc, _ := newEmailClaimService(t)
-	first, err := svc.Start(context.Background(), emailClaimUser, "me@example.com", emailClaimPassword)
+	first, err := svc.Start(context.Background(), emailClaimUser, "me@example.com")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.Start(context.Background(), emailClaimUser, "me@example.com", emailClaimPassword); err != nil {
+	if _, err := svc.Start(context.Background(), emailClaimUser, "me@example.com"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -637,8 +732,8 @@ type cancelOnComplete struct {
 	cancel context.CancelFunc
 }
 
-func (c cancelOnComplete) Complete(ctx context.Context, hash []byte, now time.Time) (usecase.EmailClaim, error) {
-	claim, err := c.emailClaimDouble.Complete(ctx, hash, now)
+func (c cancelOnComplete) Complete(ctx context.Context, hash []byte, passwordHash string, now time.Time) (usecase.EmailClaim, error) {
+	claim, err := c.emailClaimDouble.Complete(ctx, hash, passwordHash, now)
 	c.cancel()
 	return claim, err
 }
@@ -652,7 +747,7 @@ func TestVerifyStillSignsOutEverywhereWhenTheCallerLeavesAfterTheWrite(t *testin
 	})
 	_, verifyToken := approvedFreeClaim(t, svc, d)
 
-	got, err := svc.Verify(ctx, verifyToken)
+	got, err := svc.Verify(ctx, verifyToken, emailClaimPassword)
 	if err != nil || !got.SignedOutEverywhere {
 		t.Fatalf("Verify() = %+v, %v, want signed out everywhere although the caller left", got, err)
 	}
@@ -716,7 +811,7 @@ func TestVerifyForAnAccountThatLeftTheHouseholdIsExpiredEvenWhenTheCloseFails(t 
 	_, verifyToken := approvedFreeClaim(t, svc, d)
 	d.members.remove("membership-of-" + emailClaimUser)
 
-	if _, err := svc.Verify(context.Background(), verifyToken); !errors.Is(err, domain.ErrTokenExpired) {
+	if _, err := svc.Verify(context.Background(), verifyToken, emailClaimPassword); !errors.Is(err, domain.ErrTokenExpired) {
 		t.Fatalf("Verify() = %v, want ErrTokenExpired", err)
 	}
 }

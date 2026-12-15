@@ -63,6 +63,9 @@ func decodeJSONBody(w http.ResponseWriter, r *http.Request, dest any) bool {
 //   - POST /auth/password carries two passwords, each up to 256 bytes,
 //     which JSON escaping can push past 1 KiB. Caller:
 //     access_reset_handlers.go's maxChangePasswordBodyBytes.
+//   - POST /auth/email/verify carries a token and a password up to 256
+//     bytes, which JSON escaping can push past 1 KiB. Caller:
+//     email_claim_handlers.go, reusing maxChangePasswordBodyBytes.
 //
 // Every other route keeps using the tighter default via decodeJSONBody
 // above.

@@ -92,7 +92,7 @@ func giveEveryWayIn(t *testing.T, r revokeRepos, householdID, email, prefix stri
 	}
 	now := time.Now()
 	w.claimVerify = []byte(prefix + "-claim-verify")
-	if _, err := r.claims.Create(ctx, u.ID, prefix+"-new@hearth.family", "$argon2id$fake", []byte(prefix+"-claim-approve"), later, now); err != nil {
+	if _, err := r.claims.Create(ctx, u.ID, prefix+"-new@hearth.family", []byte(prefix+"-claim-approve"), later, now); err != nil {
 		t.Fatalf("create email claim: %v", err)
 	}
 	if _, err := r.claims.Approve(ctx, []byte(prefix+"-claim-approve"), now, w.claimVerify, later); err != nil {

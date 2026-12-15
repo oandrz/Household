@@ -17,7 +17,7 @@ SET approved_at = $2, verify_token_hash = $3, verify_expires_at = $4
 WHERE approve_token_hash = $1
   AND approved_at IS NULL AND completed_at IS NULL AND closed_at IS NULL
   AND approve_expires_at > $2
-RETURNING id, user_id, email, password_hash, approve_expires_at, approved_at,
+RETURNING id, user_id, email, approve_expires_at, approved_at,
           (verify_token_hash IS NOT NULL)::boolean AS has_verify_token,
           verify_expires_at, completed_at, closed_at
 `
@@ -33,7 +33,6 @@ type ApproveEmailClaimRow struct {
 	ID               pgtype.UUID
 	UserID           pgtype.UUID
 	Email            string
-	PasswordHash     *string
 	ApproveExpiresAt pgtype.Timestamptz
 	ApprovedAt       pgtype.Timestamptz
 	HasVerifyToken   bool
@@ -57,7 +56,6 @@ func (q *Queries) ApproveEmailClaim(ctx context.Context, arg ApproveEmailClaimPa
 		&i.ID,
 		&i.UserID,
 		&i.Email,
-		&i.PasswordHash,
 		&i.ApproveExpiresAt,
 		&i.ApprovedAt,
 		&i.HasVerifyToken,
@@ -68,17 +66,8 @@ func (q *Queries) ApproveEmailClaim(ctx context.Context, arg ApproveEmailClaimPa
 	return i, err
 }
 
-const clearEmailClaimPassword = `-- name: ClearEmailClaimPassword :exec
-UPDATE email_claims SET password_hash = NULL WHERE id = $1
-`
-
-func (q *Queries) ClearEmailClaimPassword(ctx context.Context, id pgtype.UUID) error {
-	_, err := q.db.Exec(ctx, clearEmailClaimPassword, id)
-	return err
-}
-
 const closeEmailClaim = `-- name: CloseEmailClaim :exec
-UPDATE email_claims SET closed_at = $2, password_hash = NULL
+UPDATE email_claims SET closed_at = $2
 WHERE id = $1 AND completed_at IS NULL AND closed_at IS NULL
 `
 
@@ -88,7 +77,7 @@ type CloseEmailClaimParams struct {
 }
 
 // CloseEmailClaim is idempotent: a claim already completed or closed is
-// left as it is, and the password hash is gone either way.
+// left as it is.
 func (q *Queries) CloseEmailClaim(ctx context.Context, arg CloseEmailClaimParams) error {
 	_, err := q.db.Exec(ctx, closeEmailClaim, arg.ID, arg.ClosedAt)
 	return err
@@ -96,7 +85,7 @@ func (q *Queries) CloseEmailClaim(ctx context.Context, arg CloseEmailClaimParams
 
 const closeOpenEmailClaimsForUser = `-- name: CloseOpenEmailClaimsForUser :exec
 
-UPDATE email_claims SET closed_at = $2, password_hash = NULL
+UPDATE email_claims SET closed_at = $2
 WHERE user_id = $1 AND completed_at IS NULL AND closed_at IS NULL
 `
 
@@ -120,7 +109,7 @@ UPDATE email_claims SET completed_at = $2
 WHERE verify_token_hash = $1
   AND approved_at IS NOT NULL AND completed_at IS NULL AND closed_at IS NULL
   AND verify_expires_at > $2
-RETURNING id, user_id, email, password_hash, approve_expires_at, approved_at,
+RETURNING id, user_id, email, approve_expires_at, approved_at,
           (verify_token_hash IS NOT NULL)::boolean AS has_verify_token,
           verify_expires_at, completed_at, closed_at
 `
@@ -134,7 +123,6 @@ type CompleteEmailClaimRow struct {
 	ID               pgtype.UUID
 	UserID           pgtype.UUID
 	Email            string
-	PasswordHash     *string
 	ApproveExpiresAt pgtype.Timestamptz
 	ApprovedAt       pgtype.Timestamptz
 	HasVerifyToken   bool
@@ -144,10 +132,9 @@ type CompleteEmailClaimRow struct {
 }
 
 // CompleteEmailClaim spends the verify token: the guard and the stamp are
-// one statement, so of two clicks on the link exactly one gets a row. It
-// hands back password_hash because the caller still has to copy it onto
-// the user; ClearEmailClaimPassword removes it afterwards. verify_token_hash
-// is kept, because a completed row must still show it had a token.
+// one statement, so of two clicks on the link exactly one gets a row.
+// verify_token_hash is kept, because a completed row must still show it had
+// a token.
 func (q *Queries) CompleteEmailClaim(ctx context.Context, arg CompleteEmailClaimParams) (CompleteEmailClaimRow, error) {
 	row := q.db.QueryRow(ctx, completeEmailClaim, arg.VerifyTokenHash, arg.CompletedAt)
 	var i CompleteEmailClaimRow
@@ -155,7 +142,6 @@ func (q *Queries) CompleteEmailClaim(ctx context.Context, arg CompleteEmailClaim
 		&i.ID,
 		&i.UserID,
 		&i.Email,
-		&i.PasswordHash,
 		&i.ApproveExpiresAt,
 		&i.ApprovedAt,
 		&i.HasVerifyToken,
@@ -183,15 +169,14 @@ func (q *Queries) CountEmailClaimsSince(ctx context.Context, arg CountEmailClaim
 }
 
 const createEmailClaim = `-- name: CreateEmailClaim :one
-INSERT INTO email_claims (user_id, email, password_hash, approve_token_hash, approve_expires_at, created_at)
-VALUES ($1, $2, $3, $4, $5, $6)
+INSERT INTO email_claims (user_id, email, approve_token_hash, approve_expires_at, created_at)
+VALUES ($1, $2, $3, $4, $5)
 RETURNING id
 `
 
 type CreateEmailClaimParams struct {
 	UserID           pgtype.UUID
 	Email            string
-	PasswordHash     *string
 	ApproveTokenHash []byte
 	ApproveExpiresAt pgtype.Timestamptz
 	CreatedAt        pgtype.Timestamptz
@@ -201,7 +186,6 @@ func (q *Queries) CreateEmailClaim(ctx context.Context, arg CreateEmailClaimPara
 	row := q.db.QueryRow(ctx, createEmailClaim,
 		arg.UserID,
 		arg.Email,
-		arg.PasswordHash,
 		arg.ApproveTokenHash,
 		arg.ApproveExpiresAt,
 		arg.CreatedAt,
@@ -212,7 +196,7 @@ func (q *Queries) CreateEmailClaim(ctx context.Context, arg CreateEmailClaimPara
 }
 
 const getEmailClaim = `-- name: GetEmailClaim :one
-SELECT id, user_id, email, password_hash, approve_expires_at, approved_at,
+SELECT id, user_id, email, approve_expires_at, approved_at,
        (verify_token_hash IS NOT NULL)::boolean AS has_verify_token,
        verify_expires_at, completed_at, closed_at
 FROM email_claims WHERE id = $1
@@ -222,7 +206,6 @@ type GetEmailClaimRow struct {
 	ID               pgtype.UUID
 	UserID           pgtype.UUID
 	Email            string
-	PasswordHash     *string
 	ApproveExpiresAt pgtype.Timestamptz
 	ApprovedAt       pgtype.Timestamptz
 	HasVerifyToken   bool
@@ -238,7 +221,6 @@ func (q *Queries) GetEmailClaim(ctx context.Context, id pgtype.UUID) (GetEmailCl
 		&i.ID,
 		&i.UserID,
 		&i.Email,
-		&i.PasswordHash,
 		&i.ApproveExpiresAt,
 		&i.ApprovedAt,
 		&i.HasVerifyToken,
@@ -250,7 +232,7 @@ func (q *Queries) GetEmailClaim(ctx context.Context, id pgtype.UUID) (GetEmailCl
 }
 
 const getLiveEmailClaimByApproveToken = `-- name: GetLiveEmailClaimByApproveToken :one
-SELECT id, user_id, email, password_hash, approve_expires_at, approved_at,
+SELECT id, user_id, email, approve_expires_at, approved_at,
        (verify_token_hash IS NOT NULL)::boolean AS has_verify_token,
        verify_expires_at, completed_at, closed_at
 FROM email_claims
@@ -268,7 +250,6 @@ type GetLiveEmailClaimByApproveTokenRow struct {
 	ID               pgtype.UUID
 	UserID           pgtype.UUID
 	Email            string
-	PasswordHash     *string
 	ApproveExpiresAt pgtype.Timestamptz
 	ApprovedAt       pgtype.Timestamptz
 	HasVerifyToken   bool
@@ -284,7 +265,6 @@ func (q *Queries) GetLiveEmailClaimByApproveToken(ctx context.Context, arg GetLi
 		&i.ID,
 		&i.UserID,
 		&i.Email,
-		&i.PasswordHash,
 		&i.ApproveExpiresAt,
 		&i.ApprovedAt,
 		&i.HasVerifyToken,
@@ -296,7 +276,7 @@ func (q *Queries) GetLiveEmailClaimByApproveToken(ctx context.Context, arg GetLi
 }
 
 const getLiveEmailClaimByVerifyToken = `-- name: GetLiveEmailClaimByVerifyToken :one
-SELECT id, user_id, email, password_hash, approve_expires_at, approved_at,
+SELECT id, user_id, email, approve_expires_at, approved_at,
        (verify_token_hash IS NOT NULL)::boolean AS has_verify_token,
        verify_expires_at, completed_at, closed_at
 FROM email_claims
@@ -314,7 +294,6 @@ type GetLiveEmailClaimByVerifyTokenRow struct {
 	ID               pgtype.UUID
 	UserID           pgtype.UUID
 	Email            string
-	PasswordHash     *string
 	ApproveExpiresAt pgtype.Timestamptz
 	ApprovedAt       pgtype.Timestamptz
 	HasVerifyToken   bool
@@ -330,7 +309,6 @@ func (q *Queries) GetLiveEmailClaimByVerifyToken(ctx context.Context, arg GetLiv
 		&i.ID,
 		&i.UserID,
 		&i.Email,
-		&i.PasswordHash,
 		&i.ApproveExpiresAt,
 		&i.ApprovedAt,
 		&i.HasVerifyToken,

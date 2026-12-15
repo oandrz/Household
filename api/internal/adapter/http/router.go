@@ -260,9 +260,9 @@ func NewRouter(deps Deps) http.Handler {
 
 			// Adding an email to a Telegram-only account. The signed-in half
 			// needs a browser session for the same reason connecting a chat
-			// does: a leaked token must not be able to attach an email, and
-			// with it a password, to the account. Each half has its own
-			// limiter instance so spending one never spends the other.
+			// does: a leaked token must not be able to start attaching an
+			// email to the account. Each half has its own limiter instance
+			// so spending one never spends the other.
 			auth.Group(func(ec chi.Router) {
 				now := func() time.Time { return deps.Clock.Now() }
 				startLimit := rateLimitByIP(newIPRateLimiter(emailClaimStartsPerIPPerHour, time.Hour, now))
@@ -276,7 +276,8 @@ func NewRouter(deps Deps) http.Handler {
 			})
 			// Reached from a link in the chat or the mailbox, so there is no
 			// session to check: the single-use token is the credential. The
-			// GETs only read; the POSTs spend the token.
+			// GETs only read; the POSTs spend the token. The password is
+			// chosen on the verify POST, by whoever holds the mailbox.
 			auth.Group(func(ep chi.Router) {
 				now := func() time.Time { return deps.Clock.Now() }
 				ep.Use(rateLimitByIP(newIPRateLimiter(emailClaimLinksPerIPPerHour, time.Hour, now)))

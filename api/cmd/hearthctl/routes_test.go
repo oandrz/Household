@@ -32,8 +32,9 @@ func TestRouteTableMatchesRouterGo(t *testing.T) {
 		}
 	}
 
-	// Routes the CLI deliberately excludes: sign-up, magic link, Telegram
-	// and invites are browser flows; the platform-admin surface (under
+	// Routes the CLI deliberately excludes: sign-up, magic link, Telegram,
+	// adding an email (/email/requests, /email/approve, /email/verify) and
+	// invites are browser flows; the platform-admin surface (under
 	// api.Route("/admin"): /session, /flags, /households, /db, /mail) sits
 	// behind its own re-authentication; the family calendar is a dark stub;
 	// health probes are not API.

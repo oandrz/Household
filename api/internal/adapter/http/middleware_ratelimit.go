@@ -116,13 +116,14 @@ const magicLinkRequestsPerIPPerHour = 10
 // all the same, since it is reachable without a session.
 const telegramStartsPerIPPerHour = 20
 
-// emailClaimStartsPerIPPerHour limits POST /auth/email/requests, which hashes
-// a password and sends a chat message. The service also limits each account
-// to three an hour; this caps what one address can do across accounts.
+// emailClaimStartsPerIPPerHour limits POST /auth/email/requests, which sends a
+// chat message. The service also limits each account to three an hour; this
+// caps what one address can do across accounts.
 const emailClaimStartsPerIPPerHour = 10
 
 // emailClaimLinksPerIPPerHour limits the four public link routes. A person
-// opens a link once or twice; the limit only stops token guessing.
+// opens a link once or twice; the limit stops token guessing, and caps the
+// password hashes POST /auth/email/verify can be made to run.
 const emailClaimLinksPerIPPerHour = 20
 
 // clientIP is the address the per-IP limiters and the admin audit log use:

@@ -17,7 +17,7 @@ import (
 var _ usecase.EmailClaimRepository = (*EmailClaimRepo)(nil)
 
 // EmailClaimRepo stores the attempts of a Telegram-only account to add an
-// email and password. Its rules live on usecase.EmailClaimRepository.
+// email. Its rules live on usecase.EmailClaimRepository.
 type EmailClaimRepo struct {
 	pool *pgxpool.Pool
 	q    *sqlcgen.Queries
@@ -30,7 +30,7 @@ func NewEmailClaimRepo(db *DB) *EmailClaimRepo {
 // Create closes the earlier open claim and inserts the new one in a single
 // transaction. The partial unique index allows one open row per user, so
 // the close has to land before the insert, and neither may happen alone.
-func (r *EmailClaimRepo) Create(ctx context.Context, userID, email, passwordHash string, approveTokenHash []byte, approveExpiresAt, now time.Time) (string, error) {
+func (r *EmailClaimRepo) Create(ctx context.Context, userID, email string, approveTokenHash []byte, approveExpiresAt, now time.Time) (string, error) {
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
 		return "", fmt.Errorf("begin create email claim: %w", err)
@@ -48,7 +48,6 @@ func (r *EmailClaimRepo) Create(ctx context.Context, userID, email, passwordHash
 	id, err := q.CreateEmailClaim(ctx, sqlcgen.CreateEmailClaimParams{
 		UserID:           uuid(userID),
 		Email:            email,
-		PasswordHash:     nullableText(passwordHash),
 		ApproveTokenHash: approveTokenHash,
 		ApproveExpiresAt: timestamptz(approveExpiresAt),
 		CreatedAt:        timestamptz(now),
@@ -67,7 +66,7 @@ func (r *EmailClaimRepo) ByID(ctx context.Context, id string) (usecase.EmailClai
 	if err != nil {
 		return usecase.EmailClaim{}, translate(err, "get email claim")
 	}
-	return toEmailClaim(row.ID, row.UserID, row.Email, row.PasswordHash, row.ApproveExpiresAt,
+	return toEmailClaim(row.ID, row.UserID, row.Email, row.ApproveExpiresAt,
 		row.ApprovedAt, row.HasVerifyToken, row.VerifyExpiresAt, row.CompletedAt, row.ClosedAt), nil
 }
 
@@ -79,7 +78,7 @@ func (r *EmailClaimRepo) LiveByApproveToken(ctx context.Context, approveTokenHas
 	if err != nil {
 		return usecase.EmailClaim{}, translate(err, "get live email claim by approve token")
 	}
-	return toEmailClaim(row.ID, row.UserID, row.Email, row.PasswordHash, row.ApproveExpiresAt,
+	return toEmailClaim(row.ID, row.UserID, row.Email, row.ApproveExpiresAt,
 		row.ApprovedAt, row.HasVerifyToken, row.VerifyExpiresAt, row.CompletedAt, row.ClosedAt), nil
 }
 
@@ -93,7 +92,7 @@ func (r *EmailClaimRepo) Approve(ctx context.Context, approveTokenHash []byte, n
 	if err != nil {
 		return usecase.EmailClaim{}, translate(err, "approve email claim")
 	}
-	return toEmailClaim(row.ID, row.UserID, row.Email, row.PasswordHash, row.ApproveExpiresAt,
+	return toEmailClaim(row.ID, row.UserID, row.Email, row.ApproveExpiresAt,
 		row.ApprovedAt, row.HasVerifyToken, row.VerifyExpiresAt, row.CompletedAt, row.ClosedAt), nil
 }
 
@@ -105,31 +104,40 @@ func (r *EmailClaimRepo) LiveByVerifyToken(ctx context.Context, verifyTokenHash 
 	if err != nil {
 		return usecase.EmailClaim{}, translate(err, "get live email claim by verify token")
 	}
-	return toEmailClaim(row.ID, row.UserID, row.Email, row.PasswordHash, row.ApproveExpiresAt,
+	return toEmailClaim(row.ID, row.UserID, row.Email, row.ApproveExpiresAt,
 		row.ApprovedAt, row.HasVerifyToken, row.VerifyExpiresAt, row.CompletedAt, row.ClosedAt), nil
 }
 
 // Complete spends the verify token, writes the email and password onto the
-// user and stamps the claim completed, all in one transaction. The user
-// UPDATE can fail two ways, and both leave the claim closed rather than
-// retryable: the person cannot fix either by clicking the link again.
+// user, ends the user's sessions and API tokens, and stamps the claim
+// completed, all in one transaction. The user UPDATE can fail two ways, and
+// both leave the claim closed rather than retryable: the person cannot fix
+// either by clicking the link again.
 //
 // Closing has to happen after the rollback, in its own statement: a unique
 // violation aborts the transaction, and a close inside it would roll back
 // with everything else, leaving the claim open for the next click.
-func (r *EmailClaimRepo) Complete(ctx context.Context, verifyTokenHash []byte, now time.Time) (usecase.EmailClaim, error) {
-	claim, err := r.completeInTx(ctx, verifyTokenHash, now)
+func (r *EmailClaimRepo) Complete(ctx context.Context, verifyTokenHash []byte, passwordHash string, now time.Time) (usecase.EmailClaim, error) {
+	claim, err := r.completeInTx(ctx, verifyTokenHash, passwordHash, now)
 	if errors.Is(err, domain.ErrEmailAlreadySet) || errors.Is(err, domain.ErrEmailTaken) {
-		// Best effort: the caller is told the real reason either way, and a
-		// claim left open merely expires.
-		_ = r.Close(ctx, claim.ID, now)
+		// The caller is told the real reason either way, and a claim left
+		// open merely expires; a failed close rides along on the error so
+		// the caller can log it (this package does not log).
+		if closeErr := r.Close(ctx, claim.ID, now); closeErr != nil {
+			err = errors.Join(err, closeErr)
+		}
 	}
 	return claim, err
 }
 
 // completeInTx returns the claim's ID even on failure, so Complete knows
 // which claim to close.
-func (r *EmailClaimRepo) completeInTx(ctx context.Context, verifyTokenHash []byte, now time.Time) (usecase.EmailClaim, error) {
+//
+// The sign-out is inside the transaction on purpose. Once users.email is
+// committed, TelegramLinkService.Unlink stops refusing, so a session still
+// alive at that moment could swap in its own chat before any later sign-out
+// ran. Revoking in the same transaction leaves no such moment.
+func (r *EmailClaimRepo) completeInTx(ctx context.Context, verifyTokenHash []byte, passwordHash string, now time.Time) (usecase.EmailClaim, error) {
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
 		return usecase.EmailClaim{}, fmt.Errorf("begin complete email claim: %w", err)
@@ -145,13 +153,13 @@ func (r *EmailClaimRepo) completeInTx(ctx context.Context, verifyTokenHash []byt
 	if err != nil {
 		return usecase.EmailClaim{}, translate(err, "complete email claim")
 	}
-	claim := toEmailClaim(row.ID, row.UserID, row.Email, row.PasswordHash, row.ApproveExpiresAt,
+	claim := toEmailClaim(row.ID, row.UserID, row.Email, row.ApproveExpiresAt,
 		row.ApprovedAt, row.HasVerifyToken, row.VerifyExpiresAt, row.CompletedAt, row.ClosedAt)
 
 	changed, err := q.SetEmailAndPasswordIfNoEmail(ctx, sqlcgen.SetEmailAndPasswordIfNoEmailParams{
 		ID:           row.UserID,
 		Email:        &claim.Email,
-		PasswordHash: row.PasswordHash,
+		PasswordHash: &passwordHash,
 	})
 	if err != nil {
 		return claimIDOnly(claim), translate(err, "set email on user")
@@ -160,19 +168,21 @@ func (r *EmailClaimRepo) completeInTx(ctx context.Context, verifyTokenHash []byt
 		return claimIDOnly(claim), domain.ErrEmailAlreadySet
 	}
 
-	if err := q.ClearEmailClaimPassword(ctx, row.ID); err != nil {
-		return claimIDOnly(claim), translate(err, "clear email claim password")
+	if err := q.RevokeSessionsForUser(ctx, row.UserID); err != nil {
+		return claimIDOnly(claim), translate(err, "revoke sessions on email claim complete")
+	}
+	if err := q.RevokeAPITokensForUser(ctx, row.UserID); err != nil {
+		return claimIDOnly(claim), translate(err, "revoke api tokens on email claim complete")
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return claimIDOnly(claim), translate(err, "commit complete email claim")
 	}
-	claim.PasswordHash = ""
 	return claim, nil
 }
 
 // claimIDOnly is what a failed Complete returns: the ID so the caller can
-// close the claim, and nothing else, so no half-finished state or password
-// hash leaks out of a transaction that was rolled back.
+// close the claim, and nothing else, so no half-finished state leaks out of
+// a transaction that was rolled back.
 func claimIDOnly(c usecase.EmailClaim) usecase.EmailClaim {
 	return usecase.EmailClaim{ID: c.ID}
 }
@@ -203,13 +213,12 @@ func (r *EmailClaimRepo) Prune(ctx context.Context, before time.Time) (int64, er
 
 // toEmailClaim is shared by every query that returns a claim: sqlc gives
 // each its own row type, but the columns are the same.
-func toEmailClaim(id, userID pgtype.UUID, email string, passwordHash *string, approveExpiresAt, approvedAt pgtype.Timestamptz,
+func toEmailClaim(id, userID pgtype.UUID, email string, approveExpiresAt, approvedAt pgtype.Timestamptz,
 	hasVerifyToken bool, verifyExpiresAt, completedAt, closedAt pgtype.Timestamptz) usecase.EmailClaim {
 	return usecase.EmailClaim{
 		ID:               uuidToString(id),
 		UserID:           uuidToString(userID),
 		Email:            email,
-		PasswordHash:     stringOrEmpty(passwordHash),
 		ApproveExpiresAt: timeOf(approveExpiresAt),
 		ApprovedAt:       timePtrOf(approvedAt),
 		HasVerifyToken:   hasVerifyToken,

@@ -14,12 +14,14 @@ import (
 // emailClaimDouble is the in-memory EmailClaimRepository. It honours the
 // port's contract: Create closes the user's earlier open claim, the Live*
 // lookups answer domain.ErrNotFound for any row that is not live, and
-// Complete writes onto users -- or fails and closes the claim -- the way the
-// real transaction does.
+// Complete writes onto users and ends the user's sessions and API tokens --
+// or fails and closes the claim -- the way the real transaction does.
 type emailClaimDouble struct {
-	users *userDouble
-	rows  []*emailClaimRow
-	n     int
+	users    *userDouble
+	sessions *sessionDouble
+	tokens   *apiTokenDouble
+	rows     []*emailClaimRow
+	n        int
 }
 
 type emailClaimRow struct {
@@ -29,8 +31,8 @@ type emailClaimRow struct {
 	createdAt   time.Time
 }
 
-func newEmailClaimDouble(users *userDouble) *emailClaimDouble {
-	return &emailClaimDouble{users: users}
+func newEmailClaimDouble(users *userDouble, sessions *sessionDouble, tokens *apiTokenDouble) *emailClaimDouble {
+	return &emailClaimDouble{users: users, sessions: sessions, tokens: tokens}
 }
 
 func (d *emailClaimDouble) byID(id string) *emailClaimRow {
@@ -42,19 +44,18 @@ func (d *emailClaimDouble) byID(id string) *emailClaimRow {
 	return nil
 }
 
-func (d *emailClaimDouble) Create(_ context.Context, userID, email, passwordHash string, approveTokenHash []byte, approveExpiresAt, now time.Time) (string, error) {
+func (d *emailClaimDouble) Create(_ context.Context, userID, email string, approveTokenHash []byte, approveExpiresAt, now time.Time) (string, error) {
 	for _, r := range d.rows {
 		if r.UserID == userID && r.CompletedAt == nil && r.ClosedAt == nil {
 			closedAt := now
 			r.ClosedAt = &closedAt
-			r.PasswordHash = ""
 		}
 	}
 	d.n++
 	id := fmt.Sprintf("claim-%d", d.n)
 	d.rows = append(d.rows, &emailClaimRow{
 		EmailClaim: usecase.EmailClaim{
-			ID: id, UserID: userID, Email: email, PasswordHash: passwordHash, ApproveExpiresAt: approveExpiresAt,
+			ID: id, UserID: userID, Email: email, ApproveExpiresAt: approveExpiresAt,
 		},
 		approveHash: approveTokenHash,
 		createdAt:   now,
@@ -103,7 +104,7 @@ func (d *emailClaimDouble) LiveByVerifyToken(_ context.Context, hash []byte, now
 	return usecase.EmailClaim{}, domain.ErrNotFound
 }
 
-func (d *emailClaimDouble) Complete(ctx context.Context, hash []byte, now time.Time) (usecase.EmailClaim, error) {
+func (d *emailClaimDouble) Complete(ctx context.Context, hash []byte, passwordHash string, now time.Time) (usecase.EmailClaim, error) {
 	live, err := d.LiveByVerifyToken(ctx, hash, now)
 	if err != nil {
 		return usecase.EmailClaim{}, err
@@ -124,13 +125,20 @@ func (d *emailClaimDouble) Complete(ctx context.Context, hash []byte, now time.T
 		_ = d.Close(ctx, r.ID, now)
 		return r.EmailClaim, errors.Join(domain.ErrEmailTaken, domain.ErrAlreadyExists)
 	}
+	// The sign-out goes first so a failure leaves the user unwritten, as the
+	// real transaction's rollback would.
+	if err := d.sessions.RevokeAllForUser(ctx, r.UserID); err != nil {
+		return usecase.EmailClaim{}, err
+	}
+	if err := d.tokens.RevokeAllForUser(ctx, r.UserID); err != nil {
+		return usecase.EmailClaim{}, err
+	}
 	user.Email = r.Email
-	user.PasswordHash = r.PasswordHash
+	user.PasswordHash = passwordHash
 	d.users.put(user)
 
 	completedAt := now
 	r.CompletedAt = &completedAt
-	r.PasswordHash = ""
 	return r.EmailClaim, nil
 }
 
@@ -140,7 +148,6 @@ func (d *emailClaimDouble) Close(_ context.Context, id string, at time.Time) err
 		return nil
 	}
 	r.ClosedAt = &at
-	r.PasswordHash = ""
 	return nil
 }
 

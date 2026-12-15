@@ -27,8 +27,9 @@ const (
 	// same expiry with no link, so both rows read the same until it passes.
 	emailClaimVerifyTTL = time.Hour
 
-	// emailClaimFinishTimeout bounds Verify's write, sign-out and chat
-	// message once they no longer follow the caller's context.
+	// emailClaimFinishTimeout bounds Verify's write, the rest of the
+	// cut-off and the chat message once they no longer follow the caller's
+	// context.
 	emailClaimFinishTimeout = 10 * time.Second
 
 	// emailClaimSendTimeout bounds the background send so a wedged relay
@@ -55,6 +56,11 @@ type EmailClaimDeps struct {
 // It takes the userID the handler read from the session, not an actor
 // (ADR 8): the service enforces what is valid, the HTTP edge enforces who is
 // asking.
+//
+// The chat approves an address, never a password. The password is chosen on
+// the verify page, by whoever opened the mailed link, so a stolen session
+// that starts a request for the owner's own address still cannot pick the
+// password the account ends up with.
 type EmailClaimService struct{ d EmailClaimDeps }
 
 func NewEmailClaimService(d EmailClaimDeps) *EmailClaimService {
@@ -80,22 +86,19 @@ const (
 )
 
 // Start records the request and sends the approve link to the account's
-// Telegram chat. Every refusal comes before any hash or write, so a refused
-// request costs nothing.
+// Telegram chat. Every refusal comes before any write, so a refused request
+// costs nothing.
+//
+// Don't take a password here. Whoever holds the session would choose it, and
+// the chat's approval only covers the address it is shown.
 //
 // Don't look the address up here to refuse a taken one: the answer would tell
 // a signed-in member which addresses have accounts. A taken address is only
 // revealed to its owner, by the mail the finish step sends there.
-func (s *EmailClaimService) Start(ctx context.Context, userID, email, password string) (EmailClaimStart, error) {
+func (s *EmailClaimService) Start(ctx context.Context, userID, email string) (EmailClaimStart, error) {
 	email = strings.TrimSpace(email)
 	if !isPlausibleEmail(email) {
 		return EmailClaimStart{}, domain.ErrEmailNotPlausible
-	}
-	if err := validatePassword(password); err != nil {
-		return EmailClaimStart{}, err
-	}
-	if s.d.Hasher.Full() {
-		return EmailClaimStart{}, ErrHasherBusy
 	}
 
 	user, err := s.d.Users.ByID(ctx, userID)
@@ -122,27 +125,23 @@ func (s *EmailClaimService) Start(ctx context.Context, userID, email, password s
 		return EmailClaimStart{}, domain.ErrEmailClaimsRateLimited
 	}
 
-	hash, err := s.d.Hasher.Hash(ctx, password)
-	if err != nil {
-		return EmailClaimStart{}, fmt.Errorf("hash password: %w", err)
-	}
 	raw, tokenHash, err := s.d.Tokens.NewToken()
 	if err != nil {
 		return EmailClaimStart{}, fmt.Errorf("generate approve token: %w", err)
 	}
 	expiresAt := now.Add(emailClaimApproveTTL)
-	id, err := s.d.Claims.Create(ctx, userID, email, hash, tokenHash, expiresAt, now)
+	id, err := s.d.Claims.Create(ctx, userID, email, tokenHash, expiresAt, now)
 	if err != nil {
 		return EmailClaimStart{}, fmt.Errorf("store email claim: %w", err)
 	}
 
-	text := fmt.Sprintf("Someone asked to add %s and a new password to your Hearth account.\n\n"+
+	text := fmt.Sprintf("Someone asked to add %s to your Hearth account, so it can be used to sign in.\n\n"+
 		"If that was you, open this link to approve it. It works once, for 15 minutes:\n%s\n\n"+
 		"If it wasn't you, ignore this message and use Sign out everywhere in Hearth's Settings.",
 		email, s.d.BaseURL+"/account/email/approve?token="+raw)
 	if err := s.d.Telegram.SendMessage(ctx, binding.ChatID, text); err != nil {
 		// Close so the unusable row stops holding the account's one open
-		// claim and its stored password hash.
+		// claim.
 		if closeErr := s.d.Claims.Close(ctx, id, now); closeErr != nil {
 			return EmailClaimStart{}, fmt.Errorf("close claim after telegram failure: %w", closeErr)
 		}
@@ -182,16 +181,19 @@ func (s *EmailClaimService) Status(ctx context.Context, userID, claimID string) 
 	}
 }
 
-// EmailClaimPreview is what the approve page shows before anyone presses the
-// button: the address being added, and the account it is being added to.
+// EmailClaimPreview is what the approve and verify pages show before anyone
+// presses the button: the address being added, and the account it is being
+// added to.
 type EmailClaimPreview struct {
 	Email       string
 	DisplayName string
 }
 
-// EmailClaimVerified is the outcome of a finished claim. SignedOutEverywhere
-// is false when the email was written but ending the account's other
-// sessions failed; the page then tells the person to sign out everywhere.
+// EmailClaimVerified is the outcome of a finished claim. Every session and
+// API token of the account is always ended by the time it is returned (that
+// happens inside the write). SignedOutEverywhere is false when the rest of
+// the cut-off failed: unused sign-in links and pending chat-link requests
+// may still be open, so the page tells the person to sign out everywhere.
 type EmailClaimVerified struct {
 	Email               string
 	SignedOutEverywhere bool
@@ -299,27 +301,47 @@ func (s *EmailClaimService) sendAsync(emailHash, what string, send func(context.
 	}()
 }
 
-// PreviewVerify reads a live verify link without spending it, and returns the
-// address it would add.
-func (s *EmailClaimService) PreviewVerify(ctx context.Context, token string) (string, error) {
+// PreviewVerify reads a live verify link without spending it. It names the
+// account as well as the address, because the person is about to choose that
+// account's password.
+func (s *EmailClaimService) PreviewVerify(ctx context.Context, token string) (EmailClaimPreview, error) {
 	claim, err := s.d.Claims.LiveByVerifyToken(ctx, s.d.Tokens.HashToken(token), s.d.Clock.Now())
 	if err != nil {
-		return "", deadLinkIsExpired(err)
+		return EmailClaimPreview{}, deadLinkIsExpired(err)
 	}
-	return claim.Email, nil
+	user, err := s.d.Users.ByID(ctx, claim.UserID)
+	if err != nil {
+		return EmailClaimPreview{}, fmt.Errorf("look up user: %w", err)
+	}
+	return EmailClaimPreview{Email: claim.Email, DisplayName: user.DisplayName}, nil
 }
 
-// Verify spends the mailed link: it writes the email and password onto the
-// account, signs the account out of every browser, and tells the chat.
+// Verify spends the mailed link: it writes the email and the password chosen
+// here onto the account, signs the account out of every browser, and tells
+// the chat.
+//
+// The password arrives here, not at Start, because the person on this page
+// has proved they hold the mailbox and the chat has approved the address.
+// No earlier step takes a password at all.
+//
+// Every refusal of the password comes before the token is spent, so a short
+// password costs nothing and the link still works. A dead link is found
+// before any hashing, so a guessed token never costs a hash.
 //
 // The caller has proved they own the mailbox, so here a taken address may be
 // named: domain.ErrEmailTaken and domain.ErrEmailAlreadySet pass through.
 //
 // Signing out matters because from this moment the account has an email, so
 // the chat can be unlinked from a browser; a session stolen earlier could
-// otherwise swap in its own chat. The chat itself is kept. A failed sign-out
-// is reported, never rolled back over the email the person just proved.
-func (s *EmailClaimService) Verify(ctx context.Context, token string) (EmailClaimVerified, error) {
+// otherwise swap in its own chat. Sessions and API tokens end inside
+// Complete's transaction, so there is no moment with the email written and
+// an old session alive. The rest of the cut-off (RevokeAccess, keeping the
+// chat) runs after; its failure is reported, never rolled back over the
+// email the person just proved.
+func (s *EmailClaimService) Verify(ctx context.Context, token, password string) (EmailClaimVerified, error) {
+	if err := validatePassword(password); err != nil {
+		return EmailClaimVerified{}, err
+	}
 	now := s.d.Clock.Now()
 	verifyHash := s.d.Tokens.HashToken(token)
 	claim, err := s.d.Claims.LiveByVerifyToken(ctx, verifyHash, now)
@@ -343,22 +365,39 @@ func (s *EmailClaimService) Verify(ctx context.Context, token string) (EmailClai
 		return EmailClaimVerified{}, domain.ErrTokenExpired
 	}
 
-	// The write, the sign-out and the chat message run to the end even if
-	// the caller leaves: an email written with the old sessions still alive
-	// is the one state nobody would be told about.
+	if s.d.Hasher.Full() {
+		return EmailClaimVerified{}, ErrHasherBusy
+	}
+	hash, err := s.d.Hasher.Hash(ctx, password)
+	if err != nil {
+		return EmailClaimVerified{}, fmt.Errorf("hash password: %w", err)
+	}
+
+	// The write, the rest of the cut-off and the chat message run to the end
+	// even if the caller leaves: a finish nobody is told about is worse than
+	// a slow answer.
 	finish, cancel := context.WithTimeout(context.WithoutCancel(ctx), emailClaimFinishTimeout)
 	defer cancel()
-	done, err := s.d.Claims.Complete(finish, verifyHash, now)
+	done, err := s.d.Claims.Complete(finish, verifyHash, hash, now)
 	if err != nil {
 		if errors.Is(err, domain.ErrNotFound) {
 			return EmailClaimVerified{}, domain.ErrTokenExpired
 		}
+		if errors.Is(err, domain.ErrEmailTaken) || errors.Is(err, domain.ErrEmailAlreadySet) {
+			// Logged here because the error may carry a failed close of the
+			// claim joined onto it, and the handler answers 409 without
+			// logging.
+			slog.Info("email claim verify: finish refused", "error", err, "user_id", claim.UserID)
+		}
 		return EmailClaimVerified{}, err // ErrEmailTaken and ErrEmailAlreadySet pass through
 	}
 
+	// Sessions and API tokens are already gone (Complete ended them).
+	// RevokeAccess runs them again, harmlessly, and also spends unused
+	// sign-in links and pending chat-link requests.
 	signedOut := true
 	if err := s.d.Access.RevokeAccess(finish, done.UserID, KeepChat); err != nil {
-		slog.Error("email claim verify: sign-out everywhere failed", "error", err, "user_id", done.UserID)
+		slog.Error("email claim verify: rest of the cut-off failed", "error", err, "user_id", done.UserID)
 		signedOut = false
 	}
 	s.tellChat(finish, done.UserID, done.Email)

@@ -135,8 +135,8 @@ func (m *SMTPMailer) SendSignupForExistingAccount(ctx context.Context, to, signI
 // an account that signed up through Telegram.
 func (m *SMTPMailer) SendEmailVerification(ctx context.Context, to, name, url string) error {
 	body := "Hi " + name + ",\n\n" +
-		"Open this link to finish adding this email address and password to your Hearth account. " +
-		"It works once, and expires in one hour.\n\n" +
+		"Open this link to finish adding this email address to your Hearth account. " +
+		"You'll choose your password on that page. It works once, and expires in one hour.\n\n" +
 		url + "\n\n" +
 		"If you did not ask for this, you can ignore this email. Nothing has changed.\n"
 	return m.send(ctx, to, "Finish adding this email to Hearth", body)
