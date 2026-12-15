@@ -111,13 +111,13 @@ everywhere" cancels a request someone else started.
 - **A taken-address request stays the user's open request for an hour**, until
   the next Start closes it. Accepted: it is the price of the same-looking poll.
 - **Three starts per user per hour**, and per-IP limits on the start route and
-  on the three public routes.
+  on the four public routes.
 - **The chat stays connected afterwards.** `chatRuleFor` now treats the account
   as an email account, so a later password change or Sign out everywhere
   disconnects it like any other.
 - The feature is only available while the `telegram_sign_in` flag is on; the
-  flag is checked on the start route only, because the other routes have no
-  session to work a household flag out from.
+  flag is checked on the two signed-in routes (start and status). The four
+  public routes have no session, so they cannot check it.
 
 ## See also
 

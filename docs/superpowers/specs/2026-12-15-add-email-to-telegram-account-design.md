@@ -150,9 +150,9 @@ and that is not a real confirmation.
 session: `requireSession`, `requireCSRF`, `requireCookieSession` and the
 household limit, plus its own per-IP limiter (it runs a password hash). If
 `FlagTelegramSignIn` is off, the route refuses: the chat could not be
-reached. The flag is checked **only here**. Flags are worked out per
-household from the session, and the approve and verify routes have no
-session. The service:
+reached. The flag is checked on the two signed-in routes (start and status). Flags
+are worked out per household from the session, and the four public routes
+(approve and verify, GET and POST) have no session, so they cannot check it. The service:
 
 1. Refuses if the account already has an email (409). Refuses if it has no
    Telegram binding (409, which covers a child's profile with neither).
