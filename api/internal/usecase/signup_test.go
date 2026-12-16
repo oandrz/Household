@@ -479,6 +479,42 @@ func TestSignupComplete(t *testing.T) {
 		}
 	})
 
+	t.Run("a row naming both channels is treated as an email sign-up and needs a password", func(t *testing.T) {
+		// The database refuses such a row; this pins that Complete decides the
+		// kind the same way Preview does, so the form Preview drew (with a
+		// password field) is the form Complete enforces.
+		f := newSignupFixture(t)
+		chatID := int64(4242)
+		f.signups.rows[string(f.tokens.HashToken("both-token"))] = &signupRow{
+			ID:             "signup-both",
+			Email:          "founder@example.test",
+			TelegramChatID: &chatID,
+			CreatedAt:      f.clock.Now(),
+			ExpiresAt:      f.clock.Now().Add(time.Hour),
+		}
+		if _, err := f.svc.Complete(context.Background(), "both-token", "Ade & Kris", "Ade", "SGD", "Asia/Singapore", ""); !errors.Is(err, usecase.ErrPasswordTooShort) {
+			t.Fatalf("error = %v, want ErrPasswordTooShort", err)
+		}
+		if f.signups.provisionCalls() != 0 {
+			t.Fatal("Provision was called for a row naming both channels with no password")
+		}
+	})
+
+	t.Run("a row naming no channel is refused", func(t *testing.T) {
+		f := newSignupFixture(t)
+		f.signups.rows[string(f.tokens.HashToken("none-token"))] = &signupRow{
+			ID:        "signup-none",
+			CreatedAt: f.clock.Now(),
+			ExpiresAt: f.clock.Now().Add(time.Hour),
+		}
+		if _, err := f.svc.Complete(context.Background(), "none-token", "Ade & Kris", "Ade", "SGD", "Asia/Singapore", "a-long-enough-password"); err == nil {
+			t.Fatal("Complete succeeded for a row naming no channel")
+		}
+		if f.signups.provisionCalls() != 0 {
+			t.Fatal("Provision was called for a row naming no channel")
+		}
+	})
+
 	t.Run("an email sign-up with a short password keeps its link usable", func(t *testing.T) {
 		f := newSignupFixture(t)
 		token := f.issueSignup(t, "founder@example.test", f.clock.Now().Add(usecase.SignupTTL))

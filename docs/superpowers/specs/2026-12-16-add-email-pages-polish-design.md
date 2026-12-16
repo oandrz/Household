@@ -145,3 +145,21 @@ If you didn't ask for this, close this page. Nothing changes.
 The exact sizes and spacing within the existing design, how the address
 gets its break points (a small shared component is fine), and the test
 names.
+
+## Changes during the build
+
+- **The approve page's "not you" line matches the bot.** It reads "If you
+  didn't ask for this, someone may be signed in as you. Close this page and
+  use Sign out everywhere in Settings." The person on the approve page is the
+  account owner (the link came to their chat), so an unexpected request means
+  someone else holds their session, which is what the bot's own message
+  already says. The verify page keeps "Nothing changes": its reader may be a
+  stranger whose mailbox was typed in.
+- **The Telegram sign-up sentence names Settings → Your sign-in but does not
+  link to it.** The account does not exist yet, so the link would bounce to
+  sign-in and lose the half-filled form.
+- **The heading wraps a long account name** (`break-words` on the heading),
+  since the card no longer breaks text anywhere.
+- **`SignupService.Complete` decides the kind with `signupChannel`**, the same
+  as the preview: a row naming no channel is refused, and one naming both is
+  treated as an email sign-up, so it needs a password.

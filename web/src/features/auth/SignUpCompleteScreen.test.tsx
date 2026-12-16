@@ -329,10 +329,11 @@ describe("SignUpCompleteScreen", () => {
     expect(sentence).toHaveTextContent(
       "You're signing up with Telegram. Your sign-in links come to that chat. To sign in with an email and password too, add an email in Settings → Your sign-in.",
     );
-    expect(within(sentence).getByRole("link", { name: "Settings → Your sign-in" })).toHaveAttribute(
-      "href",
-      "/settings#your-sign-in",
-    );
+    // No link: the account does not exist yet, so Settings would bounce to
+    // sign-in and the half-filled form would be lost.
+    expect(within(sentence).queryByRole("link")).not.toBeInTheDocument();
+    expect(screen.queryByText(/only way to sign in/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/will not sign you in/i)).not.toBeInTheDocument();
   });
 
   it("a Telegram sign-up shows no password field and sends none", async () => {

@@ -29,8 +29,10 @@ export function AddEmailCard({ children }: { children: ReactNode }) {
 export const primaryButtonClass =
   "block w-full min-h-11 rounded-[9px] bg-accent py-3 text-center text-[13.5px] font-semibold text-white disabled:cursor-not-allowed disabled:opacity-60";
 
+// break-words: the heading carries the account's name, which can be one long
+// word; it must wrap rather than widen the page on a phone.
 export const headingClass =
-  "mb-3 mt-0.5 font-serif text-[24px] font-medium tracking-[-0.015em]";
+  "mb-3 mt-0.5 break-words font-serif text-[24px] font-medium tracking-[-0.015em]";
 
 export const noteClass = "text-[12.5px] leading-relaxed text-label";
 

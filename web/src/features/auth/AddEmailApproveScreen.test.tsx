@@ -37,9 +37,19 @@ describe("AddEmailApproveScreen", () => {
     expect(
       screen.getByText("We'll email a link to this address. You choose your password there."),
     ).toBeInTheDocument();
+    // The reader here is the account owner: an approve link they didn't ask
+    // for means someone else holds their session, so the advice is the bot's
+    // own -- Sign out everywhere -- not "nothing changes".
     expect(
-      screen.getByText("If you didn't ask for this, close this page. Nothing changes."),
+      screen.getByText(
+        "If you didn't ask for this, someone may be signed in as you. Close this page and use Sign out everywhere in Settings.",
+      ),
     ).toBeInTheDocument();
+    expect(screen.queryByText(/Nothing changes/)).not.toBeInTheDocument();
+    // A long account name in the heading must wrap, not widen the page.
+    expect(
+      screen.getByRole("heading", { name: "Add this email to Mia's Hearth account?" }).className,
+    ).toContain("break-words");
     expect(postCalls(fetchMock)).toHaveLength(0);
     // Nothing but the preview GET, and no session lookup.
     expect(fetchMock.mock.calls.map(([input]) => String(input))).toEqual([

@@ -363,11 +363,23 @@ func (s *SignupService) Complete(ctx context.Context, token, householdName, disp
 		return SignInResult{}, err
 	}
 
+	// The kind is decided by signupChannel, the same as Preview, so the form
+	// Preview drew is the form enforced here; a row naming no channel is
+	// refused rather than guessed at.
+	channel, err := signupChannel(details)
+	if err != nil {
+		return SignInResult{}, err
+	}
 	passwordHash := ""
-	if details.TelegramChatID == nil {
+	switch channel {
+	case "email":
 		if passwordHash, err = s.hashSignupPassword(ctx, password); err != nil {
 			return SignInResult{}, err
 		}
+	case "telegram":
+		// No password: see this function's doc comment.
+	default:
+		return SignInResult{}, fmt.Errorf("signup %s has unknown channel %q", details.ID, channel)
 	}
 
 	// Provision's guarded UPDATE is the concurrency gate: its answer is

@@ -86,8 +86,10 @@ export function AddEmailApproveScreen({ token }: { token: string }) {
   }
 
   // The two lines under the button say what Approve does and what to do if
-  // this was not you: the person reaching this page from a chat may not be
-  // the one who asked, and must not have to guess what pressing it sets off.
+  // this was not you. The reader is the account owner (the link came to their
+  // chat), so a request they didn't make means someone holds their session:
+  // the advice is the bot's own, Sign out everywhere. The verify page says
+  // "Nothing changes" instead, because its reader may be a stranger.
   return (
     <AddEmailCard>
       <h1 className={headingClass}>
@@ -111,7 +113,8 @@ export function AddEmailApproveScreen({ token }: { token: string }) {
         We'll email a link to this address. You choose your password there.
       </p>
       <p className={`mt-2 ${noteClass}`}>
-        If you didn't ask for this, close this page. Nothing changes.
+        If you didn't ask for this, someone may be signed in as you. Close this
+        page and use Sign out everywhere in Settings.
       </p>
     </AddEmailCard>
   );

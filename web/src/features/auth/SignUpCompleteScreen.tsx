@@ -318,14 +318,12 @@ function CompleteSignUpForm({
             // A Telegram sign-up asks for no password: the account has no
             // email for one to be checked against, and adding an email later
             // chooses a new password on the verify page. The last sentence
-            // points at where that happens.
+            // says where that happens. Not a link: the account does not exist
+            // yet, so Settings would bounce to sign-in and lose this form.
             <p className="text-xs text-label">
               You're signing up with Telegram. Your sign-in links come to that
-              chat. To sign in with an email and password too, add an email in{" "}
-              <Link to="/settings" hash="your-sign-in" className="font-semibold text-accent">
-                Settings → Your sign-in
-              </Link>
-              .
+              chat. To sign in with an email and password too, add an email in
+              Settings → Your sign-in.
             </p>
           )}
         </div>
