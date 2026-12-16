@@ -70,8 +70,10 @@ If you didn't ask for this, close this page. Nothing changes.
 
 - The heading names the account only. The address sits on its own line
   below it, a little smaller than the heading.
-- The address may break only right after "@" and after each ".". Long parts
-  shrink to fit rather than break mid-word.
+- The address may break only right after "@" and after each ".". Only a
+  single part too long for the line on its own may still break inside, so
+  the address can never push the page sideways (changed during the build:
+  shrinking text to fit needs measuring it, and this needs none).
 - Take away the card-wide rule that lets any text break anywhere
   (`break-words` on `AddEmailCard`). The address line handles its own
   wrapping.

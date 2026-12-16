@@ -14,8 +14,7 @@ const expired = {
   body: { error: { code: "TOKEN_EXPIRED", message: "Link expired." } },
 };
 
-const DEAD_LINK =
-  "This link has expired or has already been used. Start again from Settings.";
+const DEAD_LINK = "This link has expired or has already been used.";
 
 function postCalls(fetchMock: ReturnType<typeof stubFetchRoutes>) {
   return fetchMock.mock.calls.filter(
@@ -39,8 +38,9 @@ describe("AddEmailVerifyScreen", () => {
     });
     renderWithRouter(<AddEmailVerifyScreen token="tok/1" />);
     expect(
-      await screen.findByText("Finish adding mia@example.com to Mia's Hearth account?"),
+      await screen.findByRole("heading", { name: "Finish adding this email to Mia's Hearth account?" }),
     ).toBeInTheDocument();
+    expect(screen.getByTestId("email-address")).toHaveTextContent("mia@example.com");
     expect(
       screen.getByText("If you didn't ask for this, close this page. Nothing changes."),
     ).toBeInTheDocument();
@@ -69,17 +69,16 @@ describe("AddEmailVerifyScreen", () => {
     await finishWith("a-long-new-password");
     fireEvent.click(screen.getByRole("button", { name: /finish/i }));
 
-    expect(
-      await screen.findByText(
-        "Done. You can now sign in with mia@example.com and your new password.",
-      ),
-    ).toBeInTheDocument();
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "Done. You can now sign in with mia@example.com and your new password.",
+    );
     expect(captured).toEqual([{ token: "tok", password: "a-long-new-password" }]);
     expect(postCalls(fetchMock)).toHaveLength(1);
-    expect(screen.getByRole("link", { name: /sign in/i })).toHaveAttribute(
-      "href",
-      "/sign-in",
-    );
+    const signIn = screen.getByRole("link", { name: "Go to sign in" });
+    expect(signIn).toHaveAttribute("href", "/sign-in");
+    // A real button to tap on a phone, not a small text link.
+    expect(signIn.className).toContain("w-full");
+    expect(signIn.className).toContain("min-h-11");
     expect(screen.queryByText(/Sign out everywhere/)).not.toBeInTheDocument();
   });
 
@@ -115,11 +114,9 @@ describe("AddEmailVerifyScreen", () => {
     );
 
     await finishWith("another-long-password");
-    expect(
-      await screen.findByText(
-        "Done. You can now sign in with mia@example.com and your new password.",
-      ),
-    ).toBeInTheDocument();
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "Done. You can now sign in with mia@example.com and your new password.",
+    );
     expect(postCalls(fetchMock)).toHaveLength(2);
   });
 
@@ -145,6 +142,10 @@ describe("AddEmailVerifyScreen", () => {
     stubFetchRoutes({ "GET /api/v1/auth/email/verify/tok": expired });
     renderWithRouter(<AddEmailVerifyScreen token="tok" />);
     expect(await screen.findByText(DEAD_LINK)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Go to Settings" })).toHaveAttribute(
+      "href",
+      "/settings#your-sign-in",
+    );
   });
 
   it("a 410 on Finish says the link is dead and offers nothing to press", async () => {
@@ -200,7 +201,7 @@ describe("AddEmailVerifyScreen", () => {
         queryClient.getQueryState(["add-email-verify-preview", "tok"])?.status,
       ).toBe("error"),
     );
-    expect(screen.getByText(/^Done\./)).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent(/^Done\./);
     expect(screen.queryByText(DEAD_LINK)).not.toBeInTheDocument();
   });
 });

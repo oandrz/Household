@@ -12,7 +12,15 @@
 // rest of the cut-off (old sign-in links, pending chat links) failed, that is
 // said out loud, because the person believes they are now protected.
 import { useId, useRef, useState } from "react";
-import { AddEmailCard, headingClass, primaryButtonClass } from "./AddEmailCard";
+import { EmailAddress } from "../../components/EmailAddress";
+import {
+  AddEmailCard,
+  AddressLine,
+  DeadLinkActions,
+  headingClass,
+  noteClass,
+  primaryButtonClass,
+} from "./AddEmailCard";
 import {
   addEmailErrorMessage,
   isDeadLink,
@@ -56,7 +64,8 @@ export function AddEmailVerifyScreen({ token }: { token: string }) {
     return (
       <AddEmailCard>
         <p role="status" className="mb-3 text-[14px] leading-relaxed">
-          Done. You can now sign in with {verify.data.email} and your new password.
+          Done. You can now sign in with <EmailAddress address={verify.data.email} /> and
+          your new password.
         </p>
         {!verify.data.signedOutEverywhere && (
           <p className="mb-3 text-[12.5px] leading-relaxed text-label">
@@ -64,7 +73,7 @@ export function AddEmailVerifyScreen({ token }: { token: string }) {
             old sign-in link. Use Sign out everywhere in Settings.
           </p>
         )}
-        <a href="/sign-in" className="text-[12.5px] font-medium text-accent">
+        <a href="/sign-in" className={primaryButtonClass}>
           Go to sign in
         </a>
       </AddEmailCard>
@@ -82,21 +91,32 @@ export function AddEmailVerifyScreen({ token }: { token: string }) {
   if (preview.isError) {
     return (
       <AddEmailCard>
-        <p role="alert" className="text-[13px] leading-relaxed text-danger">
-          {addEmailErrorMessage(preview.error)}
-        </p>
+        {isDeadLink(preview.error) ? (
+          <DeadLinkActions />
+        ) : (
+          <p role="alert" className="text-[13px] leading-relaxed text-danger">
+            {addEmailErrorMessage(preview.error)}
+          </p>
+        )}
       </AddEmailCard>
     );
   }
 
-  const dead = verify.isError && isDeadLink(verify.error);
+  if (verify.isError && isDeadLink(verify.error)) {
+    return (
+      <AddEmailCard>
+        <DeadLinkActions />
+      </AddEmailCard>
+    );
+  }
+
   return (
     <AddEmailCard>
       <h1 className={headingClass}>
-        Finish adding {preview.data.email} to {preview.data.displayName}'s Hearth
-        account?
+        Finish adding this email to {preview.data.displayName}'s Hearth account?
       </h1>
-      <p className="mb-4 text-[12.5px] leading-relaxed text-label">
+      <AddressLine address={preview.data.email} />
+      <p className={`mb-4 ${noteClass}`}>
         If you didn't ask for this, close this page. Nothing changes.
       </p>
       <form
@@ -107,25 +127,23 @@ export function AddEmailVerifyScreen({ token }: { token: string }) {
           onFinish();
         }}
       >
-        {!dead && (
-          <div className="flex flex-col gap-1.5">
-            <div className="flex items-baseline justify-between">
-              <label htmlFor={passwordId} className="text-xs font-semibold text-label">
-                New password
-              </label>
-              <div className="text-[11.5px] text-muted">At least 12 characters</div>
-            </div>
-            <input
-              id={passwordId}
-              type="password"
-              autoComplete="new-password"
-              maxLength={256}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              className="rounded-lg border border-hairline bg-card px-3.5 py-2.5 text-[13.5px]"
-            />
+        <div className="flex flex-col gap-1.5">
+          <div className="flex items-baseline justify-between">
+            <label htmlFor={passwordId} className="text-xs font-semibold text-label">
+              New password
+            </label>
+            <div className="text-[11.5px] text-muted">At least 12 characters</div>
           </div>
-        )}
+          <input
+            id={passwordId}
+            type="password"
+            autoComplete="new-password"
+            maxLength={256}
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            className="rounded-lg border border-hairline bg-card px-3.5 py-2.5 text-[13.5px]"
+          />
+        </div>
         {tooShort && (
           <p role="alert" className="text-[13px] leading-relaxed text-danger">
             The password needs at least {MIN_PASSWORD_LENGTH} characters.
@@ -136,15 +154,13 @@ export function AddEmailVerifyScreen({ token }: { token: string }) {
             {addEmailErrorMessage(verify.error)}
           </p>
         )}
-        {!dead && (
-          <button
-            type="submit"
-            disabled={verify.isPending}
-            className={primaryButtonClass}
-          >
-            {verify.isPending ? "Finishing…" : "Finish"}
-          </button>
-        )}
+        <button
+          type="submit"
+          disabled={verify.isPending}
+          className={primaryButtonClass}
+        >
+          {verify.isPending ? "Finishing…" : "Finish"}
+        </button>
       </form>
     </AddEmailCard>
   );

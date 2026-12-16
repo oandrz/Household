@@ -9,7 +9,15 @@
 // it is let go again after any failure except a dead link, so the person can
 // retry.
 import { useRef } from "react";
-import { AddEmailCard, headingClass, primaryButtonClass } from "./AddEmailCard";
+import { EmailAddress } from "../../components/EmailAddress";
+import {
+  AddEmailCard,
+  AddressLine,
+  DeadLinkActions,
+  headingClass,
+  noteClass,
+  primaryButtonClass,
+} from "./AddEmailCard";
 import {
   addEmailErrorMessage,
   isDeadLink,
@@ -41,7 +49,7 @@ export function AddEmailApproveScreen({ token }: { token: string }) {
     return (
       <AddEmailCard>
         <p role="status" className="text-[14px] leading-relaxed">
-          Check {approve.data.email} for a link to finish.
+          Check <EmailAddress address={approve.data.email} /> for a link to finish.
         </p>
       </AddEmailCard>
     );
@@ -58,34 +66,53 @@ export function AddEmailApproveScreen({ token }: { token: string }) {
   if (preview.isError) {
     return (
       <AddEmailCard>
-        <p role="alert" className="text-[13px] leading-relaxed text-danger">
-          {addEmailErrorMessage(preview.error)}
-        </p>
+        {isDeadLink(preview.error) ? (
+          <DeadLinkActions />
+        ) : (
+          <p role="alert" className="text-[13px] leading-relaxed text-danger">
+            {addEmailErrorMessage(preview.error)}
+          </p>
+        )}
       </AddEmailCard>
     );
   }
 
-  const dead = approve.isError && isDeadLink(approve.error);
+  if (approve.isError && isDeadLink(approve.error)) {
+    return (
+      <AddEmailCard>
+        <DeadLinkActions />
+      </AddEmailCard>
+    );
+  }
+
+  // The two lines under the button say what Approve does and what to do if
+  // this was not you: the person reaching this page from a chat may not be
+  // the one who asked, and must not have to guess what pressing it sets off.
   return (
     <AddEmailCard>
       <h1 className={headingClass}>
-        Add {preview.data.email} to {preview.data.displayName}'s Hearth account?
+        Add this email to {preview.data.displayName}'s Hearth account?
       </h1>
+      <AddressLine address={preview.data.email} />
       {approve.isError && (
         <p role="alert" className="mb-4 text-[13px] leading-relaxed text-danger">
           {addEmailErrorMessage(approve.error)}
         </p>
       )}
-      {!dead && (
-        <button
-          type="button"
-          onClick={onApprove}
-          disabled={approve.isPending}
-          className={primaryButtonClass}
-        >
-          {approve.isPending ? "Approving…" : "Approve"}
-        </button>
-      )}
+      <button
+        type="button"
+        onClick={onApprove}
+        disabled={approve.isPending}
+        className={primaryButtonClass}
+      >
+        {approve.isPending ? "Approving…" : "Approve"}
+      </button>
+      <p className={`mt-4 ${noteClass}`}>
+        We'll email a link to this address. You choose your password there.
+      </p>
+      <p className={`mt-2 ${noteClass}`}>
+        If you didn't ask for this, close this page. Nothing changes.
+      </p>
     </AddEmailCard>
   );
 }

@@ -28,8 +28,7 @@ const verifiedSchema = z.object({
 
 // A 410 on either page means the same thing, and the server's own wording
 // there is generic, so the page says what to do next instead.
-const DEAD_LINK_MESSAGE =
-  "This link has expired or has already been used. Start again from Settings.";
+const DEAD_LINK_MESSAGE = "This link has expired or has already been used.";
 
 // The answers whose server message is written for the person: the address
 // was taken meanwhile (409), the password was refused (422), too many tries

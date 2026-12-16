@@ -31,7 +31,14 @@ describe("AddEmailApproveScreen", () => {
     renderWithRouter(<AddEmailApproveScreen token="tok/1" />);
 
     expect(
-      await screen.findByText("Add mia@example.com to Mia's Hearth account?"),
+      await screen.findByRole("heading", { name: "Add this email to Mia's Hearth account?" }),
+    ).toBeInTheDocument();
+    expect(screen.getByTestId("email-address")).toHaveTextContent("mia@example.com");
+    expect(
+      screen.getByText("We'll email a link to this address. You choose your password there."),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("If you didn't ask for this, close this page. Nothing changes."),
     ).toBeInTheDocument();
     expect(postCalls(fetchMock)).toHaveLength(0);
     // Nothing but the preview GET, and no session lookup.
@@ -58,9 +65,9 @@ describe("AddEmailApproveScreen", () => {
     fireEvent.click(button);
     fireEvent.click(button);
 
-    expect(
-      await screen.findByText("Check mia@example.com for a link to finish."),
-    ).toBeInTheDocument();
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "Check mia@example.com for a link to finish.",
+    );
     expect(postCalls(fetchMock)).toHaveLength(1);
     expect(captured).toEqual([{ token: "tok" }]);
   });
@@ -69,10 +76,12 @@ describe("AddEmailApproveScreen", () => {
     stubFetchRoutes({ "GET /api/v1/auth/email/approve/tok": expired });
     renderWithRouter(<AddEmailApproveScreen token="tok" />);
     expect(
-      await screen.findByText(
-        "This link has expired or has already been used. Start again from Settings.",
-      ),
+      await screen.findByText("This link has expired or has already been used."),
     ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Go to Settings" })).toHaveAttribute(
+      "href",
+      "/settings#your-sign-in",
+    );
     expect(screen.queryByRole("button", { name: /approve/i })).not.toBeInTheDocument();
   });
 
@@ -85,10 +94,12 @@ describe("AddEmailApproveScreen", () => {
     fireEvent.click(await screen.findByRole("button", { name: /approve/i }));
     await waitFor(() =>
       expect(
-        screen.getByText(
-          "This link has expired or has already been used. Start again from Settings.",
-        ),
+        screen.getByText("This link has expired or has already been used."),
       ).toBeInTheDocument(),
+    );
+    expect(screen.getByRole("link", { name: "Go to Settings" })).toHaveAttribute(
+      "href",
+      "/settings#your-sign-in",
     );
     // A dead link is final: nothing to press again.
     expect(screen.queryByRole("button", { name: /approve/i })).not.toBeInTheDocument();
@@ -109,9 +120,9 @@ describe("AddEmailApproveScreen", () => {
     );
 
     fireEvent.click(screen.getByRole("button", { name: /approve/i }));
-    expect(
-      await screen.findByText("Check mia@example.com for a link to finish."),
-    ).toBeInTheDocument();
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "Check mia@example.com for a link to finish.",
+    );
     expect(postCalls(fetchMock)).toHaveLength(2);
   });
 
@@ -124,7 +135,9 @@ describe("AddEmailApproveScreen", () => {
     });
     const { queryClient } = renderWithRouter(<AddEmailApproveScreen token="tok" />);
     fireEvent.click(await screen.findByRole("button", { name: /approve/i }));
-    await screen.findByText("Check mia@example.com for a link to finish.");
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "Check mia@example.com for a link to finish.",
+    );
 
     await queryClient.refetchQueries({ queryKey: ["add-email-approve-preview", "tok"] });
     await waitFor(() =>
@@ -132,7 +145,7 @@ describe("AddEmailApproveScreen", () => {
         queryClient.getQueryState(["add-email-approve-preview", "tok"])?.status,
       ).toBe("error"),
     );
-    expect(screen.getByText("Check mia@example.com for a link to finish.")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Check mia@example.com for a link to finish.");
     expect(screen.queryByText(/expired or has already been used/)).not.toBeInTheDocument();
   });
 });
