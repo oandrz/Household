@@ -1495,7 +1495,7 @@ rows, and a link redemption writes neither.
 | POST | `/auth/magic-link/consume` | none — the token is the credential. No per-IP limit: it runs no argon2, sends nothing, and the token is 256 bits. The web screen that calls it waits for a click (§5, "Magic link") |
 | POST | `/auth/sign-up` | none, plus a per-IP token bucket (2/hour) and `requireFeature(signups_open)` (global set — no session exists) — always 202, the same silent contract as magic-link |
 | GET | `/auth/sign-up/{token}` | none, plus `requireFeature(signups_open)` — a half-finished sign-up must not be completable once registration closes |
-| POST | `/auth/sign-up/{token}/complete` | none, plus its own per-IP bucket (20 per 15 minutes) and then `requireFeature(signups_open)`, in a group of its own so the limiter sits outermost. `503 BUSY` when the password hasher's queue is full. The body carries `timezone` beside `primaryCurrency`: the browser's IANA zone, required, `422 INVALID_TIMEZONE` when missing or unknown — never replaced with UTC ([ADR 12](adr/0012-one-calendar-per-household.md)) |
+| POST | `/auth/sign-up/{token}/complete` | none, plus its own per-IP bucket (20 per 15 minutes) and then `requireFeature(signups_open)`, in a group of its own so the limiter sits outermost. `503 BUSY` when the password hasher's queue is full (checked first, for both kinds of sign-up). `password` is required for an email sign-up and ignored for a Telegram one, which stores none. The body carries `timezone` beside `primaryCurrency`: the browser's IANA zone, required, `422 INVALID_TIMEZONE` when missing or unknown — never replaced with UTC ([ADR 12](adr/0012-one-calendar-per-household.md)) |
 | POST | `/auth/telegram/start` | none, plus its **own** per-IP token bucket (20/hour), separate from sign-up's, and `requireFeature(telegram_sign_in)` (global set) — takes no body and no identifier, so there is nothing to probe; **`404`** both when no bot is configured and when the flag is off, the same answer any unrouted path gets, so an install without Telegram gives nothing away and the frontend hides the control on that response (§7) |
 | GET | `/auth/telegram` | session · `requireFeature(telegram_sign_in)` · CSRF · **cookie** session (`requireCookieSession`) — one group of five routes carries all four guards, `tl.Use` in that order, including the two reads: `requireCSRF` returns early for `GET`/`HEAD`/`OPTIONS` (`middleware_csrf.go`) so the polling route needs no header and the router needs no second group. This user's own binding — connected (chat, `linkedAt`) or not; a member with no chat bound gets `200 {"connected":false}`, not a `404`, because that is the ordinary case for most members reaching Settings. `Deps.TelegramLink` nil (no bot configured) answers `404`, distinct from `Deps.Telegram` above — the sign-in route and the five link/unlink routes are gated on two different `Deps` fields, wired from the same `cfg.TelegramEnabled()` check in `main.go`, so "no bot" still answers identically on both |
 | POST | `/auth/telegram/link` | same group as the row above — mints a link nonce carrying this session's `user_id`, returns `{id, url, expiresAt}`; **`429`** on the fourth mint inside an hour (`CountMintsSince`, decision 12: per-**user**, table-growth control, not a security one — the session is already authenticated) |
@@ -1907,9 +1907,14 @@ sequenceDiagram
     participant DB as Postgres
 
     B->>S: POST /auth/sign-up/{token}/complete
+    S->>S: hasher queue full? 503 BUSY, before any read
+    S->>S: validate household name, display name,<br/>currency, time zone
     S->>R: ByTokenHash, then TokenLifecycle
-    S->>S: validate household name, display name,<br/>currency, time zone, password
-    S->>S: hash password
+    alt email sign-up
+        S->>S: validate and hash password
+    else Telegram sign-up
+        S->>S: no password: nothing checked, nothing stored
+    end
     S->>R: Provision(...)
     R->>DB: BEGIN
     R->>DB: consume signup (guarded UPDATE, first)
@@ -1960,8 +1965,13 @@ and never neither, enforced by a database `CHECK` (§6) — and `Provision` read
 whichever it finds on the row it is already claiming. Two consequences worth
 stating, because both are the reason this shape was chosen over the obvious one:
 
-- **`SignupService` gained no new dependency and no new branch.** It hands
-  `Provision` a signup id, and the row decides which channel it belongs to.
+- **`SignupService` gained no new dependency, and its only branch is the
+  password.** It hands `Provision` a signup id, and the row decides which
+  channel it belongs to. A Telegram sign-up asks for no password and stores
+  none (`users.password_hash` NULL): the account has no email for a password
+  to be checked against, and adding an email later chooses a new password on
+  the verify page. So the password check runs after the token lookup, which
+  only reads and never spends the token.
   `AuthService` is untouched, `SignupDeps` is unchanged, and all four `Mailer`
   send sites are untouched. That is what "Telegram is a delivery channel, not
   an identity" means in code.

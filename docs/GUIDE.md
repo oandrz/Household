@@ -188,10 +188,11 @@ changes anyone else's access.
   password, so it works even if you have forgotten yours. Use it if a phone
   or laptop is lost, or you think someone else has been using your account.
 
-If you signed up through Telegram and have no email address, the password
-form is not shown (your password cannot sign you in), and Sign out
-everywhere keeps your Telegram chat connected, because it is how you sign
-in.
+If you signed up through Telegram and have no email address, you have no
+password yet, so the password form is not shown (signing up through Telegram
+does not ask for one), and Sign out everywhere keeps your Telegram chat
+connected, because it is how you sign in. To get a password, add an email
+(below): you choose the password while finishing.
 
 ### Add an email to a Telegram account
 

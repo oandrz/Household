@@ -3382,6 +3382,24 @@ to agree on the usual fixture. This is the same shape as the rest of this
 pattern: the walk was derived from a spec whose gap was the missing-data
 case.
 
+**Evidence, 2026-12-16 — the add-email pages passed their walk and still
+confused people on a phone.** The headless walk of "add an email to a
+Telegram-only account" checked every state the spec named and passed. Testers
+using it as people, on phone-width screens, then found what the walk could not:
+the approve page never said what Approve does; the address split mid-word in
+the large heading (`tom.chat.17974222` / `64@example.test`), in the one place
+it has to be read carefully; the used-link page said "Start again from
+Settings" with nothing to press; and the Telegram sign-up form still required
+a password that could never sign anyone in (no email to look it up by, and
+adding an email later sets a new one). Each was "as specified". The lessons:
+a walk scripted from the spec confirms the spec, so walk at the narrowest
+real width and ask of every page "what would a stranger press next?"; and a
+**required field that does nothing is a defect even when it is harmless** —
+the person cannot tell it is pointless, so they stop and wonder, or reuse a
+real password for it. Fixed by dropping the field for Telegram sign-ups (the
+server stores none), giving the address its own line with break points only
+after "@" and ".", and ending every dead end in a full-width button.
+
 ### 14. Literal example data belongs to the seed, not the product
 
 The design mockup was built around one imagined household — Andreas &
