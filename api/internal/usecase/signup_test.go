@@ -457,6 +457,39 @@ func TestSignupComplete(t *testing.T) {
 		}
 	})
 
+	t.Run("a Telegram sign-up needs no password and stores none", func(t *testing.T) {
+		f := newSignupFixture(t)
+		token := f.issueTelegramSignup(t)
+		if _, err := f.svc.Complete(context.Background(), token, "Ade & Kris", "Ade", "SGD", "Asia/Singapore", ""); err != nil {
+			t.Fatalf("Complete: %v", err)
+		}
+		if got := f.signups.lastProvisionPasswordHash(); got != "" {
+			t.Fatalf("password hash = %q, want none for a Telegram sign-up", got)
+		}
+	})
+
+	t.Run("a Telegram sign-up stores no password even when one is sent", func(t *testing.T) {
+		f := newSignupFixture(t)
+		token := f.issueTelegramSignup(t)
+		if _, err := f.svc.Complete(context.Background(), token, "Ade & Kris", "Ade", "SGD", "Asia/Singapore", "correct horse battery"); err != nil {
+			t.Fatalf("Complete: %v", err)
+		}
+		if got := f.signups.lastProvisionPasswordHash(); got != "" {
+			t.Fatalf("password hash = %q, want none for a Telegram sign-up", got)
+		}
+	})
+
+	t.Run("an email sign-up with a short password keeps its link usable", func(t *testing.T) {
+		f := newSignupFixture(t)
+		token := f.issueSignup(t, "founder@example.test", f.clock.Now().Add(usecase.SignupTTL))
+		if _, err := f.svc.Complete(context.Background(), token, "Ade & Kris", "Ade", "SGD", "Asia/Singapore", "elevenchars"); !errors.Is(err, usecase.ErrPasswordTooShort) {
+			t.Fatalf("error = %v, want ErrPasswordTooShort", err)
+		}
+		if _, err := f.svc.Complete(context.Background(), token, "Ade & Kris", "Ade", "SGD", "Asia/Singapore", "a-long-enough-password"); err != nil {
+			t.Fatalf("Complete after a refused password: %v", err)
+		}
+	})
+
 	t.Run("a blank household name is refused before anything is written", func(t *testing.T) {
 		f := newSignupFixture(t)
 		token := f.issueSignup(t, "founder@example.test", f.clock.Now().Add(usecase.SignupTTL))
@@ -582,6 +615,21 @@ func newSignupFixture(t *testing.T) *signupFixture {
 		mailer: mailer, tokens: tokens, clock: clock, log: log,
 		sessionTTL: sessionTTL, baseURL: baseURL,
 	}
+}
+
+// issueTelegramSignup writes a live Telegram sign-up row straight into the
+// double and returns its raw token: a Telegram sign-up is minted by the bot,
+// not by Request, so there is no mail to read the token from.
+func (f *signupFixture) issueTelegramSignup(t *testing.T) string {
+	t.Helper()
+	chatID := int64(4242)
+	f.signups.rows[string(f.tokens.HashToken("tg-token"))] = &signupRow{
+		ID:             "signup-telegram",
+		TelegramChatID: &chatID,
+		CreatedAt:      f.clock.Now(),
+		ExpiresAt:      f.clock.Now().Add(time.Hour),
+	}
+	return "tg-token"
 }
 
 // issueSignup calls Request for email, waits for the async send, and returns

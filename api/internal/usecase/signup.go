@@ -329,23 +329,27 @@ func checkSignupLive(details SignupDetails, now time.Time) error {
 	}
 }
 
-// Complete turns a verified address into a household and signs its owner
-// in. Every validation happens before the hash and before Provision, so a
-// rejected form never consumes the token -- a mistyped password can simply
-// be resubmitted. The session is minted by the same issueSession that
-// SignIn and InviteService.Accept use, so it's indistinguishable from
-// theirs.
+// Complete turns a verified sign-up into a household and signs its owner
+// in. A rejected form never consumes the token: the lookup only reads, and
+// Provision is the one write, so a mistyped password can simply be
+// resubmitted. The session is minted by the same issueSession that SignIn
+// and InviteService.Accept use, so it's indistinguishable from theirs.
+//
+// A Telegram sign-up has no password: password is ignored and nothing is
+// stored. Its account has no email for a password to be checked against,
+// and adding an email later chooses a new password on the verify page, so
+// a password taken here could never sign anyone in. The lookup comes before
+// the password check because the sign-up's kind decides whether there is one.
 func (s *SignupService) Complete(ctx context.Context, token, householdName, displayName,
 	currency, timezone, password string) (SignInResult, error) {
-	// Before the token lookup: see PasswordHasher.Full.
+	// Before the token lookup, for every sign-up: see PasswordHasher.Full. A
+	// Telegram sign-up hashes nothing, but telling the two kinds apart needs
+	// the lookup, and a refused flood must not queue for the database.
 	if s.d.Hasher.Full() {
 		return SignInResult{}, ErrHasherBusy
 	}
 	now := s.d.Clock.Now()
 
-	if err := validatePassword(password); err != nil {
-		return SignInResult{}, err
-	}
 	blueprint, err := NewSignupBlueprint(householdName, displayName, currency, timezone)
 	if err != nil {
 		return SignInResult{}, err
@@ -359,9 +363,11 @@ func (s *SignupService) Complete(ctx context.Context, token, householdName, disp
 		return SignInResult{}, err
 	}
 
-	passwordHash, err := s.d.Hasher.Hash(ctx, password)
-	if err != nil {
-		return SignInResult{}, fmt.Errorf("hash sign-up password: %w", err)
+	passwordHash := ""
+	if details.TelegramChatID == nil {
+		if passwordHash, err = s.hashSignupPassword(ctx, password); err != nil {
+			return SignInResult{}, err
+		}
 	}
 
 	// Provision's guarded UPDATE is the concurrency gate: its answer is
@@ -374,4 +380,16 @@ func (s *SignupService) Complete(ctx context.Context, token, householdName, disp
 
 	return issueSession(ctx, s.d.Sessions, s.d.Tokens, s.d.SessionTTL,
 		provisioned.UserID, provisioned.HouseholdID, now)
+}
+
+// hashSignupPassword checks and hashes an email sign-up's password.
+func (s *SignupService) hashSignupPassword(ctx context.Context, password string) (string, error) {
+	if err := validatePassword(password); err != nil {
+		return "", err
+	}
+	hash, err := s.d.Hasher.Hash(ctx, password)
+	if err != nil {
+		return "", fmt.Errorf("hash sign-up password: %w", err)
+	}
+	return hash, nil
 }
