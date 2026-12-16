@@ -8,10 +8,7 @@ import { FIELD_CONTROL_CLASS } from "../../components/fieldClasses";
 import { useQueryClient } from "@tanstack/react-query";
 import { meQueryKey, useChangePassword, useMe } from "../auth/useAuth";
 import { isPasswordResetOpen } from "../shell/passwordResetWindow";
-
-// How long after arriving we keep re-centring the field while the sections
-// above it finish loading.
-const SETTLE_MS = 3000;
+import { keepInViewUntilSettled } from "./keepInView";
 
 export function ChangePasswordForm() {
   const currentId = useId();
@@ -29,31 +26,13 @@ export function ChangePasswordForm() {
   const nextRef = useRef<HTMLInputElement>(null);
   const arrivedFromBanner = useRouterState({ select: (state) => state.location.hash }) === "change-password";
 
-  // The browser's own jump to #change-password happens before the Settings
-  // sections above this form have loaded, and their late layout pushes the
-  // form back out of view. So focus the field, then keep it centred until the
-  // page stops growing, a few seconds at most, or the person scrolls
-  // themselves.
+  // Arriving from the banner: focus the field and keep it centred while the
+  // page above it loads (see keepInViewUntilSettled).
   useEffect(() => {
     const input = nextRef.current;
     if (!arrivedFromBanner || !windowOpen || !input) return;
     input.focus({ preventScroll: true });
-    const centre = () => input.scrollIntoView({ block: "center" });
-    centre();
-    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(centre);
-    observer?.observe(document.body);
-    const stop = () => {
-      observer?.disconnect();
-      window.clearTimeout(timer);
-      window.removeEventListener("wheel", stop);
-      window.removeEventListener("touchmove", stop);
-      window.removeEventListener("keydown", stop);
-    };
-    const timer = window.setTimeout(stop, SETTLE_MS);
-    window.addEventListener("wheel", stop);
-    window.addEventListener("touchmove", stop);
-    window.addEventListener("keydown", stop);
-    return stop;
+    return keepInViewUntilSettled(input, "center");
     // `windowOpen` is a dependency only so the effect waits for `me` to load;
     // it re-runs when the window closes, but then it does nothing.
   }, [arrivedFromBanner, windowOpen]);
@@ -98,11 +77,11 @@ export function ChangePasswordForm() {
         disconnected. This browser stays signed in.
       </p>
       {change.isError && (
-        <p role="alert" className="text-[11px] text-danger">
+        <p role="alert" className="text-[13px] text-danger">
           {apiErrorMessage(change.error, "Couldn't change your password. Please try again.")}
         </p>
       )}
-      {change.isSuccess && <p className="text-[11px] text-ink">Password changed. Every other device is signed out.</p>}
+      {change.isSuccess && <p className="text-[13px] text-ink">Password changed. Every other device is signed out.</p>}
       <div>
         <button type="submit" disabled={(!windowOpen && current === "") || next === "" || change.isPending}
           className="min-h-11 rounded-lg bg-accent px-4 py-2 text-[13px] font-semibold text-white disabled:cursor-not-allowed disabled:opacity-60 lg:min-h-0">

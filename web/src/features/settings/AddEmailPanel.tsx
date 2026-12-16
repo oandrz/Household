@@ -48,7 +48,7 @@ export function AddEmailPanel() {
         {current === "done" && <p>Done. Sign in with {sentTo} and your new password.</p>}
         {current === "expired" && <p>That request ran out.</p>}
         {status.isError && (
-          <p role="alert" className="text-[11px] text-danger">
+          <p role="alert" className="text-[13px] text-danger">
             {apiErrorMessage(status.error, "Couldn't check on your request. Trying again…")}
           </p>
         )}
@@ -78,7 +78,7 @@ export function AddEmailPanel() {
           onChange={(e) => setEmail(e.target.value)} className={FIELD_CONTROL_CLASS} />
       </Field>
       {start.isError && (
-        <p role="alert" className="text-[11px] text-danger">
+        <p role="alert" className="text-[13px] text-danger">
           {startErrorMessage(start.error)}
         </p>
       )}

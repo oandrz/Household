@@ -76,9 +76,10 @@ describe("AddEmailPanel inside Your sign-in", () => {
     await screen.findByRole("button", { name: "Add email" });
     fillAndSubmit("a@b.com");
 
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Adding an email isn't available right now.",
-    );
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Adding an email isn't available right now.");
+    // Readable on a phone: the same 13px as the rest of Your sign-in.
+    expect(alert.className).toContain("text-[13px]");
   });
 
   // A failed first poll used to stop polling for good and show "approve in
