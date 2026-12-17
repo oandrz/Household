@@ -324,16 +324,74 @@ describe("SignUpCompleteScreen", () => {
     });
     renderWithRouter(<SignUpCompleteScreen token="tok" />);
 
-    await screen.findByText(/telegram/i);
+    const sentence = await screen.findByText(/You're signing up with Telegram\./);
     expect(screen.queryByLabelText("Email")).not.toBeInTheDocument();
+    expect(sentence).toHaveTextContent(
+      "You're signing up with Telegram. Your sign-in links come to that chat. To sign in with an email and password too, add an email in Settings → Your sign-in.",
+    );
+    // No link: the account does not exist yet, so Settings would bounce to
+    // sign-in and the half-filled form would be lost.
+    expect(within(sentence).queryByRole("link")).not.toBeInTheDocument();
+    expect(screen.queryByText(/only way to sign in/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/will not sign you in/i)).not.toBeInTheDocument();
+  });
 
-    // The channel badge alone isn't the point: the account-recovery warning
-    // is. Without an email, Telegram is the only door in, and the password
-    // field on this same screen does not work yet -- matching /telegram/i
-    // above would still pass with this sentence deleted entirely, so pin its
-    // substance directly rather than trust the broader match to cover it.
-    expect(screen.getByText(/only way to sign in/i)).toBeInTheDocument();
-    expect(screen.getByText(/will not sign you in/i)).toBeInTheDocument();
+  it("a Telegram sign-up shows no password field and sends none", async () => {
+    let posted: unknown = null;
+    stubFetchRoutes({
+      "GET /api/v1/auth/sign-up/tok": {
+        status: 200,
+        body: { email: "", channel: "telegram" },
+      },
+      "GET /api/v1/currencies": preview["GET /api/v1/currencies"],
+      "POST /api/v1/auth/sign-up/tok/complete": {
+        status: 200,
+        body: SIGNED_IN,
+        capture: (body: unknown) => {
+          posted = body;
+        },
+      },
+    });
+    renderWithRouter(<SignUpCompleteScreen token="tok" />);
+
+    fireEvent.change(await screen.findByLabelText("Household name"), {
+      target: { value: "Nadia's" },
+    });
+    expect(screen.queryByLabelText("Password")).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Primary currency"), { target: { value: "SGD" } });
+    fireEvent.change(screen.getByLabelText("Your name"), { target: { value: "Nadia" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create household" }));
+
+    await waitFor(() => expect(posted).not.toBeNull());
+    expect(posted).not.toHaveProperty("password");
+  });
+
+  it("an email sign-up still refuses a password under 12 characters", async () => {
+    let posted = false;
+    stubFetchRoutes({
+      ...preview,
+      "POST /api/v1/auth/sign-up/tok/complete": {
+        status: 200,
+        body: SIGNED_IN,
+        capture: () => {
+          posted = true;
+        },
+      },
+    });
+    renderWithRouter(<SignUpCompleteScreen token="tok" />);
+
+    fireEvent.change(await screen.findByLabelText("Household name"), {
+      target: { value: "Ade & Kris" },
+    });
+    fireEvent.change(screen.getByLabelText("Primary currency"), { target: { value: "BRL" } });
+    fireEvent.change(screen.getByLabelText("Your name"), { target: { value: "Ade" } });
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "elevenchars" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create household" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Password must be at least 12 characters.",
+    );
+    expect(posted).toBe(false);
   });
 
   it("still shows the read-only address for an email sign-up", async () => {

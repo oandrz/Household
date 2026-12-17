@@ -72,6 +72,10 @@ type Deps struct {
 	// so an install with no bot gives away nothing about whether the
 	// feature exists.
 	TelegramLink *usecase.TelegramLinkService
+	// EmailClaim lets a Telegram-only account add an email and password. It
+	// is nil when no bot is configured, because the approval travels over the
+	// bot; every route it backs then answers 404, as Telegram's do.
+	EmailClaim *usecase.EmailClaimService
 	// Access serves the household access list (GET /household/access). Like
 	// Admin below, it is never nil in a real deployment -- main.go
 	// constructs it unconditionally, unlike Telegram/TelegramLink above,
@@ -252,6 +256,35 @@ func NewRouter(deps Deps) http.Handler {
 				tl.Post("/telegram/link", handleTelegramLinkStart(deps))
 				tl.Get("/telegram/link/{id}", handleTelegramLinkStatus(deps))
 				tl.Post("/telegram/link/{id}/confirm", handleTelegramLinkConfirm(deps))
+			})
+
+			// Adding an email to a Telegram-only account. The signed-in half
+			// needs a browser session for the same reason connecting a chat
+			// does: a leaked token must not be able to start attaching an
+			// email to the account. Each half has its own limiter instance
+			// so spending one never spends the other.
+			auth.Group(func(ec chi.Router) {
+				now := func() time.Time { return deps.Clock.Now() }
+				startLimit := rateLimitByIP(newIPRateLimiter(emailClaimStartsPerIPPerHour, time.Hour, now))
+				ec.Use(requireSession(deps))
+				ec.Use(householdLimit)
+				ec.Use(requireFeature(deps, domain.FlagTelegramSignIn))
+				ec.Use(requireCSRF)
+				ec.Use(requireCookieSession)
+				ec.With(startLimit).Post("/email/requests", handleEmailClaimStart(deps))
+				ec.Get("/email/requests/{id}", handleEmailClaimStatus(deps))
+			})
+			// Reached from a link in the chat or the mailbox, so there is no
+			// session to check: the single-use token is the credential. The
+			// GETs only read; the POSTs spend the token. The password is
+			// chosen on the verify POST, by whoever holds the mailbox.
+			auth.Group(func(ep chi.Router) {
+				now := func() time.Time { return deps.Clock.Now() }
+				ep.Use(rateLimitByIP(newIPRateLimiter(emailClaimLinksPerIPPerHour, time.Hour, now)))
+				ep.Get("/email/approve/{token}", handleEmailClaimApprovePreview(deps))
+				ep.Post("/email/approve", handleEmailClaimApprove(deps))
+				ep.Get("/email/verify/{token}", handleEmailClaimVerifyPreview(deps))
+				ep.Post("/email/verify", handleEmailClaimVerify(deps))
 			})
 
 			auth.Group(func(g chi.Router) {

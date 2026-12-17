@@ -188,10 +188,41 @@ changes anyone else's access.
   password, so it works even if you have forgotten yours. Use it if a phone
   or laptop is lost, or you think someone else has been using your account.
 
-If you signed up through Telegram and have no email address, the password
-form is not shown (your password cannot sign you in), and Sign out
-everywhere keeps your Telegram chat connected, because it is how you sign
-in.
+If you signed up through Telegram and have no email address, you have no
+password yet, so the password form is not shown (signing up through Telegram
+does not ask for one), and Sign out everywhere keeps your Telegram chat
+connected, because it is how you sign in. To get a password, add an email
+(below): you choose the password while finishing.
+
+### Add an email to a Telegram account
+
+If you signed up through Telegram (or were let in through a Telegram invite),
+your account has no email address, so Telegram is the only way in. You can add
+an email and a password so you can also sign in on the web.
+
+1. Go to **Settings → Your sign-in**. Under "Add an email so you can sign in
+   without Telegram", type the email and press **Add email**. You don't choose
+   a password yet: that comes in step 3.
+2. Hearth's bot sends a link to your Telegram chat. Open it, check the address
+   it shows, and press **Approve**. The link works for 15 minutes. If you did
+   not ask for this, ignore the message and use **Sign out everywhere**, which
+   cancels the request.
+3. Hearth emails that address a second link. Open it, check the address and the
+   account name it shows, type a new password (12 to 256 characters) and press
+   **Finish**. It works for an hour. If you type a password that is too short,
+   fix it and press **Finish** again: the link still works. If the address
+   already belongs to another account, the email says so instead of giving you
+   a link; nothing has changed.
+4. The bot tells your chat the email was added. Every browser is signed out
+   (including the one you started in) and your API tokens stop working, but your
+   Telegram chat stays connected. Sign in with your email and the new password.
+
+The panel in Settings shows where you are: waiting for Telegram, waiting for
+your email, done or expired. "Start again" is always there. You can start three
+times an hour. Anyone who steals your browser session cannot do this: the chat
+has to approve the address, and the password is only chosen from the emailed
+link, so a thief can't add their own address and can't choose the password for
+yours.
 
 ---
 

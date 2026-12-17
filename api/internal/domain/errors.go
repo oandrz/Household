@@ -518,4 +518,28 @@ var (
 	// nothing about the *link*, only about the tapper's own chat, which they
 	// could already learn by sending /start with no payload.
 	ErrChatAlreadyBound = errors.New("this telegram chat already belongs to an account")
+
+	// ErrEmailAlreadySet is a request to add an email to an account that
+	// already has one.
+	ErrEmailAlreadySet = errors.New("this account already has an email address")
+
+	// ErrEmailTaken is an email that belongs to another account. It is
+	// never shown to the person asking: it is how the finishing step reads
+	// internally.
+	ErrEmailTaken = errors.New("that email address belongs to another account")
+
+	// ErrEmailNotPlausible is an address that fails the loose format check.
+	ErrEmailNotPlausible = errors.New("that does not look like an email address")
+
+	// ErrNoTelegramChat is a request to add an email from an account with no
+	// Telegram chat to approve it in.
+	ErrNoTelegramChat = errors.New("this account has no telegram chat")
+
+	// ErrEmailClaimsRateLimited bounds how many email requests one member can
+	// start in an hour. Table growth and mail volume, not a security control.
+	ErrEmailClaimsRateLimited = errors.New("too many email requests")
+
+	// ErrTelegramUnreachable is the approval message failing to reach the
+	// chat, so the request was closed instead of left waiting.
+	ErrTelegramUnreachable = errors.New("could not reach the telegram chat")
 )

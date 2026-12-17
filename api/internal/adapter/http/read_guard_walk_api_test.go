@@ -45,12 +45,18 @@ func TestReadRoutesRejectALimitedMember(t *testing.T) {
 		// exists, so there is no caller to refuse.
 		"GET /api/v1/auth/sign-up/{token}": true,
 		"GET /api/v1/currencies":           true,
+		// Public, pre-auth: the add-email pages read these from a link in
+		// the chat or the mailbox; the link's token is the credential.
+		"GET /api/v1/auth/email/approve/{token}": true,
+		"GET /api/v1/auth/email/verify/{token}":  true,
 		// The caller's own identity and their own credentials. Both are
 		// user-scoped: neither shows another member's rows.
 		"GET /api/v1/auth/me":                 true,
 		"GET /api/v1/auth/tokens":             true,
 		"GET /api/v1/auth/telegram":           true,
 		"GET /api/v1/auth/telegram/link/{id}": true,
+		// The caller's own email request; another member's answers 404.
+		"GET /api/v1/auth/email/requests/{id}": true,
 		// Needed household-wide: names, roles and spaces feed pickers on
 		// every screen. The member list empties each email for a limited
 		// caller (TestMemberListWithholdsEmailsFromALimitedMember).

@@ -82,6 +82,12 @@ func TestOwnerOnlyRoutesRejectALimitedMember(t *testing.T) {
 		// rather than 403 when Telegram is not configured -- the same 404
 		// any unrouted path gets -- regardless of who is signed in.
 		"POST /api/v1/auth/telegram/start": true,
+		// Token-authenticated like the sign-up routes: no caller identity.
+		"POST /api/v1/auth/email/approve": true,
+		"POST /api/v1/auth/email/verify":  true,
+		// A Telegram-only member is often a limited one, and the request
+		// changes only their own account: ownership has nothing to do with it.
+		"POST /api/v1/auth/email/requests": true,
 		// Any signed-in member, owner or not, may end their own session --
 		// ownership has nothing to do with signing yourself out.
 		"POST /api/v1/auth/sign-out": true,

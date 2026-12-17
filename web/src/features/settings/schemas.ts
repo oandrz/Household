@@ -150,6 +150,22 @@ export const telegramLinkStatusSchema = z.object({
 });
 export type TelegramLinkStatus = z.infer<typeof telegramLinkStatusSchema>;
 
+// POST /auth/email/requests answers 202 with the request to poll.
+// approveExpiresAt is when the Telegram approval stops working.
+export const emailClaimStartSchema = z.object({
+  id: z.string(),
+  email: z.string(),
+  approveExpiresAt: z.string(),
+});
+export type EmailClaimStart = z.infer<typeof emailClaimStartSchema>;
+
+// GET /auth/email/requests/{id}. A closed set the server owns, parsed as an
+// enum so an unknown value fails loudly instead of rendering no branch.
+export const emailClaimStatusSchema = z.object({
+  status: z.enum(["awaiting_chat", "awaiting_email", "done", "expired"]),
+});
+export type EmailClaimStatus = z.infer<typeof emailClaimStatusSchema>;
+
 // GET /household/access (access_handlers.go). An owner gets every member's
 // rows, a limited member only their own -- the server decides, so this
 // schema has no notion of role. chatUsername is "" when Telegram sent none.

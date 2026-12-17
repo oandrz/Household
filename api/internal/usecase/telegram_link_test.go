@@ -124,6 +124,31 @@ func TestConfirmRefusesWhenTheMemberAlreadyHasAChat(t *testing.T) {
 	}
 }
 
+// Adding an email to a Telegram-only account is approved in its bound chat
+// (EmailClaimService). That approval means something only if a stolen
+// browser session cannot first swap in a chat of its own. This refusal is
+// what stops it; don't loosen it without re-reading ADR 15.
+func TestConfirmRefusesASecondChatSoAStolenSessionCannotSwapTheChatThatApprovesAnEmail(t *testing.T) {
+	svc, doubles := newTelegramLinkService(t)
+	doubles.users.addTelegramOnly("user-3")
+	doubles.accounts.bind(720, "user-3")                    // the owner's chat
+	start, err := svc.Start(context.Background(), "user-3") // the thief's session
+	if err != nil {
+		t.Fatalf("Start() = %v, want nil", err)
+	}
+	doubles.links.redeem(start.ID, 721, "thief") // the thief's chat
+
+	if _, err := svc.Confirm(context.Background(), "user-3", start.ID); !errors.Is(err, domain.ErrTelegramAlreadyLinked) {
+		t.Fatalf("Confirm = %v, want domain.ErrTelegramAlreadyLinked", err)
+	}
+	if id, _ := doubles.accounts.ByChatID(context.Background(), 720); id != "user-3" {
+		t.Fatal("the owner's chat is no longer bound")
+	}
+	if _, err := doubles.accounts.ByChatID(context.Background(), 721); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("the thief's chat lookup = %v, want unbound", err)
+	}
+}
+
 // TestConfirmRacingItsOwnEarlierConfirmReturnsTheSameBinding covers the
 // double-click / two-tabs-polling-one-link race: pre-checks see nothing
 // bound, but by the time Create reaches the database, the same user's
@@ -289,6 +314,22 @@ func TestUnlinkRefusesAnAccountWithNoEmail(t *testing.T) {
 	}
 	if id, _ := doubles.accounts.ByChatID(context.Background(), 709); id != "user-3" {
 		t.Fatal("the binding was removed; that account would have no way back in")
+	}
+}
+
+// The other half of keeping the approving chat in place: a stolen session
+// cannot unlink the chat of an account with no email (and then link its
+// own). EmailClaimService relies on this until the email is written.
+func TestUnlinkRefusesANoEmailAccountSoTheChatThatApprovesAnEmailStays(t *testing.T) {
+	svc, doubles := newTelegramLinkService(t)
+	doubles.users.addTelegramOnly("user-3")
+	doubles.accounts.bind(722, "user-3")
+
+	if err := svc.Unlink(context.Background(), "user-3"); !errors.Is(err, domain.ErrTelegramUnlinkWouldLockOut) {
+		t.Fatalf("Unlink() = %v, want domain.ErrTelegramUnlinkWouldLockOut", err)
+	}
+	if id, _ := doubles.accounts.ByChatID(context.Background(), 722); id != "user-3" {
+		t.Fatal("the approving chat was unlinked")
 	}
 }
 

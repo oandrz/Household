@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/url"
 	"sort"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -102,7 +103,7 @@ func (t *seqTokens) failNext(err error) { t.failNextErr = err }
 
 type userDouble struct {
 	byID    map[string]usecase.StoredUser
-	byEmail map[string]string // email -> id
+	byEmail map[string]string // lower-cased email -> id; see emailKey
 	n       int
 
 	// byEmailCalls counts ByEmail invocations. RequestMagicLink must call it
@@ -132,10 +133,14 @@ func newUserDouble() *userDouble {
 	return &userDouble{byID: map[string]usecase.StoredUser{}, byEmail: map[string]string{}}
 }
 
+// emailKey folds case the way users.email's citext column does, so
+// "Me@Example.com" finds the account registered as "me@example.com".
+func emailKey(email string) string { return strings.ToLower(email) }
+
 func (d *userDouble) put(u usecase.StoredUser) {
 	d.byID[u.ID] = u
 	if u.Email != "" {
-		d.byEmail[u.Email] = u.ID
+		d.byEmail[emailKey(u.Email)] = u.ID
 	}
 }
 
@@ -144,7 +149,7 @@ func (d *userDouble) ByEmail(_ context.Context, email string) (usecase.StoredUse
 	if d.log != nil {
 		d.log.record("Users.ByEmail")
 	}
-	id, ok := d.byEmail[email]
+	id, ok := d.byEmail[emailKey(email)]
 	if !ok {
 		return usecase.StoredUser{}, domain.ErrNotFound
 	}
@@ -240,7 +245,7 @@ func (d *userDouble) CreateWithMembership(ctx context.Context, email, passwordHa
 func (d *userDouble) rollback(user domain.User) {
 	delete(d.byID, user.ID)
 	if user.Email != "" {
-		delete(d.byEmail, user.Email)
+		delete(d.byEmail, emailKey(user.Email))
 	}
 }
 
@@ -1597,14 +1602,17 @@ type mailerDouble struct {
 	invites                []sentMail
 	signupLinks            []signupMail
 	existingAccountNotices []signupMail
+	emailVerifications     []sentMail
+	emailInUseNotices      []string
 	failNext               error
 	panicNext              string
 
 	// sendErr, unlike failNext, is not one-shot: it stays armed until
 	// cleared, mirroring a relay down for the rest of the test. It gates
-	// only the two sign-up sends -- SendSignupLink and
-	// SendSignupForExistingAccount -- since failNext already covers
-	// SendMagicLink's one-shot case.
+	// the sends made off the request path by a goroutine -- the two sign-up
+	// sends and the two email-claim sends (SendEmailVerification,
+	// SendEmailAlreadyInUse) -- but not SendMagicLink, whose one-shot case
+	// failNext already covers.
 	sendErr error
 
 	sent chan struct{}
@@ -1706,14 +1714,43 @@ func (d *mailerDouble) SendSignupForExistingAccount(_ context.Context, to, signI
 	return nil
 }
 
-// failEverySend arms sendErr: every subsequent SendSignupLink and
-// SendSignupForExistingAccount call returns err instead of recording a
-// sent mail, until cleared. It models a relay that stays down for the
-// rest of the test, so nothing here clears it.
+func (d *mailerDouble) SendEmailVerification(_ context.Context, to, name, url string) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	defer d.signalSent()
+	if d.sendErr != nil {
+		return d.sendErr
+	}
+	d.emailVerifications = append(d.emailVerifications, sentMail{To: to, Name: name, URL: url})
+	return nil
+}
+
+func (d *mailerDouble) SendEmailAlreadyInUse(_ context.Context, to string) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	defer d.signalSent()
+	if d.sendErr != nil {
+		return d.sendErr
+	}
+	d.emailInUseNotices = append(d.emailInUseNotices, to)
+	return nil
+}
+
+// failEverySend arms sendErr: every subsequent sign-up and email-claim send
+// returns err instead of recording a sent mail, until cleared. It models a
+// relay that stays down for the rest of the test, so nothing here clears it.
 func (d *mailerDouble) failEverySend(err error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.sendErr = err
+}
+
+// emailClaimMail is a mutex-guarded copy of the two email-claim sends, for a
+// test that has already drained the matching sent signals.
+func (d *mailerDouble) emailClaimMail() (verifications []sentMail, inUseNotices []string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return append([]sentMail(nil), d.emailVerifications...), append([]string(nil), d.emailInUseNotices...)
 }
 
 // signalSent must be called with mu held. The channel is large enough
@@ -4079,6 +4116,8 @@ var _ usecase.TelegramAccountRepository = (*telegramAccountRepoDouble)(nil)
 // synchronously on the request path.
 type telegramSenderDouble struct {
 	sentTo map[int64]string // chatID -> most recently sent text
+	calls  int              // every SendMessage attempt, failed or not
+	err    error            // when set, SendMessage fails with it and records nothing
 }
 
 func newTelegramSenderDouble() *telegramSenderDouble {
@@ -4086,6 +4125,10 @@ func newTelegramSenderDouble() *telegramSenderDouble {
 }
 
 func (d *telegramSenderDouble) SendMessage(_ context.Context, chatID int64, text string) error {
+	d.calls++
+	if d.err != nil {
+		return d.err
+	}
 	d.sentTo[chatID] = text
 	return nil
 }

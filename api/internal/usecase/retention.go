@@ -33,6 +33,7 @@ type RetentionDeps struct {
 	Signups       Pruner
 	LoginAttempts Pruner
 	TelegramLinks Pruner
+	EmailClaims   Pruner
 	MagicLinks    Pruner
 	Invites       Pruner
 	APITokens     Pruner
@@ -54,6 +55,7 @@ type PruneCounts struct {
 	Signups       int64
 	LoginAttempts int64
 	TelegramLinks int64
+	EmailClaims   int64
 	MagicLinks    int64
 	Invites       int64
 	APITokens     int64
@@ -85,6 +87,7 @@ func (s *RetentionService) Prune(ctx context.Context, olderThan time.Duration) (
 		{"signups", s.d.Signups, &counts.Signups},
 		{"login attempts", s.d.LoginAttempts, &counts.LoginAttempts},
 		{"telegram link requests", s.d.TelegramLinks, &counts.TelegramLinks},
+		{"email claims", s.d.EmailClaims, &counts.EmailClaims},
 		{"magic links", s.d.MagicLinks, &counts.MagicLinks},
 		{"invites", s.d.Invites, &counts.Invites},
 		{"api tokens", s.d.APITokens, &counts.APITokens},

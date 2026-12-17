@@ -75,4 +75,51 @@ describe("YourSignInPanel", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Sign out everywhere" }));
     expect(screen.getByText(/Your Telegram chat stays connected, because it is how you sign in\./)).toBeInTheDocument();
   });
+
+  describe("arriving from a link to #your-sign-in", () => {
+    // jsdom may not define scrollIntoView; restore exactly the previous state.
+    const proto = Element.prototype as unknown as { scrollIntoView?: unknown };
+    const hadScroll = Object.prototype.hasOwnProperty.call(proto, "scrollIntoView");
+    const originalScroll = proto.scrollIntoView;
+    afterEach(() => {
+      if (hadScroll) proto.scrollIntoView = originalScroll;
+      else delete proto.scrollIntoView;
+    });
+
+    it("scrolls Your sign-in into view when the URL asks for it", async () => {
+      const scroll = vi.fn();
+      Element.prototype.scrollIntoView = scroll;
+      stubFetchRoutes({ "GET /api/v1/auth/me": { status: 200, body: meFixture() } });
+      const { container } = renderWithRouter(<YourSignInPanel />, "/settings#your-sign-in");
+      await screen.findByRole("button", { name: "Sign out everywhere" });
+      const panel = container.querySelector("#your-sign-in");
+      expect(panel).not.toBeNull();
+      await waitFor(() => expect(scroll.mock.contexts).toContain(panel));
+    });
+
+    it("does not scroll without the hash", async () => {
+      const scroll = vi.fn();
+      Element.prototype.scrollIntoView = scroll;
+      stubFetchRoutes({ "GET /api/v1/auth/me": { status: 200, body: meFixture() } });
+      renderWithRouter(<YourSignInPanel />, "/settings");
+      await screen.findByRole("button", { name: "Sign out everywhere" });
+      expect(scroll).not.toHaveBeenCalled();
+    });
+  });
+
+  it("errors in Your sign-in are 13px", async () => {
+    stubFetchRoutes({
+      "GET /api/v1/auth/me": { status: 200, body: meFixture() },
+      "POST /api/v1/auth/password": {
+        status: 403,
+        body: { error: { code: "CURRENT_PASSWORD_WRONG", message: "That isn't your current password." } },
+      },
+    });
+    renderWithRouter(<YourSignInPanel />, "/settings");
+    await screen.findByLabelText("Current password");
+    fillPasswords("typo", "new-password-456");
+    const alert = await screen.findByRole("alert");
+    expect(alert.className).toContain("text-[13px]");
+    expect(alert.className).not.toContain("text-[11px]");
+  });
 });

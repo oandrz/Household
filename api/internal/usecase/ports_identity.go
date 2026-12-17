@@ -165,8 +165,9 @@ type APITokenRepository interface {
 // AccessRevoker cuts off every way a person can act as themselves, at once:
 // every session (an admin grant lives on its session row and goes with it),
 // every API token, every unused magic link (marked used), every Telegram
-// link request still open (expired), and the Telegram chat binding unless
-// chat is KeepChat.
+// link request still open (expired), every open email claim (closed, so its
+// emailed link is dead), and the Telegram chat binding unless chat is
+// KeepChat.
 //
 // All of it happens in one transaction: on error nothing was revoked, so the
 // caller can truthfully say nothing changed. It is idempotent. A new kind of

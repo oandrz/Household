@@ -161,6 +161,7 @@ func run(args []string) error {
 			Signups:       postgres.NewSignupRepo(db),
 			LoginAttempts: loginAttempts,
 			TelegramLinks: postgres.NewTelegramLinkRepo(db),
+			EmailClaims:   postgres.NewEmailClaimRepo(db),
 			MagicLinks:    postgres.NewMagicLinkRepo(db),
 			Invites:       postgres.NewInviteRepo(db),
 			APITokens:     postgres.NewAPITokenRepo(db),
@@ -549,9 +550,9 @@ func runUnlockAdmin(ctx context.Context, users usecase.UserRepository,
 // by the service before anything is deleted.
 func runPrune(ctx context.Context, retention *usecase.RetentionService, olderThan time.Duration) error {
 	counts, err := retention.Prune(ctx, olderThan)
-	fmt.Printf("Pruned %d signups, %d login attempts, %d Telegram link requests, %d magic links, "+
+	fmt.Printf("Pruned %d signups, %d login attempts, %d Telegram link requests, %d email claims, %d magic links, "+
 		"%d expired invites, %d spent API tokens and %d spent sessions older than %d days.\n",
-		counts.Signups, counts.LoginAttempts, counts.TelegramLinks, counts.MagicLinks, counts.Invites,
+		counts.Signups, counts.LoginAttempts, counts.TelegramLinks, counts.EmailClaims, counts.MagicLinks, counts.Invites,
 		counts.APITokens, counts.Sessions, int(olderThan.Hours()/24))
 	return err
 }

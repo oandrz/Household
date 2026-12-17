@@ -323,7 +323,7 @@ export function useCompleteSignUp() {
       displayName: string;
       primaryCurrency: string;
       timezone: string;
-      password: string;
+      password?: string;
     }): Promise<Me> => {
       const { token, ...request } = vars;
       return fetchAndParse(

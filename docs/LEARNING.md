@@ -2042,6 +2042,20 @@ Three things about running those mutation checks that cost time:
   a filter or a tie-break, pick the fixture so the rule *without* that detail
   gives a different answer, and prove it with a one-line mutation. Pattern
   21's lesson again.
+- **A test for "these two branches are indistinguishable" passes while the
+  branches differ, unless it pins every read and every stored field on both
+  sides** (adding an email to a Telegram-only account). The first parity
+  tests compared only the address lookup and the HTTP response. A reviewer
+  found two regressions that would have passed them: moving the account read
+  so it happens on only one branch, and storing a verify token on the
+  taken-address branch. Both are visible to a caller (timing, and a mail that
+  can later be finished) and neither changes the response body. A third
+  lesson: a mutation that broke parity was caught only by the usecase test.
+  The HTTP test that compared two response bodies stayed green, because the
+  bodies were never what differed. **What would have caught it sooner:** for
+  an "answer the same way" rule, write the test against the repository
+  doubles and assert the same calls and the same stored columns on both
+  branches. Then break each one on purpose.
 
 ### 3. The simulated environment lied
 
@@ -2662,10 +2676,22 @@ different component, after it was already written down here once.
   filter about a name without changing DNS, send the request to the box's IP
   with the name attached: `curl --resolve name:80:<ip> http://name/`.
 
+- **The dev stack served the old build, so the walk tested old code**
+  (adding an email to a Telegram-only account). On the colima stack, `air`
+  and `vite` watch a mounted tree and did not pick up the branch's changes:
+  the new route answered 404 and the new page said "Page not found" until the
+  `api` and `web` containers were restarted. Migrations also applied only
+  through the compose `migrate` service, not by restarting the API. Nothing
+  looked broken; it looked like a bug in the new code. **What would have
+  caught it sooner:** before a walk, hit one route that only the new build
+  has and confirm it is not a 404. If it is, restart the containers and run
+  the migrate service first.
+
 ### 4. Guards scoped to the wrong interval
 
 Three times, a fix closed the reported sequence and left the class open. Each
 time a reviewer found it by building a probe rather than reading the diff.
+The last bullet is the same mistake made the first time round, not in a fix.
 
 - Clearing an error **on mode change** could not cancel an error that arrived
   *after* the change — an abandoned request settling later rendered on a screen
@@ -2687,6 +2713,17 @@ time a reviewer found it by building a probe rather than reading the diff.
   by anchoring the relevant comparison to `today` explicitly rather than to
   whatever month the caller happened to be walking, with a test for each
   that only distinguishes the two months when they actually differ.
+
+- **The sign-out ran one commit too late, 2026-12-15** (adding an email to a
+  Telegram-only account). Finishing wrote `users.email` in one transaction and
+  then signed every session out in a second. In between, the account had an
+  email, so `TelegramLinkService.Unlink` stopped refusing, and a session
+  stolen earlier was still alive to unlink the chat and link its own. The
+  guard (sign everyone out) was right; the interval it covered started one
+  commit after the moment it had to cover. Fixed by revoking sessions and API
+  tokens inside the transaction that writes the email
+  (`EmailClaimRepository.Complete`), with a Postgres test that no session or
+  token survives `Complete` even when `RevokeAccess` is never called.
 
 **Ask what interval the guard actually covers, and what can arrive outside it.**
 
@@ -2867,6 +2904,18 @@ output.
   lifecycle switch, not inside or after it** — a lifecycle check's whole job
   is to distinguish states, and running it first hands a caller exactly the
   distinction the earlier refusal exists to deny them.
+
+- **The leak moved from the response to a later read** (adding an email to
+  a Telegram-only account). The first design closed the taken-address row at
+  approve time. The approve response was the same on both branches, but the
+  Settings status poll would have said "expired" for a taken address and
+  "waiting" for a free one. That is the same oracle, read from a different
+  endpoint. A reviewer caught it reading the design, before any code. Now
+  both branches leave the row approved with no verify token, and the status
+  endpoint answers `awaiting_email` for either. **Lesson:** for an endpoint
+  that must "answer the same way", list every later read of the state it
+  writes (status polls, list pages, the next step's lookups), not only its own
+  response.
 
 **Ask what a caller can measure, not what it is told:** status, body, timing,
 number of round trips, whether an email arrived — and how much of it.
@@ -3365,6 +3414,24 @@ rule ("has the real guard run on this?") rather than two counts that happen
 to agree on the usual fixture. This is the same shape as the rest of this
 pattern: the walk was derived from a spec whose gap was the missing-data
 case.
+
+**Evidence, 2026-12-16 — the add-email pages passed their walk and still
+confused people on a phone.** The headless walk of "add an email to a
+Telegram-only account" checked every state the spec named and passed. Testers
+using it as people, on phone-width screens, then found what the walk could not:
+the approve page never said what Approve does; the address split mid-word in
+the large heading (`tom.chat.17974222` / `64@example.test`), in the one place
+it has to be read carefully; the used-link page said "Start again from
+Settings" with nothing to press; and the Telegram sign-up form still required
+a password that could never sign anyone in (no email to look it up by, and
+adding an email later sets a new one). Each was "as specified". The lessons:
+a walk scripted from the spec confirms the spec, so walk at the narrowest
+real width and ask of every page "what would a stranger press next?"; and a
+**required field that does nothing is a defect even when it is harmless** —
+the person cannot tell it is pointless, so they stop and wonder, or reuse a
+real password for it. Fixed by dropping the field for Telegram sign-ups (the
+server stores none), giving the address its own line with break points only
+after "@" and ".", and ending every dead end in a full-width button.
 
 ### 14. Literal example data belongs to the seed, not the product
 
@@ -5111,6 +5178,26 @@ like it was closed by one milestone's own fix.
   one (a session) can do to obtain it.** If the session can mint or redirect
   the credential, the credential proves nothing beyond the session.
 
+- **The chat approved an address, and the password rode along, 2026-12-15**
+  (adding an email to a Telegram-only account). The whole design existed to
+  stop a stolen browser session from adding a way in: the chat approves the
+  address, then the mailbox confirms it. Both proofs were real. But the
+  request also carried the **password**, typed in Settings by whoever held the
+  session. So a thief could ask to add the *owner's own* address with the
+  *thief's* password; the owner would see a familiar address in the chat,
+  approve it, finish from their own mailbox, and give the account a password
+  the thief knew. The approve page showed only the address, so the chat had
+  consented to the address and nothing else. Every test was green, the spec
+  and the ADR said "a stolen session cannot do this", and the per-task reviews
+  agreed; only the **final whole-branch review** caught it, by asking what
+  else the approved request carried. Fixed by moving the password to the
+  verify page (Start takes `{email}` only, `email_claims` has no password
+  column), with `TestAStolenSessionCannotChooseThePassword` and an HTTP test
+  that a password sent to Start does not sign in. What would have caught it
+  sooner: **when an approval step confirms one field, list every other field
+  the request carries. Each of them is unapproved.** Either show it to the
+  approver or take it later, from someone who has proved more.
+
 **When a check passes, ask what it actually proved, and about whom.** "This
 chat is bound" proved a binding exists, not that one person is on the other
 end of it. "This token is valid" proved the invite is real, not that this
@@ -5944,9 +6031,34 @@ route with a missing guard has no second line of defence.
   reachable around the API, which refuses such a zone on both writes that
   set one. It is written down here because the first person to meet it
   will be looking at a household that cannot open anything.
+- **One database constraint, many callers** (adding an email to a
+  Telegram-only account). Sign-up, invite-accept and the new finish step can
+  all hit the `users_email_key` unique violation. Mapping that violation to a
+  new, more specific error everywhere would have changed what sign-up and
+  invite-accept answer. The fix joins the new sentinel with the old one in
+  `translate.go`, so every existing caller still matches the old error. Only
+  the one handler that needs the specific code maps it. **Before changing a
+  shared translation, grep every caller of the error it produces.**
+- **A public "finish" link must not clear the browser's cookies.** The page
+  can be opened in a browser that is signed in as a different household
+  member, and "finish" has no business signing that person out. Finishing
+  revokes the account's sessions on the server, and the page leaves the
+  browser's own cookies alone. The old Settings tab then lands on sign-in on
+  its next request, which is the right place for it.
 
 ### Frontend
 
+- **A success screen was replaced by "link expired" after it succeeded**
+  (adding an email to a Telegram-only account, 2026-12-15). The approve and
+  verify pages checked the preview query's error before the mutation's
+  success, and the preview refetched on window focus once it went stale. But
+  pressing the button spends the token, so the refetch answered 410 and the
+  page swapped "Done" for "This link has expired". Fixed by rendering the
+  success branch first and reading the preview once (`staleTime: Infinity`,
+  no focus refetch, no retry). The test forces the refetch through the
+  `QueryClient`, because a focus event no longer triggers it. **A GET that
+  describes a single-use token goes dead the moment the token is used; never
+  let it outrank the result of using it.**
 - **A mutation must invalidate every cache its endpoint writes to, not every
   cache its own feature owns.** Bills' `useMarkPaid`/`useUndoPayment`
   invalidated only the bills keys — but `POST /bills/{id}/pay` writes a real
@@ -8232,21 +8344,27 @@ no test suite can hold.
 4. If it touches the browser, open a browser and walk it as a first-time
    user would, not only against criteria the spec wrote down — a 15-of-15
    walk scripted from the spec still missed the spec's own wrong decision,
-   a silent navigation gap and unexamined hardcoded copy (pattern 13).
+   a silent navigation gap and unexamined hardcoded copy (pattern 13). First
+   confirm the running build is the new one: hit a route only your change
+   adds (pattern 3, last instance).
 5. If the new capability is gated on an identity binding, ask which
    *existing* population can acquire that binding today, and which cannot —
    not only whether the code behind the binding works once held. A test
    suite that fabricates the binding as fixture setup will never surface an
    account type the product itself has no door for (pattern 15, eighth
    instance).
-6. If it accepts caller input, ask what a caller can measure.
+6. If it accepts caller input, ask what a caller can measure — including
+   on every later read of the state it writes (pattern 6).
    And if it works out a date ("today", "this month", "this year"), ask
    whose calendar: the household's. On the server that is `Scope.Today`
    (or `domain.TodayIn` at a new edge), never a clock read. In the browser
    it is `lib/householdDate.ts` with `useHouseholdZone()`, never
    `new Date()`'s own components.
 7. If it writes twice, ask what happens when the second write fails.
-8. Add what you learned to this file.
-9. `git status` before you push. A file you created and never `git add`ed
+8. If a person approves something (a chat link, a confirm screen), list
+   every field the request carries besides the one they were shown. Each of
+   those is unapproved (pattern 25, the add-email password).
+9. Add what you learned to this file.
+10. `git status` before you push. A file you created and never `git add`ed
    is present for every local check and absent from the commit — CI is the
    first thing that reads what you actually pushed.

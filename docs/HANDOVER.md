@@ -10,6 +10,27 @@ in three months or someone new.
 
 ## 1. Where things stand
 
+> **A Telegram-only account can add an email and password. Built and reviewed
+> on branch `feat/add-email-to-telegram-account`, 2026-12-15. Not merged,
+> not deployed, and not yet walked in a real browser against a real bot.**
+> Settings → Your sign-in shows "Add an email" for an account with no email.
+> The bot sends an approve link to the account's chat, then a mailed link
+> opens a page where the person chooses the password and finishes (six routes
+> under `/auth/email/`, table `email_claims`, migration `00028`). The chat
+> approves first and the password is chosen only from the mailbox, so a stolen
+> browser session cannot do it or pick the password
+> ([ADR 15](adr/0015-adding-an-email-needs-the-chats-approval.md)).
+> Finishing signs out every browser and deletes API tokens (inside the
+> transaction that writes the email) but keeps the chat.
+> **Next:** the local walks are done (including the verify page's password
+> field); what is left is a walk with `HearthOinkBot` or the dev bot and a real chat (never add a sender
+> that logs message text: approve links must not reach a log), sign in with
+> the new password, then flip the row in `docs/FEATURE_TRACKER.md` from 🟡 to
+> ✅. The migration runs on deploy; nothing to configure.
+> **Do not loosen** `TelegramLinkService.Confirm`'s already-linked refusal or
+> `Unlink`'s no-email refusal without reading ADR 15: the feature depends on
+> both.
+
 > **Production mail goes through Resend, and a link sign-in can set a new
 > password. Merged as #112 (`9979647`) and deployed 2026-11-30; the email
 > cut-over is done.** The production Compose file no longer runs

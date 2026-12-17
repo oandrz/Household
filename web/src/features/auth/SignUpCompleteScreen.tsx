@@ -150,7 +150,8 @@ function CompleteSignUpForm({
       setValidationError("Enter your name.");
       return;
     }
-    if (password.length < 12) {
+    // Only an email sign-up has a password; see the Telegram sentence below.
+    if (channel === "email" && password.length < 12) {
       setValidationError("Password must be at least 12 characters.");
       return;
     }
@@ -168,7 +169,7 @@ function CompleteSignUpForm({
         displayName: trimmedDisplayName,
         primaryCurrency: currency,
         timezone: timeZone,
-        password,
+        ...(channel === "email" ? { password } : {}),
       },
       {
         // The cookies are already set and the me cache is seeded (see
@@ -314,54 +315,55 @@ function CompleteSignUpForm({
             // someone forgot to fill in, so this tells the person what
             // proved their identity instead of pretending there's an address.
             //
-            // The second sentence exists because of a real gap: without an
-            // email on the account, the password below has nowhere to be
-            // checked against (GetUserByEmail is WHERE email = $1, and NULL
-            // never matches) and there is no "forgot password" link to send.
-            // Telegram is the only door in until that account gains an
-            // email address -- see docs/FEATURE_TRACKER.md.
+            // A Telegram sign-up asks for no password: the account has no
+            // email for one to be checked against, and adding an email later
+            // chooses a new password on the verify page. The last sentence
+            // says where that happens. Not a link: the account does not exist
+            // yet, so Settings would bounce to sign-in and lose this form.
             <p className="text-xs text-label">
-              You are signing up with Telegram. Your sign-in links come to
-              that chat. Telegram is the only way to sign in for now — the
-              password below is saved for later but will not sign you in
-              yet.
+              You're signing up with Telegram. Your sign-in links come to that
+              chat. To sign in with an email and password too, add an email in
+              Settings → Your sign-in.
             </p>
           )}
         </div>
 
-        <div className="flex flex-col gap-1.5">
-          <div className="flex items-baseline justify-between">
-            <label htmlFor="sign-up-password" className="text-xs font-semibold text-label">
-              Password
-            </label>
-            {/* The design says "At least 10 characters"; the backend has
-                always enforced 12 (and MapDomainError already answers
-                "Password must be at least 12 characters" on a rejected
-                request), so the hint here says what the backend actually
-                requires rather than what the design happened to draw. */}
-            <div className="text-[11.5px] text-muted">At least 12 characters</div>
-          </div>
-          <input
-            id="sign-up-password"
-            type="password"
-            autoComplete="new-password"
-            required
-            minLength={12}
-            maxLength={256}
-            value={password}
-            onChange={(event) => setPassword(event.target.value)}
-            className="rounded-lg border border-hairline bg-card px-3.5 py-2.5 text-[13.5px]"
-          />
-          {inlineErrorMessage && (
-            <div
-              role="alert"
-              className="mt-px flex items-start gap-1.5 text-xs leading-snug text-danger"
-            >
-              <span className="font-bold">!</span>
-              <span>{inlineErrorMessage}</span>
+        {channel === "email" && (
+          <div className="flex flex-col gap-1.5">
+            <div className="flex items-baseline justify-between">
+              <label htmlFor="sign-up-password" className="text-xs font-semibold text-label">
+                Password
+              </label>
+              {/* The design says "At least 10 characters"; the backend has
+                  always enforced 12 (and MapDomainError already answers
+                  "Password must be at least 12 characters" on a rejected
+                  request), so the hint here says what the backend actually
+                  requires rather than what the design happened to draw. */}
+              <div className="text-[11.5px] text-muted">At least 12 characters</div>
             </div>
-          )}
-        </div>
+            <input
+              id="sign-up-password"
+              type="password"
+              autoComplete="new-password"
+              required
+              minLength={12}
+              maxLength={256}
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+              className="rounded-lg border border-hairline bg-card px-3.5 py-2.5 text-[13.5px]"
+            />
+          </div>
+        )}
+
+        {inlineErrorMessage && (
+          <div
+            role="alert"
+            className="mt-px flex items-start gap-1.5 text-xs leading-snug text-danger"
+          >
+            <span className="font-bold">!</span>
+            <span>{inlineErrorMessage}</span>
+          </div>
+        )}
 
         <button
           type="submit"

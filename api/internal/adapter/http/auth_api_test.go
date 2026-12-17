@@ -185,6 +185,13 @@ var publicRoutes = map[string]bool{
 	// (telegram_handlers.go's doc comment) -- the same answer any unrouted
 	// path gets, which this walk would otherwise flag as a missing 401 guard.
 	"POST /api/v1/auth/telegram/start": true,
+	// Adding an email: opened from a link in the chat or the mailbox, so
+	// the single-use token is the credential and there is no session. They
+	// answer 404 when no bot is configured.
+	"GET /api/v1/auth/email/approve/{token}": true,
+	"POST /api/v1/auth/email/approve":        true,
+	"GET /api/v1/auth/email/verify/{token}":  true,
+	"POST /api/v1/auth/email/verify":         true,
 }
 
 // TestEveryProtectedRouteRejectsAnUnauthenticatedCaller walks the real,
@@ -290,6 +297,9 @@ func TestEveryMutatingRouteRequiresCSRF(t *testing.T) {
 		// Structurally pre-CSRF, same as the sign-up routes above -- there
 		// is no session yet to fixate before one exists.
 		"POST /api/v1/auth/telegram/start": true,
+		// Token-authenticated, no session to fixate (see publicRoutes).
+		"POST /api/v1/auth/email/approve": true,
+		"POST /api/v1/auth/email/verify":  true,
 	}
 
 	routes, ok := env.router.(chi.Routes)
@@ -601,7 +611,7 @@ func TestSignUpPreviewAndComplete(t *testing.T) {
 	t.Run("a short password is 422", func(t *testing.T) {
 		rec := env.do(http.MethodPost, "/api/v1/auth/sign-up/"+token+"/complete", map[string]string{
 			"householdName": "Ade & Kris", "displayName": "Ade", "primaryCurrency": "SGD",
-			"password": "short",
+			"timezone": "Asia/Singapore", "password": "short",
 		})
 		assertErrorResponse(t, rec, http.StatusUnprocessableEntity, "PASSWORD_TOO_SHORT")
 	})
@@ -867,5 +877,37 @@ func TestSignInRefusesABodyThatIsNotDeclaredJSON(t *testing.T) {
 	env.router.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("JSON sign-in status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+}
+
+// A Telegram sign-up asks for no password: the account has no email for one
+// to be checked against, and adding an email later chooses a new one. The
+// form sends no password key at all, and nothing is stored.
+func TestATelegramSignUpCompletesWithNoPasswordAndStoresNone(t *testing.T) {
+	env := newTestEnv(t)
+	raw := "telegram-signup-token"
+	if _, err := env.db.Pool().Exec(context.Background(),
+		`INSERT INTO signups (email, telegram_chat_id, token_hash, expires_at)
+		 VALUES (NULL, 777001, $1, now() + interval '1 hour')`,
+		env.tokens.HashToken(raw)); err != nil {
+		t.Fatalf("insert telegram signup: %v", err)
+	}
+
+	rec := env.do(http.MethodPost, "/api/v1/auth/sign-up/"+raw+"/complete", map[string]string{
+		"householdName": "Nadia's", "displayName": "Nadia", "primaryCurrency": "SGD",
+		"timezone": "Asia/Singapore",
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("complete = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+
+	var hashIsNull bool
+	if err := env.db.Pool().QueryRow(context.Background(),
+		`SELECT u.password_hash IS NULL FROM users u
+		 JOIN telegram_accounts t ON t.user_id = u.id WHERE t.chat_id = 777001`).Scan(&hashIsNull); err != nil {
+		t.Fatalf("read user: %v", err)
+	}
+	if !hashIsNull {
+		t.Fatal("a Telegram sign-up stored a password hash, want none")
 	}
 }

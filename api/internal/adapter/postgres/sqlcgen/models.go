@@ -157,6 +157,20 @@ type Category struct {
 	CreatedAt   pgtype.Timestamptz
 }
 
+type EmailClaim struct {
+	ID               pgtype.UUID
+	UserID           pgtype.UUID
+	Email            string
+	ApproveTokenHash []byte
+	ApproveExpiresAt pgtype.Timestamptz
+	ApprovedAt       pgtype.Timestamptz
+	VerifyTokenHash  []byte
+	VerifyExpiresAt  pgtype.Timestamptz
+	CompletedAt      pgtype.Timestamptz
+	ClosedAt         pgtype.Timestamptz
+	CreatedAt        pgtype.Timestamptz
+}
+
 type FeatureFlag struct {
 	Key       string
 	Enabled   bool

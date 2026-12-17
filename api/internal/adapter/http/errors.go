@@ -63,6 +63,9 @@ func decodeJSONBody(w http.ResponseWriter, r *http.Request, dest any) bool {
 //   - POST /auth/password carries two passwords, each up to 256 bytes,
 //     which JSON escaping can push past 1 KiB. Caller:
 //     access_reset_handlers.go's maxChangePasswordBodyBytes.
+//   - POST /auth/email/verify carries a token and a password up to 256
+//     bytes, which JSON escaping can push past 1 KiB. Caller:
+//     email_claim_handlers.go, reusing maxChangePasswordBodyBytes.
 //
 // Every other route keeps using the tighter default via decodeJSONBody
 // above.
@@ -1241,6 +1244,41 @@ var domainErrorResponses = []domainErrorResponse{
 		status:    http.StatusConflict,
 		code:      "CHAT_ALREADY_BOUND",
 		message:   "That Telegram account joined another household. Get a new link.",
+	},
+	// domain.ErrEmailTaken has no row here, deliberately: the users_email_key
+	// translation joins it into every duplicate address, so a row ahead of
+	// ErrAlreadyExists would change what sign-up and invite-accept answer.
+	// handleEmailClaimVerify, the one place the address may be named, maps
+	// it itself.
+	{
+		sentinels: []error{domain.ErrEmailAlreadySet},
+		status:    http.StatusConflict,
+		code:      "EMAIL_ALREADY_SET",
+		message:   "This account already has an email address.",
+	},
+	{
+		sentinels: []error{domain.ErrEmailNotPlausible},
+		status:    http.StatusUnprocessableEntity,
+		code:      "EMAIL_NOT_VALID",
+		message:   "Enter a valid email address.",
+	},
+	{
+		sentinels: []error{domain.ErrNoTelegramChat},
+		status:    http.StatusConflict,
+		code:      "NO_TELEGRAM_CHAT",
+		message:   "Connect Telegram first: it approves this change.",
+	},
+	{
+		sentinels: []error{domain.ErrEmailClaimsRateLimited},
+		status:    http.StatusTooManyRequests,
+		code:      "EMAIL_CLAIM_RATE_LIMITED",
+		message:   "Too many attempts. Try again in an hour.",
+	},
+	{
+		sentinels: []error{domain.ErrTelegramUnreachable},
+		status:    http.StatusServiceUnavailable,
+		code:      "TELEGRAM_UNREACHABLE",
+		message:   "We couldn't reach your Telegram chat. Try again in a minute.",
 	},
 	{
 		// Every service meaning a genuine, nameable conflict already

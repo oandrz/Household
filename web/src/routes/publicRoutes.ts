@@ -15,11 +15,13 @@
 // genuinely reachable with no session -- the sign-in screen checking "is
 // someone already signed in", the invite screen checking "are you signed in as
 // someone else". "/sign-in" covers /sign-in and /sign-in/magic; "/invite/"
-// covers /invite/$token; "/sign-up" covers /sign-up and /sign-up/$token.
+// covers /invite/$token; "/sign-up" covers /sign-up and /sign-up/$token;
+// "/account/email/" covers the approve and verify pages reached from links.
 export const PUBLIC_ROUTE_PREFIXES = [
   "/sign-in",
   "/invite/",
   "/sign-up",
+  "/account/email/",
 ] as const;
 
 // PRE_AUTH_API_PREFIXES names the request paths a 401 must never react to.
@@ -33,6 +35,12 @@ export const PUBLIC_ROUTE_PREFIXES = [
 // one prefix. /api/v1/currencies is here because the sign-up form's currency
 // select fetches it before any session exists.
 //
+// Only /api/v1/auth/email/approve and /api/v1/auth/email/verify are listed for
+// adding an email -- the two public link endpoints. Never add
+// "/api/v1/auth/email" itself: the list is matched with startsWith, so it
+// would also swallow 401s from the signed-in /api/v1/auth/email/requests
+// routes, and a dead session there would go unnoticed.
+//
 // GET /api/v1/auth/me is deliberately absent: that is the exact endpoint whose
 // 401 the handler exists to react to. A screen that is reachable pre-auth but
 // still calls useMe() is a different problem, solved by PUBLIC_ROUTE_PREFIXES
@@ -43,4 +51,6 @@ export const PRE_AUTH_API_PREFIXES = [
   "/api/v1/auth/sign-up",
   "/api/v1/invites/",
   "/api/v1/currencies",
+  "/api/v1/auth/email/approve",
+  "/api/v1/auth/email/verify",
 ] as const;
