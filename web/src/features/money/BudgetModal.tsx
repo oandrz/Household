@@ -52,8 +52,11 @@ const categoriesWithArchivedResponseSchema = z.object({
   categories: z.array(fullCategorySchema),
 });
 
-// The dialog's one error line. A refused field points here with
-// aria-describedby, so a screen reader reads the reason on arriving there.
+// The dialog's one error line. It sits directly under the field Save refused,
+// so the reason is never out of sight of the cursor, or at the dialog's foot
+// when the server refused a write and no field is to blame. A refused field
+// points here with aria-describedby, so a screen reader reads the reason on
+// arriving there.
 const ERROR_ID = "budget-modal-error";
 
 // What the error line says, and -- when Save's own checks refused a field
@@ -229,6 +232,13 @@ function BudgetModalForm({
 
   const incomeInvalid = error?.fieldId === INCOME_FIELD_ID;
 
+  // Removing the refused row takes its message with it: the message lives
+  // under that row, and nothing else would be left pointing at the problem.
+  function handleRemoveRow(rowKey: string) {
+    if (invalidFieldOf(rowKey) !== null) setError(null);
+    removeRow(rowKey);
+  }
+
   function handleIncomeChange(value: string) {
     clearErrorFor(INCOME_FIELD_ID);
     setIncomeInput(value);
@@ -328,6 +338,11 @@ function BudgetModalForm({
             aria-describedby={incomeInvalid ? ERROR_ID : undefined}
             className={incomeInvalid ? FIELD_CONTROL_INVALID_CLASS : FIELD_CONTROL_CLASS}
           />
+          {incomeInvalid && (
+            <p id={ERROR_ID} role="alert" className="text-xs leading-snug text-danger">
+              {error.message}
+            </p>
+          )}
         </Field>
 
         {awaitingIncome && incomeBlank && (
@@ -372,6 +387,7 @@ function BudgetModalForm({
               row={row}
               invalidField={invalidFieldOf(row.key)}
               errorId={ERROR_ID}
+              errorMessage={invalidFieldOf(row.key) !== null && error ? error.message : null}
               onRename={(name) => {
                 clearErrorFor(nameFieldId(row.key));
                 renameRow(row.key, name);
@@ -381,7 +397,7 @@ function BudgetModalForm({
                 capRow(row.key, capInput);
               }}
               onToggleArchive={() => toggleArchiveRow(row.key)}
-              onRemove={() => removeRow(row.key)}
+              onRemove={() => handleRemoveRow(row.key)}
             />
           ))}
         </div>
@@ -430,7 +446,7 @@ function BudgetModalForm({
           )}
         </Field>
 
-        {error !== null && (
+        {error !== null && error.fieldId === null && (
           <p id={ERROR_ID} role="alert" className="text-xs leading-snug text-danger">
             {error.message}
           </p>

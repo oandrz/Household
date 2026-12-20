@@ -683,6 +683,8 @@ describe("BudgetModal", () => {
       expect(diningCap).toHaveAttribute("aria-invalid", "true");
       expect(diningCap).toHaveAttribute("aria-describedby", alert.id);
       expect(alert.id).not.toBe("");
+      // Directly under the refused row's line, not at the dialog's foot.
+      expect(screen.getByTestId("budget-modal-row-cat-2").nextElementSibling).toBe(alert);
       expect(diningCap).toHaveClass("border-danger-border");
       expect(diningCap).not.toHaveClass("border-hairline");
       expect(Element.prototype.scrollIntoView).toHaveBeenCalledWith({ block: "center" });
@@ -713,6 +715,9 @@ describe("BudgetModal", () => {
       await waitFor(() => expect(income).toHaveFocus());
       expect(income).toHaveAttribute("aria-invalid", "true");
       expect(income).toHaveAttribute("aria-describedby", alert.id);
+      // Inside the income field's own container, right under the input.
+      expect(income.parentElement).toContainElement(alert);
+      expect(income.nextElementSibling).toBe(alert);
       expect(mutatingCalls(fetchMock)).toEqual([]);
 
       fireEvent.change(income, { target: { value: "5000" } });
@@ -746,6 +751,42 @@ describe("BudgetModal", () => {
       fireEvent.change(income, { target: { value: "6000" } });
       expect(diningCap).toHaveAttribute("aria-invalid", "true");
       expect(screen.getByRole("alert")).toHaveTextContent('Enter a cap for "Dining out" as a number, or leave it blank for 0.');
+    });
+
+    it("clears the message when the refused row is removed", async () => {
+      renderModal({ initial: TWO_ROWS });
+
+      await screen.findByLabelText("Expected income");
+      fireEvent.change(document.getElementById(capFieldId("cat-2")) as HTMLInputElement, { target: { value: "-5" } });
+      fireEvent.click(screen.getByRole("button", { name: "Save budget" }));
+      await screen.findByRole("alert");
+
+      const diningRow = screen.getByTestId("budget-modal-row-cat-2");
+      fireEvent.click(within(diningRow).getByRole("button", { name: "Remove" }));
+
+      expect(screen.queryByTestId("budget-modal-row-cat-2")).not.toBeInTheDocument();
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    });
+
+    it("keeps a server error with no field to blame at the dialog's foot", async () => {
+      renderModal(undefined, {
+        [`PUT /api/v1/budgets/${MONTH}`]: {
+          status: 500,
+          body: { error: { code: "INTERNAL", message: "Something broke on our side." } },
+        },
+      });
+
+      await screen.findByLabelText("Expected income");
+      const saveButton = screen.getByRole("button", { name: "Save budget" });
+      fireEvent.click(saveButton);
+
+      const alert = await screen.findByRole("alert");
+      expect(alert).toHaveAttribute("id", "budget-modal-error");
+      expect(screen.getByTestId("budget-modal-row-cat-1").parentElement).not.toContainElement(alert);
+      expect(screen.getByLabelText("Expected income").parentElement).not.toContainElement(alert);
+      // The line just above Cancel and Save.
+      expect(alert.nextElementSibling).toContainElement(saveButton);
+      expect(document.querySelectorAll('[aria-invalid="true"]')).toHaveLength(0);
     });
   });
 });
