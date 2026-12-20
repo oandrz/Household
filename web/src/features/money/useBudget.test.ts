@@ -32,6 +32,7 @@ const julyResponse = {
   byPerson: [{ membershipId: "member-1", name: "Andreas", spentMinor: 15000 }],
   excludedNoRate: 0,
   overCount: 0,
+  uncategorisedSpentMinor: 0,
   rolledOverAt: null,
   rolloverGoalId: null,
   rolloverAmountMinor: null,

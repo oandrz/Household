@@ -42,6 +42,9 @@ export const BUDGET_COPY = {
   // can't pick it again" across the app.
   archivedMarker: "(archived)",
   overMarker: "· over",
+  // The Categories card's last row: spend saved with no category, so the
+  // rows add up to Spent.
+  uncategorised: "Uncategorised",
 
   spendingByPerson: "Spending by person",
   byPersonEmpty: "No spending logged this month yet. Each person's share shows here once there is.",

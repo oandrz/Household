@@ -5424,6 +5424,27 @@ the code is not evidence until checked against it):
   breakdown can quietly stop reconciling with the number above it, and nothing
   short of summing the rows and comparing catches that** — the same shape as
   pattern 5's silent partial success, on a read path instead of a write.
+- **The same defect, a second time, on the Categories card (2026-12-20).**
+  The Bills fix above removed the payer guard from `ByPerson` and left the
+  matching guard on `byCategory` in place, with a comment calling it
+  deliberate because "Categories has no uncategorised row for a transaction
+  to land in". So an expense saved with no category counted in Spent and in
+  no category row. On screen the category rows came to S$5,193.50 under a
+  Spent of S$5,194.50, with nothing saying where the S$1.00 went. No test
+  caught it. A persona tester did, by adding up the rows by hand. Fixed by
+  giving that spend somewhere to land: `spendTally.uncategorised`, carried
+  out as `BudgetMonthView.UncategorisedSpent` and `uncategorisedSpentMinor`,
+  and drawn as a last "Uncategorised" row with no cap, no bar and never
+  "over" (`TestBudgetMonthCategoryRowsPlusUncategorisedEqualSpent`, and the
+  frontend test that reads every row's figure off the screen and adds them
+  up). **When you fix one breakdown of a total, check every other breakdown
+  of the same total in the same loop.** A comment that explains why one
+  breakdown is allowed to drop part of the total is the defect, written
+  down. Siblings checked at the time: Cashflow's sum lines check themselves
+  against money out (`ReconcileCashflowMonth` hides them on a mismatch);
+  `MonthSummary` and the Overview budget card show a total with no parts;
+  the digest's "running hot" list (`nudge.go`) only lists capped categories
+  and claims no total.
 - **A "day" is a date, and a zoned instant is not one (2026-10-01).** The
   obvious way to give a household its own today is `now.In(zone)`. It is
   wrong here, and the tests would not all have said so. Hearth's date rules
@@ -6378,6 +6399,17 @@ route with a missing guard has no second line of defence.
   what the code actually does — and "two expressions that are supposed to
   agree" (here, two fallbacks for the same missing-name case) is exactly the
   kind of pair a single shared variable removes the chance of drifting.
+- **Open item: "Import last month" can put a cap back on an archived
+  category (2026-12-20).** The saved-budget rule is that loading a saved
+  budget never puts a cap on a category archived since it was saved: the
+  line is dropped and listed under "Archived since this was saved".
+  "Import last month" does not follow that rule. `BudgetPage.tsx` passes
+  `prevMonthBudget.lines` straight into `BudgetModal`, so a category
+  archived since last month comes in as an archived row and keeps its cap
+  if the household saves. This is existing behaviour the owner did not ask
+  to change, so it was left alone on the saved-budgets branch. Decide it on
+  its own: either Import follows the saved-budget rule, or the difference
+  is written down as intended.
 - Task 14 shipped `BudgetModal.tsx` and marked "Edit budget (modal)" ✅ in
   `FEATURE_TRACKER.md` with the prose "a household can create and edit a
   budget end to end now" — but the only things that ever opened the modal

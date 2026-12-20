@@ -398,7 +398,12 @@ export function BudgetPage() {
               <div className="mb-[18px] flex items-baseline justify-between">
                 <h2 className="text-sm font-semibold text-ink">{BUDGET_COPY.categories}</h2>
               </div>
-              <BudgetCategoryGrid categories={data.categories} currency={data.currency} symbol={symbol} />
+              <BudgetCategoryGrid
+                categories={data.categories}
+                uncategorisedSpentMinor={data.uncategorisedSpentMinor}
+                currency={data.currency}
+                symbol={symbol}
+              />
             </div>
 
             <div className="flex flex-col gap-4">

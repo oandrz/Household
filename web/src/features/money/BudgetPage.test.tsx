@@ -82,6 +82,7 @@ function budgetFixture(overrides: Partial<BudgetMonthResponse> = {}): BudgetMont
     ],
     excludedNoRate: 0,
     overCount: 1,
+    uncategorisedSpentMinor: 0,
     rolledOverAt: null,
     rolloverGoalId: null,
     rolloverAmountMinor: null,
@@ -245,6 +246,59 @@ describe("BudgetPage", () => {
     const archivedRow = rows.find((row) => row.textContent?.includes("Old hobby"));
     expect(archivedRow).toBeDefined();
     expect(within(archivedRow!).getByTestId("budget-category-archived")).toHaveTextContent("(archived)");
+  });
+
+  // Spend saved with no category belongs to no category row, so without a
+  // row of its own the Categories card adds up to less than Spent with
+  // nothing on screen saying why.
+  it("shows an Uncategorised row with the spend and no cap when uncategorised spend is above zero", async () => {
+    renderPage(budgetFixture({ uncategorisedSpentMinor: 100 }));
+
+    const rows = await screen.findAllByTestId("budget-category-row");
+    const uncategorised = rows.find((row) => row.textContent?.includes("Uncategorised"));
+    expect(uncategorised).toBeDefined();
+    expect(uncategorised).toHaveTextContent("S$1.00");
+    // No cap figure, no progress bar and never "over": it has no cap to
+    // measure against.
+    expect(uncategorised).not.toHaveTextContent("/");
+    expect(uncategorised).not.toHaveTextContent("over");
+    expect(uncategorised!.querySelector("[style]")).toBeNull();
+    // Not part of Budgeted.
+    expect(screen.getByTestId("budget-stat-budgeted")).toHaveTextContent("S$5,200.00");
+  });
+
+  it("shows no Uncategorised row when there is none", async () => {
+    renderPage(budgetFixture({ uncategorisedSpentMinor: 0 }));
+
+    const rows = await screen.findAllByTestId("budget-category-row");
+    expect(rows).toHaveLength(3);
+    expect(screen.queryByText("Uncategorised")).not.toBeInTheDocument();
+  });
+
+  // Reads each row's spent figure off the screen and adds them up, the way a
+  // household checking the card would. An archived category with no cap
+  // still shows its spend: the grid renders every category the server sends.
+  it("has category rows plus the Uncategorised row that add up to Spent", async () => {
+    renderPage(
+      budgetFixture({
+        categories: [
+          { categoryId: "cat-1", name: "Groceries", archived: false, capMinor: 320000, spentMinor: 300000, over: false },
+          { categoryId: "cat-2", name: "Dining out", archived: false, capMinor: 180000, spentMinor: 200000, over: true },
+          { categoryId: "cat-3", name: "Old hobby", archived: true, capMinor: 0, spentMinor: 19350, over: false },
+        ],
+        uncategorisedSpentMinor: 100,
+        spentMinor: 519450,
+      }),
+    );
+
+    expect(await screen.findByTestId("budget-stat-spent")).toHaveTextContent("S$5,194.50");
+    const rows = await screen.findAllByTestId("budget-category-row");
+    expect(rows).toHaveLength(4);
+    const total = rows.reduce((sum, row) => {
+      const spent = within(row).getByTestId("budget-category-spent").textContent ?? "";
+      return sum + Number(spent.replace(/\D/g, ""));
+    }, 0);
+    expect(total).toBe(519450);
   });
 
   it("renders spending-by-person rows with names and formatted totals", async () => {

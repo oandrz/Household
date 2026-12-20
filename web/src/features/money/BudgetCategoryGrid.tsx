@@ -1,8 +1,8 @@
-// The Categories card: one row per budget line with a spent/cap bar, the
-// design's "over" styling, and an archived marker for a line whose category
-// has since been archived (budgetSchemas.ts's own comment on why archived
-// categories still render here -- history stays true even after the
-// category stops being offered for new caps).
+// The Categories card: one row per expense category the server sends, with a
+// spent/cap bar, the design's "over" styling, and an archived marker for a
+// category archived since (history stays true even after the category stops
+// being offered for new caps). Spend saved with no category gets one last
+// row, so the rows always add up to Spent.
 import { BUDGET_COPY } from "./budgetCopy";
 import { formatMoney } from "./formatMoney";
 import type { BudgetMonthResponse } from "./budgetSchemas";
@@ -41,7 +41,7 @@ function CategoryRow({
           )}
         </span>
         <span className={`tabular ${category.over ? "font-semibold text-danger" : "text-muted"}`}>
-          {formatMoney(category.spentMinor, currency, symbol)} /{" "}
+          <span data-testid="budget-category-spent">{formatMoney(category.spentMinor, currency, symbol)}</span> /{" "}
           {formatMoney(category.capMinor, currency, symbol)}
           {category.over && ` ${BUDGET_COPY.overMarker}`}
         </span>
@@ -61,12 +61,37 @@ function CategoryRow({
   );
 }
 
+// Spend with no category has no cap to measure against, so this row shows
+// the figure alone: no "/ cap", no bar, never "over".
+function UncategorisedRow({
+  spentMinor,
+  currency,
+  symbol,
+}: {
+  spentMinor: number;
+  currency: string;
+  symbol?: string;
+}) {
+  return (
+    <div data-testid="budget-category-row" className="flex flex-col gap-1.5">
+      <div className="flex items-baseline justify-between gap-2 text-[13px]">
+        <span className="text-ink">{BUDGET_COPY.uncategorised}</span>
+        <span className="tabular text-muted">
+          <span data-testid="budget-category-spent">{formatMoney(spentMinor, currency, symbol)}</span>
+        </span>
+      </div>
+    </div>
+  );
+}
+
 export function BudgetCategoryGrid({
   categories,
+  uncategorisedSpentMinor,
   currency,
   symbol,
 }: {
   categories: CategoryLine[];
+  uncategorisedSpentMinor: number;
   currency: string;
   symbol?: string;
 }) {
@@ -75,6 +100,9 @@ export function BudgetCategoryGrid({
       {categories.map((category) => (
         <CategoryRow key={category.categoryId} category={category} currency={currency} symbol={symbol} />
       ))}
+      {uncategorisedSpentMinor > 0 && (
+        <UncategorisedRow spentMinor={uncategorisedSpentMinor} currency={currency} symbol={symbol} />
+      )}
     </div>
   );
 }
