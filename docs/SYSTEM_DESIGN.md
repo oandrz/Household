@@ -14,7 +14,8 @@ turns an account's balance from a copy of its opening figure into a real
 sum; Budget — an envelope per category with pace, built directly on
 Transactions' own month totals, plus the category management (rename,
 create, archive) the design folds into its Edit-budget modal rather than a
-dedicated screen; Goals — a savings target with an optional date, its
+dedicated screen, and saved budgets — named sets of caps a household reuses
+for any month, which the design does not draw (§5, "Saved budgets"); Goals — a savings target with an optional date, its
 progress kept as a contributions ledger rather than an account balance, and
 the manual move that finally gives Budget's unspent money somewhere to go;
 and Bills — a household's recurring fixed costs on a one-off, monthly,
@@ -746,6 +747,7 @@ graph TD
         Category["CategoryService — seeds the starter<br/>set on first read; create, rename, archive"]
         Transaction["TransactionService — MonthSummary<br/>converts then adds, like Account"]
         Budget["BudgetService — Month, Save, History,<br/>RollOver; RollOver moves a closed<br/>month's Remaining into a goal, once"]
+        BudgetPreset["BudgetPresetService — saved budgets:<br/>List, Create, Replace, Rename, Delete.<br/>Shares Budget's amount checks; never<br/>writes a month"]
         Cashflow["CashflowService — Page reads every<br/>transaction once, then folds months, grey rules<br/>and the light in domain/. Confirm/Unconfirm<br/>mark a month 'looks right'"]
         Goal["GoalService — composes the whole<br/>Goals screen in one List call, one<br/>card in View; a contribution moves<br/>no real money"]
         Bill["BillService — MarkPaid/UndoPayment write<br/>into TransactionRepository through<br/>BillRepository, not TransactionService;<br/>View builds one bill the way List does"]
@@ -865,6 +867,20 @@ because an overstated guarantee is the one that stops being maintained. A servic
 would have had them in this process first, which is the thing the design
 refuses (spec decision 7).
 
+**`BudgetPresetService` is a second budget service rather than five more
+methods on `BudgetService`.** A saved budget is a plan with a name; a budget
+month is a record of what a month was given. Describing one service that
+owned both would need the word "and". The two must still agree on what a
+valid cap is, so they share the same two helpers in `usecase/budget.go`,
+`validateBudgetAmounts` (not negative, within `domain.MaxAmountMinor`, no
+duplicate category) and `buildBudgetLines` (caps become `Money` in the
+household's primary currency). It holds three ports: `BudgetPresetRepository`
+(§3), `HouseholdUsage` for the 200-per-household cap (ADR 13), checked
+before a create only, and `HouseholdRepository` for the primary currency.
+**It never writes a month, and nothing calls it to.** Using a saved budget
+is the browser filling Edit budget and the ordinary `PUT /budgets/{month}`
+saving it (§5), so a month never holds a reference back to a saved budget.
+
 **Two rules that shape everything else:**
 
 - No `pgx`, `chi` or other infrastructure type escapes the adapter layer. A
@@ -930,6 +946,7 @@ in one file.
 | `CategoryRepository` | `adapter/postgres` | Twelfth. `List` respects `sort_order`, the order the design draws rather than alphabetical; `EnsureSeeded` is idempotent under two concurrent first requests through one `INSERT ... ON CONFLICT DO NOTHING` against `UNIQUE(household_id, name)`, never a read-then-write. Budget grows it with `Create`, `Rename` and `SetArchived` — a category is referenced by transactions and budget lines, so it archives rather than deletes, the same reasoning `accounts.archived_at` already uses for a different table; `sort_order`'s own concurrent-create window is a known, accepted, cosmetic tie (see `docs/LEARNING.md`) |
 | `TransactionRepository` | `adapter/postgres` | Thirteenth. Keyset-paged `List` (a cursor is the last row's date and id, not an offset); `Update` never merges a patch — `TransactionService` turns a partial `PATCH` into a complete `domain.Transaction` first; `MonthTotals` returns rows rather than a SQL `SUM`, because a sum is only correct within one currency and the FX conversion lives in the service, not the repository |
 | `BudgetRepository` | `adapter/postgres` | Fourteenth. `Get` returns `domain.ErrNotFound` for an unbudgeted month, which the service turns into the empty state, not an error; `Upsert` replaces one household-month wholesale in a single transaction — parent row upserted on `(household_id, month)`, every existing line deleted, every new line inserted, category ownership validated first — never a merge, so a category the caller left out of the payload is unambiguously gone after the call; `History` returns the closed months in range that actually have a budget row, never zero-filled; `RollOverToGoal` writes a `goal_contributions` row **and** stamps `budgets.rolled_over_at`/`rollover_goal_id` in one transaction — the stamp is a conditional `UPDATE ... WHERE rolled_over_at IS NULL`, so a second concurrent call finds no row to update and answers `ErrRolloverAlreadyDone` rather than writing a second contribution (§5) |
+| `BudgetPresetRepository` | `adapter/postgres` (`budget_preset_repo.go`) | Unnumbered; added 2026-12-20 for saved budgets. `List` (newest created first, lines inline, an empty slice for none), `Get`, `Create`, `Replace`, `Rename`, `Delete`, every one scoped by `householdID`, so another household's id is `domain.ErrNotFound`, never that household's row. `Create` and `Replace` write the preset and its lines in one transaction; `Replace` deletes and rewrites the lines wholesale, never merging, the same contract as `BudgetRepository.Upsert`, and checks line categories before looking the preset up (a foreign category is `domain.ErrBudgetCategoryUnknown` even when the preset is missing too). The unique index on `(household_id, lower(name))` surfaces as `domain.ErrBudgetPresetNameTaken`, so "Normal month" and "normal month" collide. `Delete` cascades to the lines and touches no month: months copy a preset's lines and never refer back to it |
 | `GoalRepository` | `adapter/postgres` | Fifteenth. `List`/`Get` return each goal's stored fields plus the one figure only SQL can cheaply supply — the summed `contributed` — leaving percent, status and required-monthly to `domain.` arithmetic in the service; `Create` writes the goal and, when a starting balance is given, its opening contribution in one transaction, so a goal with a missing opening contribution cannot exist; `DeleteContribution` clears a rolled-over month's stamp in the same transaction as the delete when the row being removed is that month's rollover (§5). The port's own doc comment carries a warning no other repository needs: `goal_contributions.household_id` has no database-level constraint tying it to its own `goal_id`'s household, so every method that reads or writes a contribution filters by `household_id` **and** `goal_id` together, never by contribution id alone |
 | `BillRepository` | `adapter/postgres` | Sixteenth. `List`'s `includeArchived` is the same UNION-not-filter-swap contract as `AccountRepository`/`GoalRepository`. `RecordPayment` writes the expense (`transactions`), the payment (`bill_payments`) and the advanced `next_due` in one transaction — a bill left advanced with no payment, or a payment with no expense, is not a state this port can produce; `UndoPayment` reverses all three the same way, refusing any payment that is not the bill's most recent with `*domain.BillPaymentNotLatestError`. `MonthTotals` cannot come from `bills` alone — a bill already paid this month has `next_due` in the *next* one — so it unions `bill_payments` (by `due_on`) with still-unpaid live bills (by `next_due`); the two halves filter archived bills differently on purpose (§5). `bill_payments.household_id` carries the same unenforced-by-the-database warning as `goal_contributions`: every method filters by `household_id` **and** `bill_id` together, never by payment id alone (§6) |
 | `HoldingRepository`, `HoldingEventRepository`, `HoldingValuationRepository` | `adapter/postgres` (all three in `holding_repo.go`) | Seventeenth to nineteenth — three narrow ports over three tables rather than one object with fifteen methods, the same interface-segregation rule the nine before them follow. `HoldingRepository.List`'s `includeArchived` is the UNION-not-filter-swap contract again. **`HoldingEventRepository` is the one worth reading twice.** `ListByHolding` returns events ordered `(occurred_on, created_at, id)` and the port's doc comment calls that a CONTRACT, not a preference: `occurred_on` is a date, so buying and selling the same morning is a tie, and `domain.Holding.Position` sorts *stably* — it keeps whatever order it is handed. On identical same-day events, buy-then-sell realises 750 where sell-then-buy realises 1000, so the repository's ORDER BY is what makes a household's realised gain deterministic. `InsertWithFold`/`DeleteWithFold` exist because reading, folding and writing as three calls is not equivalent to doing them atomically: they take a row lock on the holding, read its events **and its prices** inside the same transaction, and hand both to the caller's rule, a `usecase.HoldingFold`, writing only if it accepts. **`HoldingValuationRepository` has no plain `Upsert`.** Its one write is `UpsertWithFold`, which takes the *same* row lock and calls the same kind of fold, so a price write and an event write on one holding never overlap and there is no unguarded way to store a price. `HoldingFold`'s doc comment is the contract, written once: both arguments are the holding's rows as they *would be* after the write (a new event appended, a deleted one taken out, a new price in place of the row for the same calendar day), and the fold does no I/O because it runs holding the lock and a pool connection. The rule stays in the service and the domain; the ports own the transaction and the lock, never the rule (§5) |
@@ -1080,7 +1097,7 @@ graph TD
     RequireFeature --> Cap
 
     Cap -->|"accounts: money"| RequireCap["requireCapability(money)<br/>403 unless the caller's membership has it"]
-    Cap -->|"transactions, categories,<br/>budgets, cashflow, goals, bills, holdings: money AND owner —<br/>reads included"| RequireCapTxn["requireCapability(money)<br/>then requireOwner, both ahead<br/>of the GET/HEAD check below"]
+    Cap -->|"transactions, categories,<br/>budgets, budget-presets, cashflow, goals, bills, holdings:<br/>money AND owner — reads included"| RequireCapTxn["requireCapability(money)<br/>then requireOwner, both ahead<br/>of the GET/HEAD check below"]
     Cap -->|"retros, marriage/vision,<br/>marriage/agreements:<br/>marriage AND owner — reads included"| RequireCapRetro["requireCapability(marriage)<br/>then requireOwner, both ahead<br/>of the GET/HEAD check below"]
     Cap -->|"GET household/invites:<br/>owner, no capability"| RequireOwnerRead["requireOwner<br/>ahead of the GET/HEAD split"]
     Cap -->|"no — most routes"| Safe{"GET or HEAD?"}
@@ -1404,7 +1421,12 @@ a deliberate seam, not an accident of how the router file happened to be
 structured. `POST /budgets/{month}/rollover` joins `PUT`'s group rather than
 starting a third: both are budget-month writes behind the identical
 money+owner+CSRF stack, and there is no reason for the two to diverge the way
-budgets and transactions were kept apart above. The six Goals write routes
+budgets and transactions were kept apart above. The four saved-budget writes
+(`POST /budget-presets`, `PUT`, `PATCH` and `DELETE /budget-presets/{id}`)
+join the same group for the same reason, and `GET /budget-presets` sits
+beside `GET /budgets/{month}` in the money+owner group, outside CSRF. A
+saved budget is owner-only exactly as a budget is: a limited member holding
+`money` gets 403 on all five. The six Goals write routes
 (create, update, archive, restore, add contribution, delete contribution)
 form their own third `requireCSRF` sub-group, for the same reason as the
 first two — Goals can grow its own route list without touching budgets',
@@ -1551,6 +1573,10 @@ rows, and a link redemption writes neither.
 | PUT · DELETE | `/cashflow/confirmations/{month}` | session · money · owner · CSRF — its own `requireCSRF` sub-group beside the budget writes. `month` must be a finished month from 2000-01; the confirmer is the caller's own membership, never a request value |
 | PUT | `/budgets/{month}` | session · money · owner · CSRF — its own CSRF sub-group, not the one below |
 | POST | `/budgets/{month}/rollover` | session · money · owner · CSRF — joins `PUT`'s CSRF sub-group, not a new one |
+| GET | `/budget-presets` | session · money · owner — the household's saved budgets, newest first, each with its lines, `categoryCount` and `totalMinor` |
+| POST | `/budget-presets` | session · money · owner · CSRF — joins `PUT /budgets/{month}`'s CSRF sub-group. 201 with the stored preset; `409 BUDGET_PRESET_NAME_TAKEN` for a name already used ignoring case; `422 BUDGET_PRESET_NAME_REQUIRED` for a blank name; `409 LIMIT_REACHED` at 200 |
+| PUT · PATCH | `/budget-presets/{id}` | session · money · owner · CSRF — same sub-group. `PUT` replaces name, income and lines; `PATCH` renames only. Another household's id, or one that is not a uuid, answers 404, never 403 |
+| DELETE | `/budget-presets/{id}` | session · money · owner · CSRF — same sub-group. 204; no month changes |
 | POST | `/categories` | session · money · owner · CSRF |
 | PATCH | `/categories/{id}` | session · money · owner · CSRF |
 | POST | `/categories/{id}/archive`, `/categories/{id}/restore` | session · money · owner · CSRF |
@@ -1652,7 +1678,12 @@ plus `TestBudgetWriteRouteRequiresCSRF` for the three `/budgets` routes, and
 `TestCategoryWriteRoutesRequireCSRF` for the four category-write routes —
 kept separate from `TestTransactionRoutesRequireMoneyAndOwner` rather than
 adding rows to it, so each feature's own route list can grow without editing
-a test file it does not own.
+a test file it does not own. Saved budgets follow the same split in
+`budget_preset_api_test.go`: `TestBudgetPresetRoutesRequireMoneyAndOwner`
+walks all five routes against no session (401), a limited member without
+`money` and one holding it (403 each), and an owner, pinning the owner's
+exact status per route; `TestBudgetPresetWritesRequireCSRF` refuses the
+four writes with `CSRF_INVALID` for a missing token and a wrong one.
 
 **`POST /budgets/{month}/rollover` is a row in Budget's own two matrices, not
 a third**, since it shares that group's exact guard stack (§4 above). Goals
@@ -3134,7 +3165,7 @@ sequenceDiagram
     Note over Repo: Get's own query LEFT JOINs goal_contributions<br/>(household_id + source_budget_month + source=budget_rollover)<br/>for RolloverAmountMinor — the amount a rollover actually<br/>moved, never Remaining recomputed below
     Svc->>TxnRepo: MonthTotals(householdID, month)
     Svc->>Svc: per-category and per-person spend,<br/>convert then add, like Account/Transaction
-    Svc-->>H: BudgetMonthView{ budget, spent, totals,<br/>by-person, excludedNoRate, rolloverAmountMinor }
+    Svc-->>H: BudgetMonthView{ budget, spent, totals,<br/>by-category, uncategorisedSpent, by-person,<br/>excludedNoRate, rolloverAmountMinor }
     H-->>B: 200 — same shape whether or not a budget exists
 
     B->>H: PUT /api/v1/budgets/{month} { income, lines[] }
@@ -3178,6 +3209,17 @@ query — not a new column on `budgets`. `Upsert` and `History` still build a
 (`BudgetService.Month` builds its `Budget` through `Get` alone), so their
 own `RolloverAmountMinor` is always `nil` and nothing ever observes that.
 
+**The category rows plus `uncategorisedSpentMinor` always add up to Spent**
+(2026-12-20). `tallySpend` used to add an expense with no category to Spent
+and to Spending by person but to no category, so the rows on the page
+quietly came up short of the total above them. It now keeps that spend in
+its own bucket, `BudgetMonthView.UncategorisedSpent`, sent as
+`uncategorisedSpentMinor` (always present, 0 when there is none). The page
+draws it as a last "Uncategorised" row with no cap, only when it is above
+zero, and leaves it out of Budgeted. The figure comes from the server, so
+the browser never re-derives a total the service already owns —
+`TestBudgetMonthCategoryRowsPlusUncategorisedEqualSpent` holds the sum.
+
 **`PUT` is a full replace, never a merge, in one transaction.** The
 Edit-budget modal always holds the entire budget client-side — every capped
 category, not a diff — so replace is what makes "the caller removed a cap"
@@ -3196,6 +3238,67 @@ make a stored `Budget` carry a currency the household does not have — the
 repository still relabels to the household's own primary currency
 regardless, but that must never be the only thing standing between a bad
 currency and a stored row.
+
+### Saved budgets — a plan copied into a month, never linked to it
+
+```mermaid
+sequenceDiagram
+    participant B as Browser
+    participant H as Handler
+    participant PSvc as BudgetPresetService
+    participant PRepo as BudgetPresetRepository
+    participant BSvc as BudgetService
+    participant DB as Postgres
+
+    Note over B: Edit budget, "Save as a named budget…"
+    B->>H: POST /api/v1/budget-presets { name, income, lines[] }
+    H->>PSvc: Create(householdID, input)
+    PSvc->>PSvc: name trimmed, 1–80 characters,<br/>validateBudgetAmounts, shared with BudgetService
+    PSvc->>PSvc: refuseAtCap(LimitBudgetPresets)
+    PSvc->>PRepo: Create(preset)
+    PRepo->>DB: BEGIN, check every line's category,<br/>INSERT preset and lines, COMMIT
+    Note over PRepo,DB: unique (household_id, lower(name))<br/>→ ErrBudgetPresetNameTaken → 409
+    H-->>B: 201 { preset }
+    Note over B: on 409 the dialog asks "Replace the saved budget '…'?"<br/>and Yes sends PUT /budget-presets/{id}
+
+    Note over B: later, an empty month: press the saved budget's card
+    B->>B: fill Edit budget from the preset already in<br/>GET /budget-presets — no request
+    B->>H: Save budget: PUT /api/v1/budgets/{month} { income, lines[] }
+    H->>BSvc: Save(...) — the ordinary month write (§5, Budget)
+    H-->>B: 200
+```
+
+**Applying a saved budget has no endpoint of its own.** The browser already
+holds every saved budget, lines included, from `GET /budget-presets`, so
+pressing a card or picking one in "Load a saved budget" only fills the Edit
+budget dialog. Nothing is written until "Save budget", and then it is the
+same `PUT /budgets/{month}` as any other edit. This is what makes the
+product owner's rule hold: **each month keeps its own copy.** `budget_lines`
+has no column pointing at a preset, so renaming, replacing or deleting a
+saved budget cannot change a month or History.
+`TestChangingOrDeletingAPresetLeavesAMonthAlone`, against a real Postgres,
+saves a month from a preset, replaces the preset and deletes it, and checks
+the month's caps after each.
+
+**Three rules live in the browser, because only the browser knows them.**
+A line whose category has been archived since the preset was saved is
+dropped when it loads and listed under "Archived since this was saved",
+with an "Add" that restores the category (`budgetModalPrefill.ts`), so a
+saved budget never quietly caps an archived category. The dialog needs the
+household's whole category list, archived included, for that; while that
+list has failed, the saved-budget cards and the picker are disabled and one
+line says why. "Save as a named budget…" leaves out caps on archived
+categories, and is greyed out while a category create, rename, archive or
+restore is waiting, since those only exist once "Save budget" runs them
+(`useBudgetRows.ts`, `hasPendingCategoryChange`). The server would refuse a
+line naming another household's category either way
+(`ErrBudgetCategoryUnknown`); it cannot know about a category that does not
+exist yet.
+
+**Delete is a hard delete.** Budgets, categories and accounts archive,
+because something refers to them. Nothing refers to a saved budget, so
+`DELETE /budget-presets/{id}` removes the row, its lines go with it
+(`ON DELETE CASCADE`), and the dialog asks first.
 
 ### Cashflow — one read of the whole ledger, folded in memory
 
@@ -4233,6 +4336,9 @@ erDiagram
     memberships ||--o{ cashflow_month_confirmations : "confirmed by (nullable, SET NULL)"
     budgets ||--o{ budget_lines : has
     categories ||--o{ budget_lines : caps
+    households ||--o{ budget_presets : "saves (CASCADE)"
+    budget_presets ||--o{ budget_preset_lines : "has (CASCADE)"
+    categories ||--o{ budget_preset_lines : caps
     households ||--o{ goals : has
     goals ||--o{ goal_contributions : has
     accounts ||--o{ holdings : "holds"
@@ -4501,6 +4607,20 @@ erDiagram
         uuid category_id FK
         bigint cap_minor "CHECK >= 0"
     }
+    budget_presets {
+        uuid id PK
+        uuid household_id FK "ON DELETE CASCADE"
+        text name "1-80 characters, CHECK, UNIQUE with household_id ignoring case"
+        bigint expected_income_minor "nullable - not given, CHECK >= 0"
+        timestamptz created_at
+        timestamptz updated_at
+    }
+    budget_preset_lines {
+        uuid id PK
+        uuid preset_id FK "ON DELETE CASCADE"
+        uuid category_id FK "no cascade - categories archive"
+        bigint cap_minor "CHECK >= 0, UNIQUE with preset_id"
+    }
     goals {
         uuid id PK
         uuid household_id FK
@@ -4765,10 +4885,13 @@ Notes that are not obvious from the shapes:
   context wherever it is present. `magic_links` and `signups` carry neither:
   a magic link identifies a user, not a membership, so it scopes through
   `user_id` instead; a sign-up identifies a verified address with no user or
-  household behind it yet. Separately, six tables carry **no**
+  household behind it yet. Separately, seven tables carry **no**
   `household_id` at all because each is reached only through a parent that
   already has one, and scoping is a join rather than a filter:
-  `budget_lines` (`budget_id` → `budgets.household_id`), `retro_actions`
+  `budget_lines` (`budget_id` → `budgets.household_id`),
+  `budget_preset_lines` (`preset_id` → `budget_presets.household_id`; every
+  `BudgetPresetRepository` method is scoped by `householdID` against the
+  parent row), `retro_actions`
   (`retro_id` → `retros.household_id`), `retro_action_assignees`
   (`action_id` → `retro_actions` → `retros.household_id`, two joins deep),
   `vision_pillars` (`vision_id` → `visions.household_id`),
@@ -5046,6 +5169,25 @@ Notes that are not obvious from the shapes:
   `accounts`'s cascade from `households` does: if a household is ever
   deleted, its budgets should not survive it as orphaned rows with no parent
   a query would ever reach.
+- **`budget_presets` and `budget_preset_lines` copy the budget tables'
+  shape, and are deliberately not linked to them** (migration `00029`,
+  2026-12-20). A saved budget is a named set of caps a household loads into
+  any month; loading copies its numbers into `budget_lines`, and no column
+  anywhere points from a month back to a preset. So renaming, replacing or
+  deleting a preset can never change a month or History, which is the rule
+  the product owner set. Delete is a real `DELETE`, not an archive, because
+  nothing refers to a preset; its lines go with it. Two other shapes were
+  rejected: caps as a JSON column (the database could no longer refuse a
+  line for a category that does not exist) and nameless rows in `budgets`
+  (every budget query would have to remember to skip them). Names collide
+  ignoring case through the expression index `budget_presets_household_lower_name_key`,
+  which also serves the per-household count behind `LimitBudgetPresets`
+  (200, ADR 13). Like budgets, the amounts carry **no currency column**:
+  a preset and the month it is loaded into must mean the same currency, so
+  one must not gain a column the other lacks. `budget_preset_lines.category_id`
+  has no cascade for the same reason `budget_lines.category_id` has none: a
+  category is archived, never deleted. A line for an archived category stays
+  stored; the browser drops it when loading (§5, "Saved budgets").
 - **`goals` carries an explicit `currency`; `budgets` and `budget_lines`
   carry none at all.** A budget is one month's plan, implicitly in the
   household's primary currency, and a primary-currency change silently
@@ -5418,9 +5560,12 @@ web/src/
                        modal (Task 15's component, this is its only
                        caller), mounted at /money/transactions (Task 17);
                        the Budget page — set state, empty state with
-                       templates, the Edit-budget modal (category create/
-                       rename/archive queued through it), the History
-                       modal and month picker, mounted at /money/budget;
+                       templates and saved-budget cards, the Edit-budget
+                       modal (category create/rename/archive queued
+                       through it; "Load a saved budget" and "Save as a
+                       named budget…" inside it), the History modal, the
+                       Saved budgets modal (rename, delete) and month
+                       picker, mounted at /money/budget;
                        the Goals page — cards in a 2-up grid, the New/Edit
                        goal modal, the contributions panel (add/delete,
                        listed by source), the Monthly contributions card,

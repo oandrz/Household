@@ -761,6 +761,25 @@ as "ended by RevokeAccess" or "not a way in, because …". **A comment saying
 "add the next one here" is a hope; a test that enumerates the candidates is
 the class fix.**
 
+**A message about a row, left behind after the row moved on (saved
+budgets, 2026-12-20).** In the Saved budgets dialog, renaming one to a name
+another already held showed "A saved budget with that name already exists."
+under the row. Pressing Cancel closed the name field and left the message,
+which now described nothing. The browser walk found it; the dialog tests had
+only checked that the message appears. The fix was test-first:
+`stopRenaming` clears the row's message on Cancel, and on a switch to Delete
+(`SavedBudgetsModal.test.tsx`, "takes a refused rename's message away when
+…"). A sibling of the same shape went in alongside it: a rename that
+finished after the person had moved on to another row used to close that
+other row's field, and now closes only its own (`saveRename`). **A third
+instance is still open:** `saveRename`'s `catch` sets the message on its row
+whether or not that row is still being renamed. So a refusal that arrives
+after Cancel puts the stale message back. It is a narrow race and was left
+for later. The fix is the same guard the success path already has: set the
+message only while `renaming?.id` still equals the row. **Async state that
+belongs to one row must check, when it lands, that the row is still the one
+on screen. Fix every place the result lands, not only the one the walk hit.**
+
 ### 2. A test that cannot fail protects nothing
 
 - A sidebar ordering test supplied spaces **already in ascending order**, so a
@@ -3433,6 +3452,23 @@ real password for it. Fixed by dropping the field for Telegram sign-ups (the
 server stores none), giving the address its own line with break points only
 after "@" and ".", and ending every dead end in a full-width button.
 
+**Evidence, 2026-12-20: two sentences in one spec disagreed, and the brief
+followed the wrong one.** The Budget-fixes spec asked for a refused cap or
+income to be shown "so the message never sits out of sight", and in the
+same paragraph said "the message stays where it is", at the foot of the
+Edit budget dialog. The first cut did exactly the second thing. With a bad
+cap that was fine: the bad row was near the foot. With bad income it was
+not: Save is at the bottom, the dialog scrolled up to put the cursor in the
+income field at the top, and the only words saying what was wrong stayed at
+the bottom, off screen at 360px. Every unit test passed, because jsdom does
+not scroll or lay out. The builder's own screenshot of the income case
+caught it. The ruling was that the goal outranks the detail: the message
+now sits directly under the bad field, income or row
+(`budgetModalValidation.ts`, `BudgetCategoryRow`'s `errorMessage`), still
+named by the field's `aria-describedby`. **When a spec gives a goal and a
+mechanism, check the mechanism against the goal on every input it covers.
+Here it held for caps and broke for income.**
+
 ### 14. Literal example data belongs to the seed, not the product
 
 The design mockup was built around one imagined household — Andreas &
@@ -4418,6 +4454,20 @@ claim about both of them. Check the one you did not just edit.**
   holds the rule, and a built image with Telegram off logged its first prune
   at start-up. **Before hanging new work on an existing loop, find the line
   that starts the loop and read the condition around it.**
+- **A brief leaned on a message the page did not have (saved budgets,
+  2026-12-20).** A saved budget can only be loaded while the household's
+  categories, archived ones included, have loaded: without them the dialog
+  cannot tell which lines name an archived category. The brief said to
+  disable the saved-budget cards until then and let "the page's usual
+  load-error line for categories" explain why. No such line existed. The
+  Budget page shows no message of its own when that list fails. Built as
+  written, a failed load would have left greyed cards with no reason given,
+  the silent failure the spec's anti-goals rule out. The builder checked,
+  found nothing to point at, and the ruling added one sentence under the
+  cards: "Couldn't load your categories, so saved budgets can't be used
+  right now." (shown only on failure, not while loading, and named by the
+  cards' `aria-describedby`). **When a plan says "the existing X will cover
+  it", find X in the code before relying on it.**
 ---
 
 ### 17. A requirement the plan drops is invisible to every review that reads the plan
@@ -4667,6 +4717,21 @@ value to *display*, never one a server compares for staleness. That sweep
 was real and its own negative result stands; it simply answered a
 narrower question than "does this class exist elsewhere," and the class
 turned out to live one layer down from where the grep was aimed.
+
+**The mirror image: the question was a snapshot, and the field beside it
+stayed live (saved budgets, 2026-12-20).** "Save as a named budget…" with a
+name already in use asks "Replace the saved budget 'Normal month'?". The
+question correctly remembered which saved budget it meant. But the name
+field stayed editable while the question showed. A person could type
+"Holiday month" and press Replace, and Replace would still overwrite
+"Normal month", under a field now showing another name. The builder found
+it in their own review. The fix: editing the name takes the question away
+(`SaveAsNamedBudget.tsx`; `BudgetModal.test.tsx`, "takes the replace
+question away when the name is changed, so another name never overwrites
+it", red before the fix).
+**A confirm is a promise about what is on screen. If anything it depends on
+can still be edited while it shows, either lock that input or withdraw the
+confirm when it changes.**
 
 ---
 
@@ -7035,6 +7100,32 @@ route with a missing guard has no second line of defence.
   `lg:order-last` moves it beside the list on a wide screen. **Put content
   in the source in the order a phone should read it, and use CSS order only
   for the wide layout.**
+- **A button centres what is inside it, so one tall card moved every other
+  card's title (saved budgets, 2026-12-20).** The empty month's cards sit in
+  a grid row, which stretches every card to the tallest one's height. Each
+  card is a `<button>`, and a button centres its content vertically by
+  default. A saved budget named "School holidays with grandma" wrapped onto
+  two lines, its card grew, and the built-in "Family of four" and "50 / 30 /
+  20" titles dropped by about 10px (369.6 against 359.9 at 1440px). A
+  long-name test in jsdom could not see it, because jsdom does no layout.
+  The builder measured it in a real browser. Fixed with one shared class,
+  `TEMPLATE_CARD_CLASS` in `BudgetPage.tsx`, adding `flex flex-col` so
+  every card's content starts at the top; all four kinds of card use it, so
+  they cannot drift apart. **When content of any length can land in one
+  card of a row, measure the row with the longest realistic text, not only
+  the sample in the design** (pattern 3).
+- **The Edit budget dialog lists rows in a different order from the page
+  (not fixed, 2026-12-20).** A persona tester reported the dialog's rows
+  re-ordering while they edited. The final walk checked it once, at
+  1440px: changing a cap left the order identical. What that walk did see
+  is that the two orders differ. The page lists categories in
+  their `sort_order` (Groceries, Dining out, Transport, …). The dialog lists
+  a month's lines as `ListBudgetLines` returns them, `ORDER BY category_id`,
+  a random uuid (Petrol, Giving, Utilities, Groceries, … on the seed
+  household). Going from the page to the dialog, the rows look shuffled.
+  That is the likely source of the report. It was out of scope for this
+  branch and is left as it is. If it is picked up, order the dialog's rows
+  by the category's `sort_order`, the order the page already uses.
 
 ### Tooling and infrastructure
 
@@ -7716,6 +7807,20 @@ route with a missing guard has no second line of defence.
   at the first stack's web port. And the compose file's `name: hearth` is
   overridden by `-p`, volumes included, so `down -v` on the second project
   removes only its own data.
+- **A test database answered in HTTP (2026-12-20).** One `make test` run on
+  the saved-budgets branch failed a single test,
+  `TestGoalCreateDefaultsCurrencyToHouseholdPrimary`, before it ran any of
+  its own code: `goose up: failed to connect … failed to receive message:
+  invalid body length: expected at most 1073741822, but got 1414811691`.
+  pgx reads a 4-byte length, and 1414811691 + 4 is `0x5454502F`, the ASCII
+  for `TTP/`. Something speaking HTTP (`HTTP/…`) answered on the local port
+  testcontainers had just mapped to Postgres. The run overlapped a `docker
+  compose up -d --build api` and a headless browser on the same colima
+  engine. The rerun, with no image build or browser walk overlapping it,
+  was green throughout, and no code had changed. **A protocol error from a fresh testcontainer is
+  almost always a port problem, not a code problem: decode the bytes, then
+  rerun the suite with the engine otherwise quiet, rather than changing
+  code to fit.** A rerun that fails again in a new place is a finding.
 
 ### Cashflow's browser walk and the read at the cap (2026-10-25)
 
