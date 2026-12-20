@@ -1085,6 +1085,27 @@ describe("BudgetModal saved budgets and named budgets", () => {
     });
   });
 
+  it("takes the replace question away when the name is changed, so another name never overwrites it", async () => {
+    const { fetchMock } = renderModal(undefined, {
+      "GET /api/v1/budget-presets": TWO_SAVED_BUDGETS,
+      "POST /api/v1/budget-presets": {
+        status: 409,
+        body: { error: { code: "BUDGET_PRESET_NAME_TAKEN", message: "A saved budget with that name already exists." } },
+      },
+    });
+
+    await screen.findByLabelText("Load a saved budget");
+    await saveAsNamedBudget("Normal month");
+    await screen.findByText("Replace the saved budget 'Normal month'?");
+
+    fireEvent.change(screen.getByLabelText("Name for this saved budget"), { target: { value: "Lean month" } });
+
+    expect(screen.queryByText("Replace the saved budget 'Normal month'?")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Replace" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save named budget" })).toBeEnabled();
+    expect(mutatingCalls(fetchMock)).toEqual(["POST /api/v1/budget-presets"]);
+  });
+
   it("shows the server's sentence when the saved-budget limit is reached", async () => {
     renderModal(undefined, {
       "POST /api/v1/budget-presets": {

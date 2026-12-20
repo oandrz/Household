@@ -141,7 +141,13 @@ export function SaveAsNamedBudget({
               autoFocus
               value={name}
               maxLength={MAX_NAME_LENGTH}
-              onChange={(event) => setName(event.target.value)}
+              onChange={(event) => {
+                // The replace question is about the name it collided with.
+                // A different name must be tried afresh, or Replace would
+                // overwrite a saved budget the person has stopped naming.
+                replaceConfirm.cancel();
+                setName(event.target.value);
+              }}
               className={FIELD_CONTROL_CLASS}
             />
           </Field>
