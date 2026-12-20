@@ -1,6 +1,8 @@
 # 13. Per-household limits on stored data
 
-**Status:** Accepted — 2026-10-16.
+**Status:** Accepted — 2026-10-16. Amended 2026-12-20: saved budgets join the
+named things, and unlike the others they are deleted, not archived (see "Who
+can reach a limit").
 
 ## Context
 
@@ -29,7 +31,7 @@ is roughly four to five times what a very heavy real family would reach.
 |---|---|---|---|
 | Transactions in one month | dated in one calendar month | 3,000 | A very busy family logs about 20 a day, 600 a month. Bounds every read that loads a whole month. |
 | Transactions in total | all transactions | 100,000 | About 14 years of that very busy family, 40 years of a normal one. Needed as well as the monthly cap because a transaction's date has no lower bound. |
-| Named things | accounts, categories, goals, bills, holdings, spaces, agreement sections, each separately | 200 each, **archived included** | These are archived rather than deleted, so archive-and-recreate must not get round the cap. |
+| Named things | accounts, categories, goals, bills, holdings, spaces, agreement sections, saved budgets, each separately | 200 each, **archived included** (saved budgets cannot be archived) | These are archived rather than deleted, so archive-and-recreate must not get round the cap. Saved budgets are the exception: they are deleted outright, so deleting one frees its place. |
 | Records | goal contributions, bill payments, holding buys and sells, valuations, income, retro actions, agreement proposals, each separately | 20,000 each | A contribution every day for fifty years. Agreement proposals are never deleted, so this is their only bound. |
 | People | members; pending invites | 30; 20 | Far above any household. Expired invites are pruned daily. |
 | API tokens | neither revoked nor expired | 20 at once | Spent tokens are pruned after 30 days, so rotating them does not pile up rows. |
@@ -37,7 +39,7 @@ is roughly four to five times what a very heavy real family would reach.
 
 | Text | Limit (characters) |
 |---|---|
-| Names: household, family, member, invitee, space, account, category, goal, bill, holding | 80 |
+| Names: household, family, member, invitee, space, account, category, goal, bill, holding, saved budget | 80 |
 | Transaction description | 200 |
 | Notes: goal contribution, holding buy/sell, valuation, income; retro action | 500 |
 | Holding unit | 20 |
@@ -84,8 +86,11 @@ Any member of the household, the household's own API token, or its Telegram
 bot. Only that household is affected: it cannot add more of that thing until
 it removes some. No other household notices.
 
-Named things can only be archived, so a household that reached 200 of one
-would stay at 200. The owner accepted this at that number.
+Every named thing except a saved budget can only be archived, so a household
+that reached 200 of one would stay at 200. The owner accepted this at that
+number. Saved budgets differ: they are deleted outright, so a household at 200
+saved budgets makes room by deleting one, and deleting one never touches a
+month that was loaded from it.
 
 ## Accepted trade-offs
 
