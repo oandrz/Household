@@ -49,13 +49,16 @@ type Deps struct {
 	Transactions *usecase.TransactionService
 	Categories   *usecase.CategoryService
 	Budgets      *usecase.BudgetService
-	Cashflow     *usecase.CashflowService
-	Goals        *usecase.GoalService
-	Holdings     *usecase.HoldingService
-	Bills        *usecase.BillService
-	Retros       *usecase.RetroService
-	Visions      *usecase.VisionService
-	Agreements   *usecase.AgreementService
+	// BudgetPresets keeps the household's saved budgets: named sets of caps
+	// a month can be loaded from.
+	BudgetPresets *usecase.BudgetPresetService
+	Cashflow      *usecase.CashflowService
+	Goals         *usecase.GoalService
+	Holdings      *usecase.HoldingService
+	Bills         *usecase.BillService
+	Retros        *usecase.RetroService
+	Visions       *usecase.VisionService
+	Agreements    *usecase.AgreementService
 	// APITokens mints and revokes personal API tokens; APITokenRepo is what
 	// requireToken resolves a Bearer header with, the way Sessions is for a
 	// cookie. Both are always set in a real deployment.
@@ -438,6 +441,7 @@ func NewRouter(deps Deps) http.Handler {
 				txn.Get("/categories", handleListCategories(deps))
 				txn.Get("/budgets/{month}", handleGetBudgetMonth(deps))
 				txn.Get("/budgets/history", handleBudgetHistory(deps))
+				txn.Get("/budget-presets", handleListBudgetPresets(deps))
 				txn.Get("/cashflow", handleGetCashflow(deps))
 
 				txn.Group(func(w chi.Router) {
@@ -457,17 +461,21 @@ func NewRouter(deps Deps) http.Handler {
 					w.Post("/categories/{id}/restore", handleRestoreCategory(deps))
 				})
 
-				// PUT /budgets/{month} gets its own CSRF group rather than
+				// The budget writes get their own CSRF group rather than
 				// joining the one above, so budgets and transactions guards
 				// can each change without touching the other's route list.
-				// POST .../rollover joins it: both are budget-month writes
-				// behind the same money+owner+CSRF stack, with no reason
-				// for the two to diverge the way budgets and transactions
-				// are kept apart.
+				// POST .../rollover and the saved-budget writes join PUT
+				// /budgets/{month}: all are budget writes behind the same
+				// money+owner+CSRF stack, with no reason for them to
+				// diverge the way budgets and transactions are kept apart.
 				txn.Group(func(w chi.Router) {
 					w.Use(requireCSRF)
 					w.Put("/budgets/{month}", handlePutBudgetMonth(deps))
 					w.Post("/budgets/{month}/rollover", handleRolloverBudgetMonth(deps))
+					w.Post("/budget-presets", handleCreateBudgetPreset(deps))
+					w.Put("/budget-presets/{id}", handleReplaceBudgetPreset(deps))
+					w.Patch("/budget-presets/{id}", handleRenameBudgetPreset(deps))
+					w.Delete("/budget-presets/{id}", handleDeleteBudgetPreset(deps))
 				})
 
 				// Confirming a month is a write behind the same money+owner

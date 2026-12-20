@@ -49,6 +49,9 @@ func decodeJSONBody(w http.ResponseWriter, r *http.Request, dest any) bool {
 //     list as budget lines (full-replace, never a patch -- see
 //     BudgetRepository.Upsert's own doc comment), and that list has no
 //     length cap. Caller: budget_handlers.go's maxBudgetRequestBodyBytes.
+//   - POST /budget-presets, PUT and PATCH /budget-presets/{id} carry a saved
+//     budget, whose lines are the same unbounded list. Caller:
+//     budget_preset_handlers.go, reusing maxBudgetRequestBodyBytes.
 //   - PATCH /retros/{month} carries three free-text fields (went well / was
 //     hard / notes) this feature deliberately never caps
 //     (usecase.RetroUpdate's own doc comment). Caller:
@@ -734,6 +737,18 @@ var domainErrorResponses = []domainErrorResponse{
 		code:      "UNKNOWN_BUDGET_CATEGORY",
 		message:   "That category could not be found.",
 	},
+	{
+		sentinels: []error{domain.ErrBudgetPresetNameTaken},
+		status:    http.StatusConflict,
+		code:      "BUDGET_PRESET_NAME_TAKEN",
+		message:   "A saved budget with that name already exists.",
+	},
+	{
+		sentinels: []error{domain.ErrBudgetPresetNameRequired},
+		status:    http.StatusUnprocessableEntity,
+		code:      "BUDGET_PRESET_NAME_REQUIRED",
+		message:   "A saved budget needs a name.",
+	},
 	// --- holdings ---------------------------------------------------------
 	{
 		// The plain case: a collision against a LIVE holding in the same
@@ -1363,6 +1378,7 @@ var limitThings = map[domain.LimitKind]string{
 	domain.LimitMembers:            "members",
 	domain.LimitPendingInvites:     "pending invites",
 	domain.LimitActiveAPITokens:    "active API tokens",
+	domain.LimitBudgetPresets:      "saved budgets",
 }
 
 // archivedCounts is the kinds that are archived rather than deleted. Their
