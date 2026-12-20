@@ -274,8 +274,9 @@ export function BudgetPage() {
             control and at 320px still overflowed the viewport, which the
             mobile plan's floor forbids. Wrapping moves the controls that
             don't fit onto the next row instead and leaves every label on one
-            line. Nothing moves at `sm` and above, where the row has the
-            width it wants.
+            line. Between phone and laptop widths the whole cluster may sit
+            on its own line under the title (the outer row wrapping); from
+            about 768px it sits beside the title on one line.
 
             Saved budgets is shown whether or not the month has a budget:
             saved budgets belong to no month, and an empty month is where

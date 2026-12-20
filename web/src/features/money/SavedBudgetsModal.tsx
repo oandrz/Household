@@ -81,15 +81,18 @@ export function SavedBudgetsModal({
 
   async function saveRename() {
     if (!renaming || isRenaming) return;
-    setRowError(renaming.id, null);
+    const { id, name } = renaming;
+    setRowError(id, null);
     setIsRenaming(true);
     try {
       // Sent trimmed; a blank name is the server's to refuse, the same as
       // Save as a named budget.
-      await rename(renaming.id, renaming.name.trim());
-      setRenaming(null);
+      await rename(id, name.trim());
+      // Closes only this row's field: if the person moved on to rename
+      // another row while the request was in flight, that field stays open.
+      setRenaming((current) => (current?.id === id ? null : current));
     } catch (err) {
-      setRowError(renaming.id, refusalMessage(err));
+      setRowError(id, refusalMessage(err));
     } finally {
       setIsRenaming(false);
     }
