@@ -16,11 +16,12 @@ needed them to exist (see "Where things stand" below).
 **Where things stand:** 161 of 180 features built or partly built — and **five of the 180 are 🚫**, so the honest denominator for this release is 175.
 
 > **Recounted 2026-12-20 (saved budgets, and the Budget fixes)**. Two rows
-> the design does not draw are added to Money's Budget table, both ✅:
-> "Uncategorised row on the category list" and "Saved budgets — name a
-> budget and reuse it for any month". Money goes 44/6/8 → 46/6/8. Totals
-> **139/22/14/5 = 180** (25+7+18+9+46+17+0+0+7+10 = 139 built;
-> 2+1+8+2+6+2+0+0+1+0 = 22 partial; 0+1+2+1+8+2+0+0+0+0 = 14 not started;
+> the design does not draw are added to Money's Budget table:
+> "Uncategorised row on the category list", ✅, and "Saved budgets — name a
+> budget and reuse it for any month", 🟡 with its three known gaps named in
+> the row. Money goes 44/6/8 → 45/7/8. Totals
+> **138/23/14/5 = 180** (25+7+18+9+45+17+0+0+7+10 = 138 built;
+> 2+1+8+2+7+2+0+0+1+0 = 23 partial; 0+1+2+1+8+2+0+0+0+0 = 14 not started;
 > 3+1+1 = 5 out of scope), Built + Partial **161**, denominator **175**.
 > Recounted by script before and after the edit; the first run reproduced
 > the previous table (137/22/14/5 = 178) exactly.
@@ -1281,13 +1282,13 @@ above now states Built + Partial **113** of **134**, denominator **129**.
 | Navigation shell | 7 | 1 | 1 | 0 |
 | Household settings | 18 | 8 | 2 | 0 |
 | Overview (home) | 9 | 2 | 1 | 0 |
-| Money | 46 | 6 | 8 | 0 |
+| Money | 45 | 7 | 8 | 0 |
 | Marriage | 17 | 2 | 2 | 0 |
 | Family | 0 | 0 | 0 | 3 |
 | Household extras | 0 | 0 | 0 | 1 |
 | Platform administration | 7 | 1 | 0 | 1 |
 | Automation | 10 | 0 | 0 | 0 |
-| **Total** | **139** | **22** | **14** | **5** |
+| **Total** | **138** | **23** | **14** | **5** |
 
 ---
 
@@ -1726,7 +1727,7 @@ screen for.
 | Edit budget (modal) | ✅ |
 | Budget history (modal) | 🟡 *(Export CSV deferred — `apiFetch`'s JSON-only contract, transactions decision 7)* |
 | Roll unspent into savings | 🟡 *(the manual move ships; the design's automatic month-end toggle does not)* |
-| Saved budgets — name a budget and reuse it for any month (no mockup — see below) | ✅ |
+| Saved budgets — name a budget and reuse it for any month (no mockup — see below) | 🟡 *(three known gaps: a rename refused after Cancel brings its "name taken" message back; a delete answered 404 leaves the row on screen; an empty month says nothing when the saved-budget list fails to load)* |
 
 **A household can create, edit and review a budget end to end now.** The
 four stat cards (Budgeted, Spent, Remaining, Daily pace), the per-category
@@ -1863,7 +1864,7 @@ behind CSRF, 200 per household (ADR 13). Walked 2026-12-20 at 360px and
 used it on an empty December, changed one cap and saved December, renamed
 it, deleted it, and December and History were unchanged; at 320px the
 header (month, History, Saved budgets, Edit budget) wraps to two lines and
-does not scroll sideways. **Known rough edges, not missing behaviour:** a
+does not scroll sideways. **The row is 🟡 for three known gaps:** a
 rename refused by the server *after* the person pressed Cancel puts the
 "name taken" message back under the closed row; a delete answered 404
 (someone else deleted it first) says so but leaves the row on screen until
