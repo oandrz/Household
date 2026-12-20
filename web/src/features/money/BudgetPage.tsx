@@ -47,6 +47,13 @@ import { useBudgetPresets } from "./useBudgetPresets";
 import { useCategories } from "./useTransactions";
 import type { BudgetMonthResponse } from "./budgetSchemas";
 
+// Every card in the empty month's grid, built-in or saved. flex-col puts the
+// text at the top of the card: a grid row stretches every card to its tallest
+// one, and a button centres its content by default, so a saved budget whose
+// name wraps would otherwise push the other titles in its row down.
+const TEMPLATE_CARD_CLASS =
+  "flex flex-col rounded-[10px] border border-hairline p-3.5 text-left hover:border-accent hover:bg-callout";
+
 // Shifts a "YYYY-MM" string by whole months, for the ‹ › picker below. Built
 // through Date's own (year, monthIndex, 1) constructor -- the day is fixed
 // at 1, so there is no "day 31 doesn't exist next month" edge to handle the
@@ -355,7 +362,7 @@ export function BudgetPage() {
               type="button"
               data-testid="budget-template-family-of-four"
               onClick={() => openModal("familyOfFour")}
-              className="rounded-[10px] border border-hairline p-3.5 text-left hover:border-accent hover:bg-callout"
+              className={TEMPLATE_CARD_CLASS}
             >
               <div className="text-[13px] font-semibold text-ink">{BUDGET_COPY.templateFamilyOfFour}</div>
               <div className="mt-0.5 text-[11.5px] text-muted">
@@ -366,7 +373,7 @@ export function BudgetPage() {
               type="button"
               data-testid="budget-template-fifty-thirty-twenty"
               onClick={() => openModal("fiftyThirtyTwenty")}
-              className="rounded-[10px] border border-hairline p-3.5 text-left hover:border-accent hover:bg-callout"
+              className={TEMPLATE_CARD_CLASS}
             >
               <div className="text-[13px] font-semibold text-ink">{BUDGET_COPY.templateFiftyThirtyTwenty}</div>
               <div className="mt-0.5 text-[11.5px] text-muted">
@@ -384,7 +391,7 @@ export function BudgetPage() {
                 type="button"
                 data-testid="budget-template-import-last-month"
                 onClick={() => openModal("importLastMonth")}
-                className="rounded-[10px] border border-hairline p-3.5 text-left hover:border-accent hover:bg-callout"
+                className={TEMPLATE_CARD_CLASS}
               >
                 <div className="text-[13px] font-semibold text-ink">{BUDGET_COPY.templateImportLastMonth}</div>
                 <div className="mt-0.5 text-[11.5px] text-muted">
@@ -404,7 +411,7 @@ export function BudgetPage() {
                 data-testid={`budget-saved-budget-${preset.id}`}
                 aria-disabled={roster === null ? "true" : undefined}
                 onClick={() => openModal({ kind: "savedBudget", preset })}
-                className="min-w-0 rounded-[10px] border border-hairline p-3.5 text-left break-words hover:border-accent hover:bg-callout aria-disabled:cursor-not-allowed aria-disabled:opacity-60 aria-disabled:hover:border-hairline aria-disabled:hover:bg-transparent"
+                className={`${TEMPLATE_CARD_CLASS} min-w-0 break-words aria-disabled:cursor-not-allowed aria-disabled:opacity-60 aria-disabled:hover:border-hairline aria-disabled:hover:bg-transparent`}
               >
                 <div className="text-[13px] font-semibold text-ink">{preset.name}</div>
                 <div className="mt-0.5 text-[11.5px] text-muted">
