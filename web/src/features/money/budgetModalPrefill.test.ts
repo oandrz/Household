@@ -48,6 +48,7 @@ describe("resolveTemplatePrefill", () => {
       prefill: null,
       awaitingIncome: false,
       missingHeading: "template",
+      filledFrom: null,
     });
   });
 
@@ -56,6 +57,7 @@ describe("resolveTemplatePrefill", () => {
       prefill: familyOfFourTemplate(categories),
       awaitingIncome: false,
       missingHeading: "template",
+      filledFrom: null,
     });
   });
 
@@ -64,6 +66,7 @@ describe("resolveTemplatePrefill", () => {
       prefill: fiftyThirtyTwentyTemplate(categories, 0),
       awaitingIncome: true,
       missingHeading: "template",
+      filledFrom: null,
     });
   });
 
@@ -72,6 +75,7 @@ describe("resolveTemplatePrefill", () => {
       prefill: { expectedIncomeMinor: 900000, lines: julyBudget.lines, missing: [] },
       awaitingIncome: false,
       missingHeading: "template",
+      filledFrom: null,
     });
     expect(resolveTemplatePrefill("editBudget", emptyMonth)).toBeNull();
   });
@@ -83,6 +87,7 @@ describe("resolveTemplatePrefill", () => {
       prefill: { expectedIncomeMinor: 850000, lines: juneBudget.lines, missing: [] },
       awaitingIncome: false,
       missingHeading: "template",
+      filledFrom: null,
     });
     expect(resolveTemplatePrefill("importLastMonth", emptyMonth)).toBeNull();
   });
@@ -100,6 +105,8 @@ describe("resolveTemplatePrefill", () => {
       expect(state?.prefill?.lines).toEqual(preset.lines);
       expect(state?.prefill?.missing).toEqual([]);
       expect(state?.awaitingIncome).toBe(false);
+      // The dialog names the saved budget it was filled from.
+      expect(state?.filledFrom).toBe(preset.name);
     });
 
     it("drops a line whose category was archived since and lists it by name", () => {

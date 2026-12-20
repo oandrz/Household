@@ -25,6 +25,9 @@ export type BudgetModalState = {
   prefill: TemplatePrefill | null;
   awaitingIncome: boolean;
   missingHeading: "template" | "archivedSinceSaved";
+  // The saved budget the dialog was filled from, named under the picker so the
+  // person can see what loaded. Null for every other way in.
+  filledFrom: string | null;
 };
 
 // The plain strings name a fixed way in. A saved budget is the one entry that
@@ -67,12 +70,13 @@ export function resolveTemplatePrefill(
   }
   switch (entry) {
     case "blank":
-      return { prefill: null, awaitingIncome: false, missingHeading: "template" };
+      return { prefill: null, awaitingIncome: false, missingHeading: "template", filledFrom: null };
     case "familyOfFour":
       return {
         prefill: familyOfFourTemplate(sources.categories),
         awaitingIncome: false,
         missingHeading: "template",
+        filledFrom: null,
       };
     case "fiftyThirtyTwenty":
       // Called with 0, not the previous month's or any guessed income --
@@ -83,6 +87,7 @@ export function resolveTemplatePrefill(
         prefill: fiftyThirtyTwentyTemplate(sources.categories, 0),
         awaitingIncome: true,
         missingHeading: "template",
+        filledFrom: null,
       };
     case "editBudget":
       // An *existing* budget normalises into the same TemplatePrefill shape a
@@ -96,6 +101,7 @@ export function resolveTemplatePrefill(
         },
         awaitingIncome: false,
         missingHeading: "template",
+        filledFrom: null,
       };
     case "importLastMonth":
       // The previous month's lines already reference real categoryIds -- no
@@ -110,6 +116,7 @@ export function resolveTemplatePrefill(
         },
         awaitingIncome: false,
         missingHeading: "template",
+        filledFrom: null,
       };
   }
 }
@@ -148,5 +155,6 @@ function savedBudgetPrefill(
     prefill: { expectedIncomeMinor: preset.expectedIncomeMinor, lines, missing, missingCapMinor },
     awaitingIncome: false,
     missingHeading: "archivedSinceSaved",
+    filledFrom: preset.name,
   };
 }

@@ -570,6 +570,7 @@ export function BudgetPage() {
           categories={categoryList}
           awaitingIncome={modal.awaitingIncome}
           missingHeading={modal.missingHeading}
+          filledFrom={modal.filledFrom}
           symbol={symbol}
           onClose={() => setModal(null)}
           onSaved={() => setModal(null)}

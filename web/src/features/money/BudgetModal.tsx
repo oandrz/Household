@@ -96,6 +96,7 @@ export function BudgetModal({
   // flag says which one it is.
   awaitingIncome,
   missingHeading,
+  filledFrom = null,
   symbol,
   onClose,
   onSaved,
@@ -107,6 +108,8 @@ export function BudgetModal({
   awaitingIncome: boolean;
   // What the names in `initial.missing` are, which picks their heading.
   missingHeading: BudgetModalState["missingHeading"];
+  // The saved budget the dialog was filled from, named under the picker.
+  filledFrom?: BudgetModalState["filledFrom"];
   // The currency's display symbol (S$), for figures in error messages.
   symbol?: string;
   onClose: () => void;
@@ -149,6 +152,7 @@ export function BudgetModal({
       allCategories={allCategories}
       awaitingIncome={awaitingIncome}
       missingHeading={missingHeading}
+      filledFrom={filledFrom}
       currency={budget.data.currency}
       symbol={symbol}
       savedBudgetsUsable={archivedAwareCategories.data != null}
@@ -178,6 +182,7 @@ function BudgetModalForm({
   allCategories,
   awaitingIncome,
   missingHeading,
+  filledFrom,
   currency,
   symbol,
   savedBudgetsUsable,
@@ -195,6 +200,7 @@ function BudgetModalForm({
   allCategories: CategoryOption[];
   awaitingIncome: boolean;
   missingHeading: BudgetModalState["missingHeading"];
+  filledFrom: BudgetModalState["filledFrom"];
   currency: string;
   symbol: string | undefined;
   // False when the include-archived roster failed and the dialog fell back
@@ -375,6 +381,7 @@ function BudgetModalForm({
         <LoadSavedBudgetPicker
           hasChanges={dialogChanged}
           unavailableReasonId={savedBudgetsUnavailableId}
+          filledFrom={filledFrom}
           onLoad={onLoadSavedBudget}
         />
         {!savedBudgetsUsable && (

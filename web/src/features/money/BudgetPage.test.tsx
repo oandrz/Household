@@ -947,6 +947,20 @@ describe("BudgetPage saved-budget cards", () => {
     expect(writes).toEqual([]);
   });
 
+  it("names the saved budget a card filled the dialog with", async () => {
+    renderPage(budgetFixture({ budget: null }), {
+      "GET /api/v1/budgets/2026-06": { status: 200, body: budgetFixture({ budget: null, month: "2026-06" }) },
+      "GET /api/v1/categories?includeArchived=true": GROCERIES_ROSTER,
+      "GET /api/v1/budget-presets": { status: 200, body: { presets: [savedBudgetFixture()] } },
+    });
+
+    const card = await screen.findByTestId("budget-saved-budget-preset-normal");
+    await waitFor(() => expect(card).not.toHaveAttribute("aria-disabled"));
+    fireEvent.click(card);
+
+    expect(await screen.findByText("Filled from 'Normal month'.")).toBeInTheDocument();
+  });
+
   it("lists a saved budget's archived categories under 'Archived since this was saved'", async () => {
     renderPage(budgetFixture({ budget: null }), {
       "GET /api/v1/budgets/2026-06": { status: 200, body: budgetFixture({ budget: null, month: "2026-06" }) },
@@ -1092,6 +1106,18 @@ describe("BudgetPage loading a saved budget in Edit budget", () => {
     expect(within(screen.getByTestId("budget-modal-row-cat-dining")).getByDisplayValue("450.00")).toBeInTheDocument();
     const writes = fetchMock.mock.calls.filter(([, init]) => (init?.method ?? "GET").toUpperCase() !== "GET");
     expect(writes).toEqual([]);
+  });
+
+  it("names the saved budget it loaded under the picker, and nothing before one is loaded", async () => {
+    await openEditBudget();
+    expect(screen.queryByText(/^Filled from/)).not.toBeInTheDocument();
+
+    pickHoliday();
+
+    expect(await screen.findByText("Filled from 'Holiday month'.")).toBeInTheDocument();
+    // The picker itself goes back to its prompt, so the same saved budget can
+    // be picked again to start over.
+    expect(screen.getByLabelText("Load a saved budget")).toHaveValue("");
   });
 
   it("starts the dialog afresh when the same saved budget is loaded again over edits", async () => {

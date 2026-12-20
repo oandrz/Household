@@ -173,6 +173,10 @@ export const BUDGET_COPY = {
   // been changed.
   loadSavedBudget: "Load a saved budget",
   chooseASavedBudget: "Choose a saved budget…",
+  // Under the picker once a saved budget has filled the dialog. The picker
+  // itself goes back to its prompt, so the same one can be picked again to
+  // start over.
+  filledFromSavedBudget: (name: string) => `Filled from '${name}'.`,
   replaceMonthCaps: (name: string) => `Replace this month's caps with '${name}'?`,
   replace: "Replace",
   // The confirms' "no" buttons each say what happens, rather than a second

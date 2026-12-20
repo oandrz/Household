@@ -7496,6 +7496,15 @@ route with a missing guard has no second line of defence.
   **Probe the served module for a line of code the change added, never a
   comment. Restart `web` before a walk that is meant to verify frontend
   edits made after the container started.**
+  **A seventh instance, the saved-budget picker line (2026-12-21): a fix in
+  four files, where Vite picked up three.** The new "Filled from '…'." line
+  never appeared in the browser. `curl` found `filledFrom` in the served
+  `BudgetModal.tsx` and `budgetModalPrefill.ts`, but not in the served
+  `BudgetPage.tsx`, the one file that passed the value down. Asking with
+  `?t=<now>` returned the fresh file, so only the module Vite had cached
+  was stale. `docker compose restart web` fixed it. **Probe every file the
+  change touched, not only one.** One fresh file does not mean the whole
+  change is being served.
 
 - **A secret leaked through an error nobody constructed: `http.NewRequestWithContext`
   returns a `*url.Error` that embeds the whole request URL, and Telegram's API

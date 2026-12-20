@@ -18,6 +18,7 @@ const PICKER_ID = "budget-modal-load-saved-budget";
 export function LoadSavedBudgetPicker({
   hasChanges,
   unavailableReasonId,
+  filledFrom,
   onLoad,
 }: {
   // Whether the dialog differs from how it opened: if so, ask before loading.
@@ -27,6 +28,11 @@ export function LoadSavedBudgetPicker({
   // budget is checked against the include-archived category list before it
   // is loaded, and without that list it would load nothing.
   unavailableReasonId: string | null;
+  // The saved budget that filled the dialog, or null. Named in a line under
+  // the picker rather than as the picker's value: a picker already showing a
+  // name cannot have that same name picked again, and picking it again is how
+  // the person throws away their edits and starts over from it.
+  filledFrom: string | null;
   onLoad: (preset: BudgetPreset) => void;
 }) {
   const { presets } = useBudgetPresets();
@@ -75,6 +81,9 @@ export function LoadSavedBudgetPicker({
           </option>
         ))}
       </select>
+      {filledFrom !== null && !presetAwaitingConfirm && (
+        <p className="text-xs text-muted">{BUDGET_COPY.filledFromSavedBudget(filledFrom)}</p>
+      )}
       {presetAwaitingConfirm && (
         <SavedBudgetConfirm
           question={BUDGET_COPY.replaceMonthCaps(presetAwaitingConfirm.name)}
