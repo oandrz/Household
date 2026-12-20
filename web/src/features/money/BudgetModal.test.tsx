@@ -11,12 +11,13 @@
 // (`GET /api/v1/categories?includeArchived=true`) for the archived-name
 // gotcha check, so that is stubbed everywhere too.
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderWithRouter } from "../../test/renderWithRouter";
 import { stubFetchRoutes, type RouteResponse } from "../../test/fetchStub";
 import { BudgetModal } from "./BudgetModal";
 import type { BudgetMonthResponse } from "./budgetSchemas";
 import type { TemplatePrefill } from "./budgetTemplates";
+import { capFieldId } from "./budgetModalValidation";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -642,6 +643,109 @@ describe("BudgetModal", () => {
       // computed caps must never exceed the major-unit figure actually typed.
       expect(sumMajor).toBeLessThanOrEqual(10000);
       expect(sumMajor).toBeGreaterThan(0);
+    });
+  });
+
+  describe("a bad value when Save is pressed", () => {
+    const TWO_ROWS: TemplatePrefill = {
+      expectedIncomeMinor: 500000,
+      lines: [
+        { categoryId: "cat-1", capMinor: 80000 },
+        { categoryId: "cat-2", capMinor: 30000 },
+      ],
+      missing: [],
+    };
+    const SAVED = {
+      status: 200,
+      body: { budget: { expectedIncomeMinor: 500000, lines: [] } },
+    };
+
+    // jsdom has no scrollIntoView; the dialog scrolls the bad field into view
+    // before focusing it, so stand one in and remove it again afterwards.
+    beforeEach(() => {
+      Element.prototype.scrollIntoView = vi.fn();
+    });
+    afterEach(() => {
+      delete (Element.prototype as unknown as { scrollIntoView?: unknown }).scrollIntoView;
+    });
+
+    it("focuses the first bad cap and marks it invalid when Save is pressed", async () => {
+      const { fetchMock } = renderModal({ initial: TWO_ROWS, symbol: "S$" }, { [`PUT /api/v1/budgets/${MONTH}`]: SAVED });
+
+      await screen.findByLabelText("Expected income");
+      const diningCap = document.getElementById(capFieldId("cat-2")) as HTMLInputElement;
+      fireEvent.change(diningCap, { target: { value: "-50" } });
+      fireEvent.click(screen.getByRole("button", { name: "Save budget" }));
+
+      const alert = await screen.findByRole("alert");
+      expect(alert).toHaveTextContent(`A cap can't be negative. Check "Dining out".`);
+      await waitFor(() => expect(diningCap).toHaveFocus());
+      expect(diningCap).toHaveAttribute("aria-invalid", "true");
+      expect(diningCap).toHaveAttribute("aria-describedby", alert.id);
+      expect(alert.id).not.toBe("");
+      expect(diningCap).toHaveClass("border-danger-border");
+      expect(diningCap).not.toHaveClass("border-hairline");
+      expect(Element.prototype.scrollIntoView).toHaveBeenCalledWith({ block: "center" });
+      expect(mutatingCalls(fetchMock)).toEqual([]);
+
+      fireEvent.change(diningCap, { target: { value: "50" } });
+      expect(diningCap).not.toHaveAttribute("aria-invalid");
+      fireEvent.click(screen.getByRole("button", { name: "Save budget" }));
+
+      await waitFor(() => expect(mutatingCalls(fetchMock)).toEqual([`PUT /api/v1/budgets/${MONTH}`]));
+      expect(diningCap).not.toHaveAttribute("aria-invalid");
+    });
+
+    it("focuses the income field and marks it invalid when income is negative", async () => {
+      const { fetchMock } = renderModal({ initial: TWO_ROWS, symbol: "S$" }, { [`PUT /api/v1/budgets/${MONTH}`]: SAVED });
+
+      const income = (await screen.findByLabelText("Expected income")) as HTMLInputElement;
+      fireEvent.change(income, { target: { value: "-1" } });
+      // A real click moves focus to the button; fireEvent.click does not, and
+      // income already holds focus from the dialog opening.
+      const saveButton = screen.getByRole("button", { name: "Save budget" });
+      saveButton.focus();
+      expect(income).not.toHaveFocus();
+      fireEvent.click(saveButton);
+
+      const alert = await screen.findByRole("alert");
+      expect(alert).toHaveTextContent("Expected income can't be negative.");
+      await waitFor(() => expect(income).toHaveFocus());
+      expect(income).toHaveAttribute("aria-invalid", "true");
+      expect(income).toHaveAttribute("aria-describedby", alert.id);
+      expect(mutatingCalls(fetchMock)).toEqual([]);
+
+      fireEvent.change(income, { target: { value: "5000" } });
+      expect(income).not.toHaveAttribute("aria-invalid");
+      fireEvent.click(screen.getByRole("button", { name: "Save budget" }));
+
+      await waitFor(() => expect(mutatingCalls(fetchMock)).toEqual([`PUT /api/v1/budgets/${MONTH}`]));
+    });
+
+    it("prints the ceiling with the household's currency symbol", async () => {
+      renderModal({ symbol: "S$" });
+
+      await screen.findByLabelText("Expected income");
+      fireEvent.change(document.getElementById(capFieldId("cat-1")) as HTMLInputElement, {
+        target: { value: "99999999999999999" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Save budget" }));
+
+      expect(await screen.findByRole("alert")).toHaveTextContent("The most a cap can be is S$1,000,000,000,000.00.");
+    });
+
+    it("keeps the mark on the bad field while a different field is edited", async () => {
+      renderModal({ initial: TWO_ROWS });
+
+      const income = await screen.findByLabelText("Expected income");
+      const diningCap = document.getElementById(capFieldId("cat-2")) as HTMLInputElement;
+      fireEvent.change(diningCap, { target: { value: "abc" } });
+      fireEvent.click(screen.getByRole("button", { name: "Save budget" }));
+      await waitFor(() => expect(diningCap).toHaveAttribute("aria-invalid", "true"));
+
+      fireEvent.change(income, { target: { value: "6000" } });
+      expect(diningCap).toHaveAttribute("aria-invalid", "true");
+      expect(screen.getByRole("alert")).toHaveTextContent('Enter a cap for "Dining out" as a number, or leave it blank for 0.');
     });
   });
 });

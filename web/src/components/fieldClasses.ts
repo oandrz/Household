@@ -22,6 +22,13 @@
 export const FIELD_CONTROL_CLASS =
   "min-h-11 rounded-lg border border-hairline bg-card px-3.5 py-2.5 text-[13.5px] lg:min-h-0";
 
+// The same control once a check has refused what is in it: the danger border
+// and fill the sign-in password field uses, swapped in for the hairline
+// border and card fill rather than added beside them, because two border
+// colours on one element are settled by stylesheet order, not class order.
+export const FIELD_CONTROL_INVALID_CLASS =
+  "min-h-11 rounded-lg border border-danger-border bg-danger-soft px-3.5 py-2.5 text-[13.5px] lg:min-h-0";
+
 // On the <label> that wraps a ToggleSwitch and its words. The wrapper is a
 // label so that clicking the words flips the switch, the way every native
 // checkbox behaves; these two classes make the pointer say so, and say "not

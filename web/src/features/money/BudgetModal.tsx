@@ -24,22 +24,23 @@
 // []`, since nothing is missing from a template when there was no template).
 // One shape in, rather than a union this component would have to re-branch
 // on internally, for no behavioural difference either way.
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { z } from "zod";
 import { apiFetch, ApiError } from "../../api/client";
 import { apiErrorMessage } from "../../api/errorMessage";
 import { Field } from "../../components/Field";
-import { FIELD_CONTROL_CLASS } from "../../components/fieldClasses";
+import { FIELD_CONTROL_CLASS, FIELD_CONTROL_INVALID_CLASS } from "../../components/fieldClasses";
 import { Modal } from "../../components/Modal";
 import { ModalActions } from "../../components/ModalActions";
 import { BudgetCategoryRow } from "./BudgetCategoryRow";
 import { BUDGET_COPY } from "./budgetCopy";
+import { INCOME_FIELD_ID, capFieldId, nameFieldId, validateBudgetInputs } from "./budgetModalValidation";
 import { categorySchema as fullCategorySchema } from "./budgetSchemas";
 import type { TemplatePrefill } from "./budgetTemplates";
 import { formatMoney, minorUnitsToInputValue, toMinorUnits } from "./formatMoney";
 import { useBudget, type SaveBudgetBody } from "./useBudget";
-import { useBudgetRows, type BudgetRow, type CategoryOption } from "./useBudgetRows";
+import { useBudgetRows, type CategoryOption } from "./useBudgetRows";
 import { MAX_NAME_LENGTH } from "../../api/textLimits";
 
 // GET /api/v1/categories?includeArchived=true's shape -- distinct from
@@ -50,6 +51,14 @@ import { MAX_NAME_LENGTH } from "../../api/textLimits";
 const categoriesWithArchivedResponseSchema = z.object({
   categories: z.array(fullCategorySchema),
 });
+
+// The dialog's one error line. A refused field points here with
+// aria-describedby, so a screen reader reads the reason on arriving there.
+const ERROR_ID = "budget-modal-error";
+
+// What the error line says, and -- when Save's own checks refused a field
+// rather than the server refusing a write -- which field to put the cursor in.
+type ModalError = { message: string; fieldId: string | null };
 
 export function BudgetModal({
   month,
@@ -62,6 +71,7 @@ export function BudgetModal({
   // alone. Both are real, both start this modal with zero rows, and only this
   // flag says which one it is.
   awaitingIncome,
+  symbol,
   onClose,
   onSaved,
 }: {
@@ -69,6 +79,8 @@ export function BudgetModal({
   initial: TemplatePrefill;
   categories: CategoryOption[];
   awaitingIncome: boolean;
+  // The currency's display symbol (S$), for figures in error messages.
+  symbol?: string;
   onClose: () => void;
   onSaved: () => void;
 }) {
@@ -120,6 +132,7 @@ export function BudgetModal({
       allCategories={allCategories}
       awaitingIncome={awaitingIncome}
       currency={budget.data.currency}
+      symbol={symbol}
       onClose={onClose}
       onSaved={onSaved}
       save={budget.save}
@@ -145,6 +158,7 @@ function BudgetModalForm({
   allCategories,
   awaitingIncome,
   currency,
+  symbol,
   onClose,
   onSaved,
   save,
@@ -158,6 +172,7 @@ function BudgetModalForm({
   allCategories: CategoryOption[];
   awaitingIncome: boolean;
   currency: string;
+  symbol: string | undefined;
   onClose: () => void;
   onSaved: () => void;
   save: (body: SaveBudgetBody) => Promise<void>;
@@ -186,10 +201,36 @@ function BudgetModalForm({
   const [incomeInput, setIncomeInput] = useState(() =>
     initial.expectedIncomeMinor != null ? minorUnitsToInputValue(initial.expectedIncomeMinor, currency) : "",
   );
-  const [saveError, setSaveError] = useState<string | null>(null);
+  const [error, setError] = useState<ModalError | null>(null);
   const [isSaving, setIsSaving] = useState(false);
 
+  // Put the cursor in the field Save refused. Keyed on the error object, which
+  // Save sets afresh each time, so pressing Save again on the same bad field
+  // brings the cursor back. Centred because on a phone the field can be far
+  // above or below the Save button that was just pressed.
+  useEffect(() => {
+    if (!error?.fieldId) return;
+    const field = document.getElementById(error.fieldId);
+    field?.scrollIntoView({ block: "center" });
+    field?.focus();
+  }, [error]);
+
+  // Editing the field Save refused takes its mark away; editing any other
+  // field leaves the mark where the problem still is.
+  function clearErrorFor(fieldId: string) {
+    setError((current) => (current?.fieldId === fieldId ? null : current));
+  }
+
+  function invalidFieldOf(rowKey: string): "name" | "cap" | null {
+    if (error?.fieldId === nameFieldId(rowKey)) return "name";
+    if (error?.fieldId === capFieldId(rowKey)) return "cap";
+    return null;
+  }
+
+  const incomeInvalid = error?.fieldId === INCOME_FIELD_ID;
+
   function handleIncomeChange(value: string) {
+    clearErrorFor(INCOME_FIELD_ID);
     setIncomeInput(value);
     // A no-op unless the 50/30/20 template is waiting on income -- see
     // prefillFromIncome's own comment.
@@ -208,34 +249,16 @@ function BudgetModalForm({
   const leftToAllocateMinor = incomeForDisplay === null ? null : incomeForDisplay - allocatedMinor;
 
   async function handleSave() {
-    setSaveError(null);
-
-    let incomeMinor: number | null = null;
-    if (!incomeBlank) {
-      const parsed = toMinorUnits(incomeInput, currency);
-      if (parsed === null || parsed < 0) {
-        setSaveError("Enter income as a number, or leave it blank.");
-        return;
-      }
-      incomeMinor = parsed;
+    // Every field is checked before anything is sent, and each row comes back
+    // paired with the cap it will save -- so the write loop below reads the
+    // cap straight off the pair instead of looking it up again by key.
+    const checked = validateBudgetInputs(incomeInput, rows, currency, symbol);
+    if (!checked.ok) {
+      setError(checked.error);
+      return;
     }
-
-    // Every row is checked before anything is sent, and each row is paired
-    // here with the cap it will save -- so the write loop below reads the cap
-    // straight off the pair instead of looking it up again by key.
-    const rowsWithCaps: { row: BudgetRow; capMinor: number }[] = [];
-    for (const row of rows) {
-      if (!row.name.trim()) {
-        setSaveError("Every category needs a name.");
-        return;
-      }
-      const parsedCap = row.capInput.trim() === "" ? 0 : toMinorUnits(row.capInput, currency);
-      if (parsedCap === null || parsedCap < 0) {
-        setSaveError(`Enter a cap for "${row.name}" as a number, or leave it blank for 0.`);
-        return;
-      }
-      rowsWithCaps.push({ row, capMinor: parsedCap });
-    }
+    setError(null);
+    const { expectedIncomeMinor: incomeMinor, rowsWithCaps } = checked.value;
 
     setIsSaving(true);
     // Named outside the try so the 409 branch below can echo back whichever
@@ -281,9 +304,9 @@ function BudgetModalForm({
       onClose();
     } catch (err) {
       if (err instanceof ApiError && err.code === "CATEGORY_NAME_TAKEN") {
-        setSaveError(BUDGET_COPY.categoryNameTaken(attemptedName));
+        setError({ message: BUDGET_COPY.categoryNameTaken(attemptedName), fieldId: null });
       } else {
-        setSaveError(apiErrorMessage(err, "Something went wrong. Please try again."));
+        setError({ message: apiErrorMessage(err, "Something went wrong. Please try again."), fieldId: null });
       }
     } finally {
       setIsSaving(false);
@@ -293,15 +316,17 @@ function BudgetModalForm({
   return (
     <Modal open onClose={onClose} title={BUDGET_COPY.editBudget}>
       <div className="flex flex-col gap-4">
-        <Field label={BUDGET_COPY.expectedIncome} htmlFor="budget-modal-income">
+        <Field label={BUDGET_COPY.expectedIncome} htmlFor={INCOME_FIELD_ID}>
           <input
-            id="budget-modal-income"
+            id={INCOME_FIELD_ID}
             type="text"
             inputMode="decimal"
             autoFocus={awaitingIncome}
             value={incomeInput}
             onChange={(event) => handleIncomeChange(event.target.value)}
-            className={FIELD_CONTROL_CLASS}
+            aria-invalid={incomeInvalid || undefined}
+            aria-describedby={incomeInvalid ? ERROR_ID : undefined}
+            className={incomeInvalid ? FIELD_CONTROL_INVALID_CLASS : FIELD_CONTROL_CLASS}
           />
         </Field>
 
@@ -345,8 +370,16 @@ function BudgetModalForm({
             <BudgetCategoryRow
               key={row.key}
               row={row}
-              onRename={(name) => renameRow(row.key, name)}
-              onCapChange={(capInput) => capRow(row.key, capInput)}
+              invalidField={invalidFieldOf(row.key)}
+              errorId={ERROR_ID}
+              onRename={(name) => {
+                clearErrorFor(nameFieldId(row.key));
+                renameRow(row.key, name);
+              }}
+              onCapChange={(capInput) => {
+                clearErrorFor(capFieldId(row.key));
+                capRow(row.key, capInput);
+              }}
               onToggleArchive={() => toggleArchiveRow(row.key)}
               onRemove={() => removeRow(row.key)}
             />
@@ -397,9 +430,9 @@ function BudgetModalForm({
           )}
         </Field>
 
-        {saveError !== null && (
-          <p role="alert" className="text-xs leading-snug text-danger">
-            {saveError}
+        {error !== null && (
+          <p id={ERROR_ID} role="alert" className="text-xs leading-snug text-danger">
+            {error.message}
           </p>
         )}
 

@@ -146,6 +146,15 @@ export const BUDGET_COPY = {
   // client-side, rather than waiting on a server response that never
   // carries it.
   categoryNameTaken: (name: string) => `"${name}" is already a category name in this household.`,
+  // Save's field checks (budgetModalValidation.ts). Each names what is wrong
+  // rather than one "enter a number" for every refusal, so a person who typed
+  // a real number is never told to type a number.
+  capNotANumber: (name: string) => `Enter a cap for "${name}" as a number, or leave it blank for 0.`,
+  capNegative: (name: string) => `A cap can't be negative. Check "${name}".`,
+  incomeNotANumber: "Enter income as a number, or leave it blank.",
+  incomeNegative: "Expected income can't be negative.",
+  amountTooLarge: (max: string) => `The most a cap can be is ${max}.`,
+  categoryNeedsName: "Every category needs a name.",
 
   // BudgetHistoryModal.tsx (Task 15) copy below.
   historyModalTitle: "Budget history",

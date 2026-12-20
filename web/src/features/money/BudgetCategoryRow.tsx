@@ -6,16 +6,32 @@
 // owns the rows.
 import { CloseIcon } from "../../components/icons";
 import { BUDGET_COPY } from "./budgetCopy";
+import { capFieldId, nameFieldId } from "./budgetModalValidation";
 import type { BudgetRow } from "./useBudgetRows";
+
+// The row inputs' own look, with the border and fill the app's other refused
+// fields use (SignInScreen, AdminGate) swapped in when Save named this one.
+// Swapped rather than added: two border colours on one element are settled by
+// stylesheet order, not by which class is written last.
+const ROW_INPUT_CLASS = "min-h-11 rounded-lg border px-3 py-2 text-[13px] lg:min-h-0";
+function rowInputClass(invalid: boolean): string {
+  return `${ROW_INPUT_CLASS} ${invalid ? "border-danger-border bg-danger-soft" : "border-hairline bg-card"}`;
+}
 
 export function BudgetCategoryRow({
   row,
+  invalidField,
+  errorId,
   onRename,
   onCapChange,
   onToggleArchive,
   onRemove,
 }: {
   row: BudgetRow;
+  // Which of this row's fields Save refused, if either.
+  invalidField: "name" | "cap" | null;
+  // The id of the dialog's error line, for aria-describedby.
+  errorId: string;
   onRename: (name: string) => void;
   onCapChange: (capInput: string) => void;
   onToggleArchive: () => void;
@@ -27,13 +43,15 @@ export function BudgetCategoryRow({
           and ✕ wrap onto a second one: at 320px four cells in one row
           left the name field about 24px wide. */}
       <div data-testid="budget-row-name" className="flex min-w-0 basis-full flex-col gap-1 sm:flex-1 sm:basis-auto">
-        <label htmlFor={`budget-modal-row-name-${row.key}`} className="sr-only">
+        <label htmlFor={nameFieldId(row.key)} className="sr-only">
           {BUDGET_COPY.categoryName}
         </label>
         <input
-          id={`budget-modal-row-name-${row.key}`}
+          id={nameFieldId(row.key)}
           type="text"
           value={row.name}
+          aria-invalid={invalidField === "name" || undefined}
+          aria-describedby={invalidField === "name" ? errorId : undefined}
           onChange={(event) => onRename(event.target.value)}
           // min-h-11/lg:min-h-0: the row's own ✕ button (below) is
           // already h-11 on a phone, so this doesn't change the
@@ -53,7 +71,7 @@ export function BudgetCategoryRow({
           // own box -- invisible to a check of
           // `document.documentElement`, since a native <dialog>
           // paints in the top layer, outside normal document flow.
-          className="min-h-11 rounded-lg border border-hairline bg-card px-3 py-2 text-[13px] lg:min-h-0"
+          className={rowInputClass(invalidField === "name")}
         />
         {(row.archived || row.queuedArchive) && (
           <span className="text-[11px] text-muted">
@@ -62,16 +80,18 @@ export function BudgetCategoryRow({
         )}
       </div>
       <div className="flex min-w-0 flex-1 flex-col gap-1 sm:w-28 sm:flex-none">
-        <label htmlFor={`budget-modal-row-cap-${row.key}`} className="sr-only">
+        <label htmlFor={capFieldId(row.key)} className="sr-only">
           {BUDGET_COPY.cap}
         </label>
         <input
-          id={`budget-modal-row-cap-${row.key}`}
+          id={capFieldId(row.key)}
           type="text"
           inputMode="decimal"
           value={row.capInput}
           onChange={(event) => onCapChange(event.target.value)}
-          className="min-h-11 rounded-lg border border-hairline bg-card px-3 py-2 text-[13px] lg:min-h-0"
+          aria-invalid={invalidField === "cap" || undefined}
+          aria-describedby={invalidField === "cap" ? errorId : undefined}
+          className={rowInputClass(invalidField === "cap")}
         />
       </div>
       <button

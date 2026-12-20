@@ -482,6 +482,7 @@ export function BudgetPage() {
           initial={modal.prefill ?? { expectedIncomeMinor: null, lines: [], missing: [] }}
           categories={categoryList}
           awaitingIncome={modal.awaitingIncome}
+          symbol={symbol}
           onClose={() => setModal(null)}
           onSaved={() => setModal(null)}
         />
