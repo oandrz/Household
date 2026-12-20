@@ -18,8 +18,8 @@ needed them to exist (see "Where things stand" below).
 > **Recounted 2026-12-20 (saved budgets, and the Budget fixes)**. Two rows
 > the design does not draw are added to Money's Budget table:
 > "Uncategorised row on the category list", ✅, and "Saved budgets — name a
-> budget and reuse it for any month", 🟡 with its three known gaps named in
-> the row. Money goes 44/6/8 → 45/7/8. Totals
+> budget and reuse it for any month", 🟡 with its known gaps named in the
+> row (three at this recount; two more named 2026-12-21, still 🟡). Money goes 44/6/8 → 45/7/8. Totals
 > **138/23/14/5 = 180** (25+7+18+9+45+17+0+0+7+10 = 138 built;
 > 2+1+8+2+7+2+0+0+1+0 = 23 partial; 0+1+2+1+8+2+0+0+0+0 = 14 not started;
 > 3+1+1 = 5 out of scope), Built + Partial **161**, denominator **175**.
