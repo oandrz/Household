@@ -1,0 +1,95 @@
+// Fetch and write the household's saved budgets: the named sets of caps a
+// person can load into any month from the Budget dialog. Built on TanStack
+// Query, the same house pattern useBudget.ts and useGoals.ts use.
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { apiFetch, fetchAndParse } from "../../api/client";
+import {
+  budgetPresetListResponseSchema,
+  budgetPresetResponseSchema,
+  type BudgetPreset,
+  type BudgetPresetBody,
+} from "./budgetPresetSchemas";
+
+export const budgetPresetsQueryKey = () => ["budget-presets"] as const;
+
+function presetPath(id: string) {
+  return `/api/v1/budget-presets/${encodeURIComponent(id)}`;
+}
+
+// useBudgetPresets lists the saved budgets, newest first, and exposes the four
+// writes on them. Each write invalidates budgetPresetsQueryKey() and nothing
+// else: a saved budget is separate from every month, so writing one never
+// changes a month's caps or the category list. A refusal (409
+// BUDGET_PRESET_NAME_TAKEN, 422 BUDGET_PRESET_NAME_REQUIRED, 409
+// LIMIT_REACHED) is left as the ApiError apiFetch throws, for the caller to
+// show.
+export function useBudgetPresets(): {
+  presets: BudgetPreset[];
+  isLoading: boolean;
+  isError: boolean;
+  create(body: BudgetPresetBody): Promise<BudgetPreset>;
+  replace(id: string, body: BudgetPresetBody): Promise<BudgetPreset>;
+  rename(id: string, name: string): Promise<BudgetPreset>;
+  remove(id: string): Promise<void>;
+} {
+  const queryClient = useQueryClient();
+  // Returned from each onSuccess so a caller's `await` waits for the refetch.
+  const invalidatePresets = () => queryClient.invalidateQueries({ queryKey: budgetPresetsQueryKey() });
+
+  const query = useQuery({
+    queryKey: budgetPresetsQueryKey(),
+    queryFn: async () => (await fetchAndParse(budgetPresetListResponseSchema, "/api/v1/budget-presets")).presets,
+  });
+
+  const createMutation = useMutation({
+    mutationFn: async (body: BudgetPresetBody) =>
+      (
+        await fetchAndParse(budgetPresetResponseSchema, "/api/v1/budget-presets", {
+          method: "POST",
+          body: JSON.stringify(body),
+        })
+      ).preset,
+    onSuccess: invalidatePresets,
+  });
+
+  const replaceMutation = useMutation({
+    mutationFn: async ({ id, body }: { id: string; body: BudgetPresetBody }) =>
+      (
+        await fetchAndParse(budgetPresetResponseSchema, presetPath(id), {
+          method: "PUT",
+          body: JSON.stringify(body),
+        })
+      ).preset,
+    onSuccess: invalidatePresets,
+  });
+
+  // PATCH carries only the name, so a rename can never touch the caps.
+  const renameMutation = useMutation({
+    mutationFn: async ({ id, name }: { id: string; name: string }) =>
+      (
+        await fetchAndParse(budgetPresetResponseSchema, presetPath(id), {
+          method: "PATCH",
+          body: JSON.stringify({ name }),
+        })
+      ).preset,
+    onSuccess: invalidatePresets,
+  });
+
+  // DELETE answers 204 with no body, so there is nothing to parse.
+  const removeMutation = useMutation({
+    mutationFn: async (id: string) => {
+      await apiFetch<unknown>(presetPath(id), { method: "DELETE" });
+    },
+    onSuccess: invalidatePresets,
+  });
+
+  return {
+    presets: query.data ?? [],
+    isLoading: query.isLoading,
+    isError: query.isError,
+    create: (body) => createMutation.mutateAsync(body),
+    replace: (id, body) => replaceMutation.mutateAsync({ id, body }),
+    rename: (id, name) => renameMutation.mutateAsync({ id, name }),
+    remove: (id) => removeMutation.mutateAsync(id),
+  };
+}

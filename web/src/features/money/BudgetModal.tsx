@@ -25,9 +25,7 @@
 // One shape in, rather than a union this component would have to re-branch
 // on internally, for no behavioural difference either way.
 import { useEffect, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { z } from "zod";
-import { apiFetch, ApiError } from "../../api/client";
+import { ApiError } from "../../api/client";
 import { apiErrorMessage } from "../../api/errorMessage";
 import { Field } from "../../components/Field";
 import { FIELD_CONTROL_CLASS, FIELD_CONTROL_INVALID_CLASS } from "../../components/fieldClasses";
@@ -36,21 +34,11 @@ import { ModalActions } from "../../components/ModalActions";
 import { BudgetCategoryRow } from "./BudgetCategoryRow";
 import { BUDGET_COPY } from "./budgetCopy";
 import { INCOME_FIELD_ID, capFieldId, nameFieldId, validateBudgetInputs } from "./budgetModalValidation";
-import { categorySchema as fullCategorySchema } from "./budgetSchemas";
 import type { TemplatePrefill } from "./budgetTemplates";
 import { formatMoney, minorUnitsToInputValue, toMinorUnits } from "./formatMoney";
-import { useBudget, type SaveBudgetBody } from "./useBudget";
+import { useAllCategories, useBudget, type SaveBudgetBody } from "./useBudget";
 import { useBudgetRows, type CategoryOption } from "./useBudgetRows";
 import { MAX_NAME_LENGTH } from "../../api/textLimits";
-
-// GET /api/v1/categories?includeArchived=true's shape -- distinct from
-// transactionSchemas.ts's `categoriesResponseSchema`, whose own
-// `categorySchema` has no `archived` field and would silently strip it
-// (budgetSchemas.ts's own comment on why that file redefines
-// `categorySchema` rather than reusing transactionSchemas.ts's).
-const categoriesWithArchivedResponseSchema = z.object({
-  categories: z.array(fullCategorySchema),
-});
 
 // The dialog's one error line. It sits directly under the field Save refused,
 // so the reason is never out of sight of the cursor, or at the dialog's foot
@@ -88,28 +76,13 @@ export function BudgetModal({
   onSaved: () => void;
 }) {
   const budget = useBudget(month);
-  // The household's real, include-archived category roster -- fetched here,
-  // one level up from BudgetModalForm, so it is ready (not still in flight)
-  // the moment that component's rows first build. Two callers need it once
-  // it lands: buildRows in useBudgetRows.ts (Defect A, Task 17's browser walk
-  // -- an archived category's line was rendering "Unknown category" because
-  // name resolution ran off the active-only `categories` prop) and the
-  // archived-name gotcha check in addCategoryByName (ledgered from Task 13's
-  // review). `categories` (the prop) stays active-only throughout and is
-  // still what the add-dropdown filters against -- that list must never
-  // offer an archived category to pick again.
-  //
-  // The key is not categoriesQueryKey() but still starts with ["categories"],
-  // so useBudget.ts's invalidateQueries({ queryKey: categoriesQueryKey() })
-  // refreshes it through TanStack Query's prefix match. An `exact: true`
-  // invalidation of that key would leave this one stale.
-  const archivedAwareCategories = useQuery({
-    queryKey: ["categories", { includeArchived: true }] as const,
-    queryFn: async () => {
-      const raw = await apiFetch<unknown>("/api/v1/categories?includeArchived=true");
-      return categoriesWithArchivedResponseSchema.parse(raw).categories;
-    },
-  });
+  // The household's include-archived roster, fetched here, one level above
+  // BudgetModalForm, so it has landed before that component's rows first
+  // build. useBudgetRows needs it to name a line whose category is archived
+  // and to turn "Add" on an archived name into a restore. `categories` (the
+  // prop) stays active only: the add-dropdown must never offer an archived
+  // category to pick again.
+  const archivedAwareCategories = useAllCategories();
   // Falls back to the active-only prop on a genuine fetch failure rather
   // than hanging this modal on "Loading…" forever -- react-query gives up
   // retrying eventually, and a failed archived-inclusive fetch must not turn

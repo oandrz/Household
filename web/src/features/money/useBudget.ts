@@ -16,12 +16,14 @@
 // category dropdown stale the way `CurrencyPanel.tsx:49`'s defect class
 // warns about.
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { z } from "zod";
 import { apiFetch, fetchAndParse } from "../../api/client";
 import { categoriesQueryKey } from "./useTransactions";
 import { goalsQueryKey } from "./useGoals";
 import {
   budgetMonthResponseSchema,
   categoryResponseSchema,
+  categorySchema,
   putBudgetResponseSchema,
   type BudgetMonthResponse,
   type Category,
@@ -34,6 +36,36 @@ export type SaveBudgetBody = {
 
 function budgetQueryKey(month: string) {
   return ["budget", month] as const;
+}
+
+// GET /api/v1/categories?includeArchived=true's shape. Parsed with
+// budgetSchemas.ts's categorySchema, never transactionSchemas.ts's: that one
+// has no `archived` field, and zod would silently strip it.
+const categoriesWithArchivedResponseSchema = z.object({
+  categories: z.array(categorySchema),
+});
+
+// useAllCategories reads the household's whole category roster, archived
+// rows included. It is the one place that can name an archived category, or
+// tell one archived since a save apart from one that no longer exists.
+// BudgetPage and BudgetModal both call it and share one fetch through the key.
+//
+// It returns the query itself, not a resolved list, because the two callers
+// handle a failure differently: BudgetModal falls back to the active list so
+// it can still open, while BudgetPage passes null so a saved budget's
+// archived lines are never mistaken for unknown ones.
+//
+// The key is not categoriesQueryKey() but starts with ["categories"], so
+// invalidateQueries({ queryKey: categoriesQueryKey() }) refreshes it through
+// TanStack Query's prefix match. Don't make that invalidation `exact: true`:
+// this roster would then go stale after every category write.
+export function useAllCategories() {
+  return useQuery({
+    queryKey: ["categories", { includeArchived: true }] as const,
+    queryFn: async () =>
+      (await fetchAndParse(categoriesWithArchivedResponseSchema, "/api/v1/categories?includeArchived=true"))
+        .categories,
+  });
 }
 
 async function fetchBudgetMonth(month: string): Promise<BudgetMonthResponse> {

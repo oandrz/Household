@@ -39,7 +39,7 @@ import { formatMoney } from "./formatMoney";
 import { monthLabel } from "./month";
 import { useHouseholdZone } from "../auth/useHouseholdZone";
 import { monthIn } from "../../lib/householdDate";
-import { useBudget } from "./useBudget";
+import { useAllCategories, useBudget } from "./useBudget";
 import { useBudgetHistory } from "./useBudgetHistory";
 import { useCategories } from "./useTransactions";
 import type { BudgetMonthResponse } from "./budgetSchemas";
@@ -108,6 +108,11 @@ export function BudgetPage() {
   // would let one leak through, and it uses `categoryId`, not the `id` the
   // templates key their name-matching on.
   const categories = useCategories();
+  // The include-archived roster a saved budget is checked against. Passed on
+  // as null while it loads and after it failed, never swapped for the active
+  // list: that would make every archived line look unknown and drop it with
+  // no notice. Same key as BudgetModal's own read, so the two share one fetch.
+  const allCategories = useAllCategories();
   // Task 14 owns the real modal; this page only decides what it should
   // open pre-filled with. `null` means no modal is open.
   const [modal, setModal] = useState<BudgetModalState | null>(null);
@@ -181,6 +186,7 @@ export function BudgetPage() {
   function openModal(entry: BudgetModalEntry) {
     const next = resolveTemplatePrefill(entry, {
       categories: categoryList,
+      allCategories: allCategories.data ?? null,
       budget: data.budget,
       prevMonthBudget: budget.prevMonthBudget,
     });

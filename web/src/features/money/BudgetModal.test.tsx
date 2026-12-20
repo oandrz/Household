@@ -15,6 +15,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderWithRouter } from "../../test/renderWithRouter";
 import { stubFetchRoutes, type RouteResponse } from "../../test/fetchStub";
 import { BudgetModal } from "./BudgetModal";
+import { BUDGET_COPY } from "./budgetCopy";
 import type { BudgetMonthResponse } from "./budgetSchemas";
 import type { TemplatePrefill } from "./budgetTemplates";
 import { capFieldId } from "./budgetModalValidation";
@@ -526,6 +527,41 @@ describe("BudgetModal", () => {
     expect(putBody).toMatchObject({
       lines: expect.arrayContaining([{ categoryId: "cat-archived-1", capMinor: 50000 }]),
     });
+  });
+
+  // A saved budget that capped a category archived since lists it under
+  // "missing" with the cap it was saved with. "Add" restores the category and
+  // puts that cap back, so the person never has to remember it.
+  it("restores an archived-since category with its saved cap when Add is pressed", async () => {
+    const { fetchMock } = renderModal(
+      {
+        initial: {
+          expectedIncomeMinor: 500000,
+          lines: [{ categoryId: "cat-1", capMinor: 80000 }],
+          missing: ["Pets"],
+          missingCapMinor: { Pets: 5000 },
+        },
+      },
+      {
+        "GET /api/v1/categories?includeArchived=true": {
+          status: 200,
+          body: {
+            categories: [
+              ...CATEGORIES.map((c) => ({ ...c, archived: false })),
+              { id: "cat-pets", name: "Pets", kind: "expense", archived: true },
+            ],
+          },
+        },
+      },
+    );
+
+    const missingList = await screen.findByTestId("budget-modal-missing");
+    fireEvent.click(within(missingList).getByRole("button", { name: "Add" }));
+
+    const row = await screen.findByTestId("budget-modal-row-cat-pets");
+    expect(row).toHaveTextContent(BUDGET_COPY.willRestore);
+    expect(within(row).getByLabelText("Cap")).toHaveValue("50.00");
+    expect(mutatingCalls(fetchMock)).toEqual([]);
   });
 
   // Task 17 browser walk, Defect A: reopening Edit budget for a line whose

@@ -134,6 +134,9 @@ export const BUDGET_COPY = {
   // decision 6, budgetTemplates.ts's own comment) -- a name the template
   // named but the household has no live category for yet.
   suggestedByTemplate: "Suggested by this template",
+  // The same list when a saved budget was loaded: categories it capped that
+  // the household archived after saving it. "Add" restores one with its cap.
+  archivedSinceSaved: "Archived since this was saved",
   // Shown on a row whose "Add" resolved to an ARCHIVED category rather than
   // a brand-new one (the archived-name gotcha the Task 13 review flagged:
   // creating a category with a name an archived row already holds 409s on

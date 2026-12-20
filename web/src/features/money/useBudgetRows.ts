@@ -141,6 +141,13 @@ export function useBudgetRows({
     // own.
     const archivedMatch = allCategories.find((c) => c.name === name && c.archived);
     if (archivedMatch) {
+      // A saved budget's archived-since line comes back with the cap it was
+      // saved with. Object.hasOwn, not a plain lookup: a typed name such as
+      // "constructor" must not read a value off Object.prototype.
+      const savedCapMinor =
+        initial.missingCapMinor && Object.hasOwn(initial.missingCapMinor, name)
+          ? initial.missingCapMinor[name]
+          : null;
       setRows((prev) => [
         ...prev,
         {
@@ -148,7 +155,7 @@ export function useBudgetRows({
           categoryId: archivedMatch.id,
           name: archivedMatch.name,
           originalName: archivedMatch.name,
-          capInput: "",
+          capInput: savedCapMinor === null ? "" : minorUnitsToInputValue(savedCapMinor, currency),
           archived: true,
           queuedArchive: false,
           action: "restore",
