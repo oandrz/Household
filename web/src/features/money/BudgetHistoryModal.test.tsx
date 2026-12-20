@@ -97,7 +97,7 @@ describe("BudgetHistoryModal", () => {
     expect(julyRow).toHaveTextContent("S$3,000.00*");
   });
 
-  it("shows a signed, coloured result on closed rows -- under in the accent colour, over in the danger colour", () => {
+  it("says over or under in words on closed rows -- under in the accent colour, over in the danger colour", () => {
     renderModal();
 
     const rows = screen.getAllByTestId("budget-history-row");
@@ -105,12 +105,61 @@ describe("BudgetHistoryModal", () => {
     const aprilRow = rows.find((row) => row.textContent?.includes("Apr 2026"))!;
 
     const juneResult = within(juneRow).getByTestId("budget-history-row-result");
-    expect(juneResult).toHaveTextContent("−S$3,000.00");
+    expect(juneResult).toHaveTextContent("S$3,000.00 under");
     expect(juneResult.className).toContain("text-accent");
 
     const aprilResult = within(aprilRow).getByTestId("budget-history-row-result");
-    expect(aprilResult).toHaveTextContent("+S$1,500.00");
+    expect(aprilResult).toHaveTextContent("S$1,500.00 over");
     expect(aprilResult.className).toContain("text-danger");
+  });
+
+  it("labels an average overspend 'Avg over / month' in red, with a positive figure", () => {
+    renderModal([
+      { month: "2026-06", budgetedMinor: 100000, spentMinor: 230450, closed: true },
+      { month: "2026-05", budgetedMinor: 100000, spentMinor: 100000, closed: true },
+    ]);
+
+    expect(screen.getByText("Avg over / month")).toBeInTheDocument();
+    expect(screen.queryByText("Avg saved / month")).not.toBeInTheDocument();
+    const value = screen.getByText("Avg over / month").nextSibling as HTMLElement;
+    expect(value).toHaveTextContent("S$652.25");
+    expect(value.textContent).not.toMatch(/[−-]/);
+    expect(value.className).toContain("text-danger");
+    expect(value.className).not.toContain("text-accent");
+  });
+
+  it("labels an average saving 'Avg saved / month' in green", () => {
+    renderModal([{ month: "2026-06", budgetedMinor: 100000, spentMinor: 80000, closed: true }]);
+
+    const value = screen.getByText("Avg saved / month").nextSibling as HTMLElement;
+    expect(value).toHaveTextContent("S$200.00");
+    expect(value.className).toContain("text-accent");
+  });
+
+  it("says over, under or On budget on each month row, never with a plus sign", () => {
+    renderModal([
+      { month: "2026-06", budgetedMinor: 100000, spentMinor: 230450, closed: true },
+      { month: "2026-05", budgetedMinor: 100000, spentMinor: 80000, closed: true },
+      { month: "2026-04", budgetedMinor: 100000, spentMinor: 100000, closed: true },
+    ]);
+
+    const results = screen.getAllByTestId("budget-history-row-result");
+    expect(results[0]).toHaveTextContent("S$1,304.50 over");
+    expect(results[0].className).toContain("text-danger");
+    expect(results[1]).toHaveTextContent("S$200.00 under");
+    expect(results[1].className).toContain("text-accent");
+    expect(results[2]).toHaveTextContent("On budget");
+    expect(results[2].className).toContain("text-ink");
+    for (const row of screen.getAllByTestId("budget-history-row")) {
+      expect(row.textContent).not.toContain("+");
+    }
+  });
+
+  it("keeps the open month's spent figure muted", () => {
+    renderModal([{ month: "2026-07", budgetedMinor: 500000, spentMinor: 900000, closed: false }]);
+
+    const spent = screen.getByText(/S\$9,000\.00\*/);
+    expect(spent.className).toContain("text-muted");
   });
 
   it("caps an over-budget closed month's bar width at 100% visually", () => {

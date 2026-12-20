@@ -150,6 +150,12 @@ export const BUDGET_COPY = {
     `Spent vs. budgeted, last ${months} months · ${currency}`,
   historyAvgSpend: "Avg monthly spend",
   historyAvgSaved: "Avg saved / month",
+  historyAvgOver: "Avg over / month",
+  // A month's result is worded, never signed: a bare "+" or "−" next to a
+  // figure leaves the reader to work out which direction is good.
+  historyOnBudget: "On budget",
+  historyOver: (amount: string) => `${amount} over`,
+  historyUnder: (amount: string) => `${amount} under`,
   historyMonthsUnderBudget: "Months under budget",
   // "N of D" -- D is closed *budgeted* months only (see
   // BudgetHistoryModal.tsx's own comment on why the current month and any

@@ -66,14 +66,23 @@ function barColorClass(month: HistoryMonth): string {
   return month.spentMinor > month.budgetedMinor ? "bg-danger" : "bg-accent";
 }
 
-// Result = Spent minus Budgeted, signed -- budgetSchemas.ts's own comment on
-// why this is computed client-side rather than sent on the wire. Positive
-// (over cap) needs an explicit "+" -- formatMoney only ever emits a sign for
-// negative amounts (its own U+2212 minus), never a "+" for positive ones, so
-// this is the one place that has to add it.
-function formatResult(resultMinor: number, currency: string, symbol?: string): string {
-  if (resultMinor > 0) return `+${formatMoney(resultMinor, currency, symbol)}`;
-  return formatMoney(resultMinor, currency, symbol);
+// Result = Spent minus Budgeted -- budgetSchemas.ts's own comment on why this
+// is computed client-side rather than sent on the wire. Worded and coloured
+// together so the sign never has to be decoded: over cap is red, under is
+// green, exactly on cap is neutral. The amount passed to formatMoney is always
+// positive, so no "-" or "+" ever prints.
+function historyResult(
+  resultMinor: number,
+  currency: string,
+  symbol?: string,
+): { text: string; className: string } {
+  if (resultMinor > 0) {
+    return { text: BUDGET_COPY.historyOver(formatMoney(resultMinor, currency, symbol)), className: "text-danger" };
+  }
+  if (resultMinor < 0) {
+    return { text: BUDGET_COPY.historyUnder(formatMoney(-resultMinor, currency, symbol)), className: "text-accent" };
+  }
+  return { text: BUDGET_COPY.historyOnBudget, className: "text-ink" };
 }
 
 function SummaryCard({ label, value, valueClassName }: { label: string; value: string; valueClassName?: string }) {
@@ -100,7 +109,7 @@ function HistoryRow({
 }) {
   const width = barWidthPercent(month.spentMinor, month.budgetedMinor);
   const over = month.spentMinor > month.budgetedMinor;
-  const resultMinor = month.spentMinor - month.budgetedMinor;
+  const result = historyResult(month.spentMinor - month.budgetedMinor, currency, symbol);
 
   return (
     <button
@@ -114,9 +123,9 @@ function HistoryRow({
         {month.closed ? (
           <span
             data-testid="budget-history-row-result"
-            className={`tabular font-semibold ${over ? "text-danger" : "text-accent"}`}
+            className={`tabular font-semibold ${result.className}`}
           >
-            {formatResult(resultMinor, currency, symbol)}
+            {result.text}
           </span>
         ) : (
           <span data-testid="budget-history-row-so-far" className="font-semibold text-muted">
@@ -171,6 +180,9 @@ export function BudgetHistoryModal({
       : Math.round(
           closedBudgeted.reduce((sum, m) => sum + (m.budgetedMinor - m.spentMinor), 0) / closedBudgeted.length,
         );
+  // A negative average saving is an average overspend: the card then says
+  // "over" and turns red instead of showing a minus under a green "saved".
+  const avgOver = avgSavedMinor !== null && avgSavedMinor < 0;
   // "Under budget" reads spent <= budgeted as under -- a month that landed
   // exactly on its cap counts as a win, not a miss, the same direction
   // BudgetStatCards.tsx's own Remaining card treats `remainingMinor === 0`
@@ -196,9 +208,9 @@ export function BudgetHistoryModal({
               valueClassName="text-ink"
             />
             <SummaryCard
-              label={BUDGET_COPY.historyAvgSaved}
-              value={avgSavedMinor === null ? BUDGET_COPY.noValue : formatMoney(avgSavedMinor, currency, symbol)}
-              valueClassName="text-accent"
+              label={avgOver ? BUDGET_COPY.historyAvgOver : BUDGET_COPY.historyAvgSaved}
+              value={avgSavedMinor === null ? BUDGET_COPY.noValue : formatMoney(Math.abs(avgSavedMinor), currency, symbol)}
+              valueClassName={avgOver ? "text-danger" : "text-accent"}
             />
             <SummaryCard
               label={BUDGET_COPY.historyMonthsUnderBudget}
