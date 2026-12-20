@@ -191,6 +191,27 @@ export const BUDGET_COPY = {
   // on screen changes.
   savedAsNamedBudget: (name: string) => `Saved as '${name}'.`,
 
+  // The Saved budgets dialog, opened from the page header: the household's
+  // saved budgets, each with Rename and Delete.
+  savedBudgets: "Saved budgets",
+  savedBudgetsLoading: "Loading…",
+  savedBudgetsLoadError: "Couldn't load your saved budgets.",
+  savedBudgetsEmpty: "Set up a month the way you like it, then press 'Save as a named budget' in Edit budget.",
+  renameSavedBudget: "Rename",
+  newSavedBudgetName: (name: string) => `New name for '${name}'`,
+  saveName: "Save name",
+  deleteSavedBudget: "Delete",
+  // Says the delete is permanent, and that no month loses its caps: each
+  // month keeps its own copy of whatever it was filled from.
+  deleteSavedBudgetConfirm: (name: string) =>
+    `Delete the saved budget '${name}'? This can't be undone. Months that used it keep their caps.`,
+  keepIt: "Keep it",
+  deleteIt: "Delete it",
+  // A 404 on rename or delete: someone else in the household deleted it
+  // first. The server's own "That could not be found." doesn't say what.
+  savedBudgetAlreadyDeleted: "This saved budget has already been deleted.",
+  somethingWentWrong: "Something went wrong. Please try again.",
+
   // BudgetHistoryModal.tsx (Task 15) copy below.
   historyModalTitle: "Budget history",
   historyModalSubtitle: (months: number, currency: string) =>

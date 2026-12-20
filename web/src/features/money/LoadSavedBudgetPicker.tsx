@@ -10,6 +10,7 @@ import { FIELD_CONTROL_CLASS } from "../../components/fieldClasses";
 import { useConfirmAction } from "../../components/useConfirmAction";
 import { BUDGET_COPY } from "./budgetCopy";
 import type { BudgetPreset } from "./budgetPresetSchemas";
+import { SavedBudgetConfirm } from "./SavedBudgetConfirm";
 import { useBudgetPresets } from "./useBudgetPresets";
 
 const PICKER_ID = "budget-modal-load-saved-budget";
@@ -75,25 +76,14 @@ export function LoadSavedBudgetPicker({
         ))}
       </select>
       {presetAwaitingConfirm && (
-        <div className="flex flex-col gap-2.5 rounded-[10px] border border-hairline p-3">
-          <p className="text-[12.5px] text-ink">{BUDGET_COPY.replaceMonthCaps(presetAwaitingConfirm.name)}</p>
-          <div className="flex gap-2.5">
-            <button
-              type="button"
-              onClick={replaceConfirm.cancel}
-              className="min-h-11 flex-1 rounded-lg border border-hairline py-2 text-center text-[13px] font-semibold text-label lg:min-h-0"
-            >
-              {BUDGET_COPY.keepMyChanges}
-            </button>
-            <button
-              type="button"
-              onClick={() => handleReplace(presetAwaitingConfirm)}
-              className="min-h-11 flex-1 rounded-lg bg-accent py-2 text-center text-[13px] font-semibold text-white lg:min-h-0"
-            >
-              {BUDGET_COPY.replace}
-            </button>
-          </div>
-        </div>
+        <SavedBudgetConfirm
+          question={BUDGET_COPY.replaceMonthCaps(presetAwaitingConfirm.name)}
+          keepLabel={BUDGET_COPY.keepMyChanges}
+          onKeep={replaceConfirm.cancel}
+          confirmLabel={BUDGET_COPY.replace}
+          onConfirm={() => handleReplace(presetAwaitingConfirm)}
+          tone="filled"
+        />
       )}
     </Field>
   );

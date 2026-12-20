@@ -14,6 +14,7 @@ import { FIELD_CONTROL_CLASS } from "../../components/fieldClasses";
 import { useConfirmAction } from "../../components/useConfirmAction";
 import { BUDGET_COPY } from "./budgetCopy";
 import type { BudgetPreset, BudgetPresetBody } from "./budgetPresetSchemas";
+import { SavedBudgetConfirm } from "./SavedBudgetConfirm";
 import { useBudgetPresets } from "./useBudgetPresets";
 
 // What the dialog hands over to be saved: everything but the name.
@@ -152,22 +153,15 @@ export function SaveAsNamedBudget({
             />
           </Field>
           {presetAwaitingConfirm ? (
-            <div className="flex flex-col gap-2.5 rounded-[10px] border border-hairline p-3">
-              <p className="text-[12.5px] text-ink">{BUDGET_COPY.replaceSavedBudget(presetAwaitingConfirm.name)}</p>
-              <div className="flex gap-2.5">
-                <button type="button" onClick={replaceConfirm.cancel} className={SECONDARY_BUTTON_CLASS}>
-                  {BUDGET_COPY.chooseAnotherName}
-                </button>
-                <button
-                  type="button"
-                  disabled={replaceConfirm.isPending(presetAwaitingConfirm.id)}
-                  onClick={() => handleReplace(presetAwaitingConfirm)}
-                  className={CONFIRM_BUTTON_CLASS}
-                >
-                  {BUDGET_COPY.replace}
-                </button>
-              </div>
-            </div>
+            <SavedBudgetConfirm
+              question={BUDGET_COPY.replaceSavedBudget(presetAwaitingConfirm.name)}
+              keepLabel={BUDGET_COPY.chooseAnotherName}
+              onKeep={replaceConfirm.cancel}
+              confirmLabel={BUDGET_COPY.replace}
+              confirmDisabled={replaceConfirm.isPending(presetAwaitingConfirm.id)}
+              onConfirm={() => handleReplace(presetAwaitingConfirm)}
+              tone="outlined"
+            />
           ) : (
             <div className="flex gap-2.5">
               <button type="button" onClick={close} className={SECONDARY_BUTTON_CLASS}>

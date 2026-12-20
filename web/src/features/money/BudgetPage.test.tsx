@@ -1110,3 +1110,40 @@ describe("BudgetPage loading a saved budget in Edit budget", () => {
     expect(screen.queryByText("Replace this month's caps with 'Holiday month'?")).not.toBeInTheDocument();
   });
 });
+
+describe("BudgetPage Saved budgets button", () => {
+  it("opens the Saved budgets dialog from the header, next to History", async () => {
+    renderPage(budgetFixture(), {
+      "GET /api/v1/budget-presets": { status: 200, body: { presets: [savedBudgetFixture()] } },
+    });
+
+    const button = await screen.findByRole("button", { name: "Saved budgets" });
+    // In the header row, straight after History.
+    expect(screen.getByTestId("budget-history-button").nextElementSibling).toBe(button);
+    fireEvent.click(button);
+
+    const dialog = await screen.findByRole("dialog", { name: "Saved budgets" });
+    expect(within(dialog).getByText("Normal month")).toBeInTheDocument();
+    expect(within(dialog).getByText("10 categories · S$3,790.00")).toBeInTheDocument();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("dialog", { name: "Saved budgets" })).not.toBeInTheDocument();
+  });
+
+  // Saved budgets belong to no month, and an empty month is where their cards
+  // are offered, so the button is there whether or not the month has a budget.
+  it("offers Saved budgets on a month with no budget yet", async () => {
+    renderPage(budgetFixture({ budget: null }), {
+      "GET /api/v1/budgets/2026-06": { status: 200, body: budgetFixture({ budget: null, month: "2026-06" }) },
+    });
+
+    await screen.findByTestId("budget-empty-state");
+    fireEvent.click(screen.getByRole("button", { name: "Saved budgets" }));
+
+    expect(
+      await screen.findByText(
+        "Set up a month the way you like it, then press 'Save as a named budget' in Edit budget.",
+      ),
+    ).toBeInTheDocument();
+  });
+});

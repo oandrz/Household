@@ -30,6 +30,7 @@ import { Modal } from "../../components/Modal";
 import { PageContainer } from "../../components/PageContainer";
 import { BudgetHistoryModal } from "./BudgetHistoryModal";
 import { BudgetModal } from "./BudgetModal";
+import { SavedBudgetsModal } from "./SavedBudgetsModal";
 import { BUDGET_COPY } from "./budgetCopy";
 import { BudgetByPerson } from "./BudgetByPerson";
 import { BudgetCategoryGrid } from "./BudgetCategoryGrid";
@@ -144,6 +145,7 @@ export function BudgetPage() {
   // mattering rather than firing on every Budget screen visit.
   const [historyOpen, setHistoryOpen] = useState(false);
   const history = useBudgetHistory(historyOpen);
+  const [savedBudgetsOpen, setSavedBudgetsOpen] = useState(false);
 
   if (budget.loading) {
     return <p className="p-9 text-xs text-muted">Loading…</p>;
@@ -266,15 +268,18 @@ export function BudgetPage() {
             only render once there is a budget to show history against or
             edit -- matching the design's own mockup, which has no header
             controls at all on the empty-state screen. */}
-        {/* flex-wrap: these three controls need 360px on one line and a
-            375px phone gives this row 343, so they never fitted -- without
+        {/* flex-wrap: these controls never fit one line on a phone. Without
             wrapping they were flex-shrunk instead, which broke "September
             2026" and "Edit budget" each onto two lines inside their own
-            control (measured: the chip 62px tall, the button 55px) and at
-            320px still overflowed the viewport by 9px, which the mobile
-            plan's floor forbids. Wrapping moves the last control onto a
-            second row instead and leaves every label on one line. Nothing
-            moves at `sm` and above, where the row has the width it wants. */}
+            control and at 320px still overflowed the viewport, which the
+            mobile plan's floor forbids. Wrapping moves the controls that
+            don't fit onto the next row instead and leaves every label on one
+            line. Nothing moves at `sm` and above, where the row has the
+            width it wants.
+
+            Saved budgets is shown whether or not the month has a budget:
+            saved budgets belong to no month, and an empty month is where
+            their cards are offered. */}
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex items-center gap-3.5 rounded-lg border border-hairline bg-card px-3.5 py-2 text-[13px] text-muted">
             <button
@@ -307,28 +312,35 @@ export function BudgetPage() {
             </button>
           </div>
           {data.budget !== null && (
-            <>
-              <button
-                type="button"
-                data-testid="budget-history-button"
-                onClick={() => setHistoryOpen(true)}
-                // min-h-11/lg:min-h-0 on this and Edit budget beside it:
-                // TransactionFilters.tsx's own SELECT_CLASS comment has the
-                // measured reason py-2 alone falls short of the 44px floor
-                // on a phone.
-                className="min-h-11 rounded-lg border border-hairline bg-card px-3.5 py-2 text-[13px] font-semibold text-muted lg:min-h-0"
-              >
-                {BUDGET_COPY.history}
-              </button>
-              <button
-                type="button"
-                data-testid="budget-edit-button"
-                onClick={() => openModal("editBudget")}
-                className="min-h-11 rounded-lg bg-accent px-3.5 py-2 text-[13px] font-semibold text-white lg:min-h-0"
-              >
-                {BUDGET_COPY.editBudget}
-              </button>
-            </>
+            <button
+              type="button"
+              data-testid="budget-history-button"
+              onClick={() => setHistoryOpen(true)}
+              // min-h-11/lg:min-h-0 on this and the two buttons after it:
+              // TransactionFilters.tsx's own SELECT_CLASS comment has the
+              // measured reason py-2 alone falls short of the 44px floor
+              // on a phone.
+              className="min-h-11 rounded-lg border border-hairline bg-card px-3.5 py-2 text-[13px] font-semibold text-muted lg:min-h-0"
+            >
+              {BUDGET_COPY.history}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setSavedBudgetsOpen(true)}
+            className="min-h-11 rounded-lg border border-hairline bg-card px-3.5 py-2 text-[13px] font-semibold text-muted lg:min-h-0"
+          >
+            {BUDGET_COPY.savedBudgets}
+          </button>
+          {data.budget !== null && (
+            <button
+              type="button"
+              data-testid="budget-edit-button"
+              onClick={() => openModal("editBudget")}
+              className="min-h-11 rounded-lg bg-accent px-3.5 py-2 text-[13px] font-semibold text-white lg:min-h-0"
+            >
+              {BUDGET_COPY.editBudget}
+            </button>
           )}
         </div>
       </div>
@@ -598,6 +610,9 @@ export function BudgetPage() {
             </p>
           </Modal>
         ))}
+      {savedBudgetsOpen && (
+        <SavedBudgetsModal currency={data.currency} symbol={symbol} onClose={() => setSavedBudgetsOpen(false)} />
+      )}
     </PageContainer>
   );
 }
