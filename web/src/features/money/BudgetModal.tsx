@@ -33,6 +33,7 @@ import { Modal } from "../../components/Modal";
 import { ModalActions } from "../../components/ModalActions";
 import { BudgetCategoryRow } from "./BudgetCategoryRow";
 import { BUDGET_COPY } from "./budgetCopy";
+import type { BudgetModalState } from "./budgetModalPrefill";
 import { INCOME_FIELD_ID, capFieldId, nameFieldId, validateBudgetInputs } from "./budgetModalValidation";
 import type { TemplatePrefill } from "./budgetTemplates";
 import { formatMoney, minorUnitsToInputValue, toMinorUnits } from "./formatMoney";
@@ -46,6 +47,14 @@ import { MAX_NAME_LENGTH } from "../../api/textLimits";
 // points here with aria-describedby, so a screen reader reads the reason on
 // arriving there.
 const ERROR_ID = "budget-modal-error";
+
+// The heading over the names the dialog offers to add. A template's are names
+// it suggests; a saved budget's are categories it capped that were archived
+// after it was saved, so "Suggested by this template" would be untrue there.
+const MISSING_HEADINGS: Record<BudgetModalState["missingHeading"], string> = {
+  template: BUDGET_COPY.suggestedByTemplate,
+  archivedSinceSaved: BUDGET_COPY.archivedSinceSaved,
+};
 
 // What the error line says, and -- when Save's own checks refused a field
 // rather than the server refusing a write -- which field to put the cursor in.
@@ -62,6 +71,7 @@ export function BudgetModal({
   // alone. Both are real, both start this modal with zero rows, and only this
   // flag says which one it is.
   awaitingIncome,
+  missingHeading,
   symbol,
   onClose,
   onSaved,
@@ -70,6 +80,8 @@ export function BudgetModal({
   initial: TemplatePrefill;
   categories: CategoryOption[];
   awaitingIncome: boolean;
+  // What the names in `initial.missing` are, which picks their heading.
+  missingHeading: BudgetModalState["missingHeading"];
   // The currency's display symbol (S$), for figures in error messages.
   symbol?: string;
   onClose: () => void;
@@ -107,6 +119,7 @@ export function BudgetModal({
       categories={categories}
       allCategories={allCategories}
       awaitingIncome={awaitingIncome}
+      missingHeading={missingHeading}
       currency={budget.data.currency}
       symbol={symbol}
       onClose={onClose}
@@ -133,6 +146,7 @@ function BudgetModalForm({
   categories,
   allCategories,
   awaitingIncome,
+  missingHeading,
   currency,
   symbol,
   onClose,
@@ -147,6 +161,7 @@ function BudgetModalForm({
   categories: CategoryOption[];
   allCategories: CategoryOption[];
   awaitingIncome: boolean;
+  missingHeading: BudgetModalState["missingHeading"];
   currency: string;
   symbol: string | undefined;
   onClose: () => void;
@@ -337,7 +352,7 @@ function BudgetModalForm({
 
         {missingToShow.length > 0 && (
           <div data-testid="budget-modal-missing" className="flex flex-col gap-1.5">
-            <p className="text-xs font-semibold text-label">{BUDGET_COPY.suggestedByTemplate}</p>
+            <p className="text-xs font-semibold text-label">{MISSING_HEADINGS[missingHeading]}</p>
             {missingToShow.map((name) => (
               <div key={name} className="flex items-center justify-between gap-2">
                 <span className="text-[13px] text-ink">{name}</span>

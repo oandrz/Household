@@ -96,6 +96,11 @@ export const BUDGET_COPY = {
   templateFiftyThirtyTwentySubtitle: "Needs · wants · savings",
   templateImportLastMonth: "Import last month",
   templateImportLastMonthSubtitle: (prevMonth: string) => `Copy ${prevMonth}'s caps`,
+  // A saved budget's card on an empty month: how many categories it caps and
+  // their total, on one line like the template cards' "10 categories · SGD",
+  // so every card in the row is the same two lines tall.
+  savedBudgetSubtitle: (count: number, total: string) =>
+    `${count === 1 ? "1 category" : `${count} categories`} · ${total}`,
 
   // Shown in the (Task 14) modal the instant the 50/30/20 card is clicked,
   // while its prefill still has zero lines -- spec decision 6: that

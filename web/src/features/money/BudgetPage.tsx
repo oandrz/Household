@@ -15,7 +15,9 @@
 // budget" panel plus its two live templates ("Family of four", "50 / 30 /
 // 20") and the conditional third ("Import last month"). Template math lives
 // in budgetTemplates.ts, kept pure and tested on its own -- this file's job
-// is only to wire a click to a prefill and hand it off to the modal.
+// is only to wire a click to a prefill and hand it off to the modal. The
+// household's saved budgets follow the built-in cards, in the server's
+// newest-first order, and open the same modal filled with their caps.
 //
 // The modal itself is Task 14's. Until then, a template click (or "Create
 // your first budget") opens `modal` state below and renders a minimal
@@ -41,6 +43,7 @@ import { useHouseholdZone } from "../auth/useHouseholdZone";
 import { monthIn } from "../../lib/householdDate";
 import { useAllCategories, useBudget } from "./useBudget";
 import { useBudgetHistory } from "./useBudgetHistory";
+import { useBudgetPresets } from "./useBudgetPresets";
 import { useCategories } from "./useTransactions";
 import type { BudgetMonthResponse } from "./budgetSchemas";
 
@@ -113,6 +116,10 @@ export function BudgetPage() {
   // list: that would make every archived line look unknown and drop it with
   // no notice. Same key as BudgetModal's own read, so the two share one fetch.
   const allCategories = useAllCategories();
+  // Called on every visit, like the lists above: the empty state needs the
+  // saved budgets ready the moment it renders. If this fetch fails, `presets`
+  // is empty and the page offers the built-in cards only.
+  const { presets } = useBudgetPresets();
   // Task 14 owns the real modal; this page only decides what it should
   // open pre-filled with. `null` means no modal is open.
   const [modal, setModal] = useState<BudgetModalState | null>(null);
@@ -182,11 +189,17 @@ export function BudgetPage() {
   // visibility check uses the same field rather than a second one that
   // happens to agree with it.
   const rolloverMayShow = monthClosed && (data.remainingMinor > 0 || data.rolloverAmountMinor !== null);
+  // null while the include-archived roster loads and after it failed. A saved
+  // budget can't be checked for archived lines without it, so its card is
+  // disabled and resolveTemplatePrefill returns null for it: pressing the
+  // card opens nothing. Read from `data` alone, not isLoading/isError, so the
+  // card and the prefill can never disagree about whether the roster is here.
+  const roster = allCategories.data ?? null;
 
   function openModal(entry: BudgetModalEntry) {
     const next = resolveTemplatePrefill(entry, {
       categories: categoryList,
-      allCategories: allCategories.data ?? null,
+      allCategories: roster,
       budget: data.budget,
       prevMonthBudget: budget.prevMonthBudget,
     });
@@ -334,7 +347,10 @@ export function BudgetPage() {
             </button>
           </div>
 
-          <div className="mx-auto mt-6 grid max-w-[560px] grid-cols-1 gap-2.5 text-left sm:grid-cols-3">
+          <div
+            data-testid="budget-template-cards"
+            className="mx-auto mt-6 grid max-w-[560px] grid-cols-1 gap-2.5 text-left sm:grid-cols-3"
+          >
             <button
               type="button"
               data-testid="budget-template-family-of-four"
@@ -376,6 +392,29 @@ export function BudgetPage() {
                 </div>
               </button>
             )}
+            {/* The same card as a template's. aria-disabled, not disabled:
+                the card stays focusable and is announced as unavailable,
+                and the page shows no message of its own for it. min-w-0 and
+                break-words keep an 80-character name inside a third-width
+                card. */}
+            {presets.map((preset) => (
+              <button
+                key={preset.id}
+                type="button"
+                data-testid={`budget-saved-budget-${preset.id}`}
+                aria-disabled={roster === null ? "true" : undefined}
+                onClick={() => openModal({ kind: "savedBudget", preset })}
+                className="min-w-0 rounded-[10px] border border-hairline p-3.5 text-left break-words hover:border-accent hover:bg-callout aria-disabled:cursor-not-allowed aria-disabled:opacity-60 aria-disabled:hover:border-hairline aria-disabled:hover:bg-transparent"
+              >
+                <div className="text-[13px] font-semibold text-ink">{preset.name}</div>
+                <div className="mt-0.5 text-[11.5px] text-muted">
+                  {BUDGET_COPY.savedBudgetSubtitle(
+                    preset.categoryCount,
+                    formatMoney(preset.totalMinor, data.currency, symbol),
+                  )}
+                </div>
+              </button>
+            ))}
           </div>
 
         </div>
@@ -488,6 +527,7 @@ export function BudgetPage() {
           initial={modal.prefill ?? { expectedIncomeMinor: null, lines: [], missing: [] }}
           categories={categoryList}
           awaitingIncome={modal.awaitingIncome}
+          missingHeading={modal.missingHeading}
           symbol={symbol}
           onClose={() => setModal(null)}
           onSaved={() => setModal(null)}

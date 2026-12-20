@@ -94,6 +94,7 @@ function renderModal(
       initial={DEFAULT_INITIAL}
       categories={CATEGORIES}
       awaitingIncome={false}
+      missingHeading="template"
       onClose={onClose}
       onSaved={onSaved}
       {...props}
@@ -562,6 +563,23 @@ describe("BudgetModal", () => {
     expect(row).toHaveTextContent(BUDGET_COPY.willRestore);
     expect(within(row).getByLabelText("Cap")).toHaveValue("50.00");
     expect(mutatingCalls(fetchMock)).toEqual([]);
+  });
+
+  // The list of names the dialog offers to add is headed by where they came
+  // from: a template suggests them, while a saved budget's are categories
+  // archived after it was saved.
+  it.each([
+    ["template", "Suggested by this template", "Archived since this was saved"],
+    ["archivedSinceSaved", "Archived since this was saved", "Suggested by this template"],
+  ] as const)("heads the missing list for a %s prefill with %j", async (missingHeading, shown, notShown) => {
+    renderModal({
+      initial: { expectedIncomeMinor: 500000, lines: [], missing: ["Pets"] },
+      missingHeading,
+    });
+
+    const missingList = await screen.findByTestId("budget-modal-missing");
+    expect(missingList).toHaveTextContent(shown);
+    expect(missingList).not.toHaveTextContent(notShown);
   });
 
   // Task 17 browser walk, Defect A: reopening Edit budget for a line whose
