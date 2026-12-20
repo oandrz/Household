@@ -10,6 +10,30 @@ in three months or someone new.
 
 ## 1. Where things stand
 
+> **Saved budgets, and four Budget fixes from the persona test. Built,
+> reviewed and walked in a real browser on branch `feat/saved-budgets`,
+> 2026-12-21. Pull request open; not merged, not deployed.**
+> A household can save a month's income and caps under a name ("Normal
+> month") and reuse it for any month: as a card on an empty month, through
+> "Load a saved budget" in Edit budget, or "Save as a named budget…" from the
+> dialog. A Saved budgets button beside History renames and deletes them.
+> Each month keeps its own copy, so changing or deleting a saved budget never
+> changes a month. Two tables (`budget_presets`, `budget_preset_lines`,
+> migration `00029`), five owner-only routes under `/budget-presets`, a limit
+> of 200 per household ([ADR 13](adr/0013-per-household-limits-on-stored-data.md)).
+> The four fixes: category names get their own line on a phone, History says
+> "over"/"under" in words, an Uncategorised row makes the categories add up
+> to Spent, and a refused cap or income says what is wrong under that field.
+> **Next:** merge, deploy (the migration runs on deploy), then close the five
+> known gaps named in the tracker's 🟡 Saved budgets row — the silent empty
+> month when saved budgets fail to load first. The persona Playwright tests in
+> `web-agent-testers/tests` were not replayed: `@playwright/test` is not
+> installed in the project. Older and unrelated: an already-archived category
+> row in Edit budget still offers "Archive".
+> **Do not** make "Save as a named budget…" save the month too, or let a
+> saved budget cap an archived category: both were the product owner's
+> explicit choices (spec `docs/superpowers/specs/2026-12-20-saved-budgets-and-budget-fixes-design.md`).
+
 > **A Telegram-only account can add an email and password. Built and reviewed
 > on branch `feat/add-email-to-telegram-account`, 2026-12-15. Not merged,
 > not deployed, and not yet walked in a real browser against a real bot.**
