@@ -54,6 +54,9 @@ import type { BudgetMonthResponse } from "./budgetSchemas";
 const TEMPLATE_CARD_CLASS =
   "flex flex-col rounded-[10px] border border-hairline p-3.5 text-left hover:border-accent hover:bg-callout";
 
+// The line under the saved-budget cards that says why they are disabled.
+const SAVED_BUDGETS_ERROR_ID = "budget-saved-budgets-error";
+
 // Shifts a "YYYY-MM" string by whole months, for the ‹ › picker below. Built
 // through Date's own (year, monthIndex, 1) constructor -- the day is fixed
 // at 1, so there is no "day 31 doesn't exist next month" edge to handle the
@@ -202,6 +205,10 @@ export function BudgetPage() {
   // card opens nothing. Read from `data` alone, not isLoading/isError, so the
   // card and the prefill can never disagree about whether the roster is here.
   const roster = allCategories.data ?? null;
+  // A failure, unlike a load still in progress, is shown: a disabled card
+  // that never says why looks broken. The cards point at the line with
+  // aria-describedby, so a screen reader reads the reason on the card.
+  const rosterFailed = roster === null && allCategories.isError;
 
   function openModal(entry: BudgetModalEntry) {
     const next = resolveTemplatePrefill(entry, {
@@ -410,6 +417,7 @@ export function BudgetPage() {
                 type="button"
                 data-testid={`budget-saved-budget-${preset.id}`}
                 aria-disabled={roster === null ? "true" : undefined}
+                aria-describedby={rosterFailed ? SAVED_BUDGETS_ERROR_ID : undefined}
                 onClick={() => openModal({ kind: "savedBudget", preset })}
                 className={`${TEMPLATE_CARD_CLASS} min-w-0 break-words aria-disabled:cursor-not-allowed aria-disabled:opacity-60 aria-disabled:hover:border-hairline aria-disabled:hover:bg-transparent`}
               >
@@ -423,6 +431,11 @@ export function BudgetPage() {
               </button>
             ))}
           </div>
+          {rosterFailed && presets.length > 0 && (
+            <p id={SAVED_BUDGETS_ERROR_ID} role="alert" className="mx-auto mt-3 max-w-[560px] text-xs text-danger">
+              {BUDGET_COPY.savedBudgetsCategoriesLoadError}
+            </p>
+          )}
 
         </div>
       ) : (

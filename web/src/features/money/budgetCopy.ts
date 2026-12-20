@@ -101,6 +101,9 @@ export const BUDGET_COPY = {
   // so every card in the row is the same two lines tall.
   savedBudgetSubtitle: (count: number, total: string) =>
     `${count === 1 ? "1 category" : `${count} categories`} · ${total}`,
+  // Under the saved-budget cards when the include-archived category list
+  // failed: the cards are disabled, and this says why.
+  savedBudgetsCategoriesLoadError: "Couldn't load your categories, so saved budgets can't be used right now.",
 
   // Shown in the (Task 14) modal the instant the 50/30/20 card is clicked,
   // while its prefill still has zero lines -- spec decision 6: that

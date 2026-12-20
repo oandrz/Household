@@ -869,6 +869,8 @@ const GROCERIES_ROSTER = {
 
 const ROSTER_URL = "/api/v1/categories?includeArchived=true";
 
+const CATEGORIES_LOAD_ERROR = "Couldn't load your categories, so saved budgets can't be used right now.";
+
 describe("BudgetPage saved-budget cards", () => {
   it("lists saved budgets after the built-in templates, newest first, with category count and total", async () => {
     renderPage(budgetFixture({ budget: null }), {
@@ -983,7 +985,7 @@ describe("BudgetPage saved-budget cards", () => {
     expect(screen.queryByTestId(/^budget-saved-budget-/)).not.toBeInTheDocument();
   });
 
-  it("shows saved-budget cards disabled until the category list has loaded", async () => {
+  it("shows saved-budget cards disabled until the category list has loaded, and says why if it failed", async () => {
     // Pending: the include-archived roster never answers.
     const pendingFetch = stubFetchRoutes({
       "GET /api/v1/currencies": CURRENCIES,
@@ -1000,6 +1002,9 @@ describe("BudgetPage saved-budget cards", () => {
 
     const pendingCard = await screen.findByTestId("budget-saved-budget-preset-normal");
     expect(pendingCard).toHaveAttribute("aria-disabled", "true");
+    // Still loading is not a failure: no reason is shown yet.
+    expect(screen.queryByText(CATEGORIES_LOAD_ERROR)).not.toBeInTheDocument();
+    expect(pendingCard).not.toHaveAttribute("aria-describedby");
     fireEvent.click(pendingCard);
     expect(screen.queryByTestId("budget-modal-loading")).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Expected income")).not.toBeInTheDocument();
@@ -1027,7 +1032,9 @@ describe("BudgetPage saved-budget cards", () => {
     fireEvent.click(failedCard);
     expect(screen.queryByTestId("budget-modal-loading")).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Expected income")).not.toBeInTheDocument();
-    // No message of its own: the cards stay disabled and the page says nothing more.
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    // A failure says why the card can't be used, and the card points at it.
+    const reason = screen.getByRole("alert");
+    expect(reason).toHaveTextContent(CATEGORIES_LOAD_ERROR);
+    expect(failedCard).toHaveAttribute("aria-describedby", reason.id);
   });
 });
