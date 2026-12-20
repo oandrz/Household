@@ -9,7 +9,9 @@
 // takes that as a prop -- the same shape useBudget.test.ts's own tests take.
 // It also always fetches the archived-inclusive category list
 // (`GET /api/v1/categories?includeArchived=true`) for the archived-name
-// gotcha check, so that is stubbed everywhere too.
+// gotcha check, so that is stubbed everywhere too, and the household's saved
+// budgets (`GET /api/v1/budget-presets`), which fill the "Load a saved
+// budget" picker; none by default.
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderWithRouter } from "../../test/renderWithRouter";
@@ -19,6 +21,7 @@ import { BUDGET_COPY } from "./budgetCopy";
 import type { BudgetMonthResponse } from "./budgetSchemas";
 import type { TemplatePrefill } from "./budgetTemplates";
 import { capFieldId } from "./budgetModalValidation";
+import type { BudgetPreset } from "./budgetPresetSchemas";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -76,6 +79,8 @@ const NO_ARCHIVED = {
   body: { categories: CATEGORIES.map((c) => ({ ...c, archived: false })) },
 };
 
+const NO_SAVED_BUDGETS = { status: 200, body: { presets: [] } };
+
 function renderModal(
   props: Partial<Parameters<typeof BudgetModal>[0]> = {},
   extraRoutes: Record<string, RouteResponse | RouteResponse[]> = {},
@@ -85,8 +90,10 @@ function renderModal(
   const fetchMock = stubFetchRoutes({
     [`GET /api/v1/budgets/${MONTH}`]: { status: 200, body: budgetFixture() },
     "GET /api/v1/categories?includeArchived=true": NO_ARCHIVED,
+    "GET /api/v1/budget-presets": NO_SAVED_BUDGETS,
     ...extraRoutes,
   });
+  const onLoadSavedBudget = vi.fn();
 
   renderWithRouter(
     <BudgetModal
@@ -97,11 +104,12 @@ function renderModal(
       missingHeading="template"
       onClose={onClose}
       onSaved={onSaved}
+      onLoadSavedBudget={onLoadSavedBudget}
       {...props}
     />,
   );
 
-  return { fetchMock, onClose, onSaved };
+  return { fetchMock, onClose, onSaved, onLoadSavedBudget };
 }
 
 // Only the writes matter for order assertions -- the two GETs every test
@@ -842,5 +850,304 @@ describe("BudgetModal", () => {
       expect(alert.nextElementSibling).toContainElement(saveButton);
       expect(document.querySelectorAll('[aria-invalid="true"]')).toHaveLength(0);
     });
+  });
+});
+
+// A saved budget as GET /api/v1/budget-presets returns it.
+function savedBudgetFixture(overrides: Partial<BudgetPreset> = {}): BudgetPreset {
+  return {
+    id: "preset-normal",
+    name: "Normal month",
+    expectedIncomeMinor: 520000,
+    lines: [{ categoryId: "cat-1", capMinor: 90000 }],
+    categoryCount: 1,
+    totalMinor: 90000,
+    createdAt: "2026-11-01T09:00:00Z",
+    updatedAt: "2026-11-01T09:00:00Z",
+    ...overrides,
+  };
+}
+
+const HOLIDAY_MONTH = savedBudgetFixture({
+  id: "preset-holiday",
+  name: "Holiday month",
+  expectedIncomeMinor: 600000,
+  lines: [{ categoryId: "cat-2", capMinor: 45000 }],
+});
+const NORMAL_MONTH = savedBudgetFixture();
+
+const TWO_SAVED_BUDGETS = { status: 200, body: { presets: [HOLIDAY_MONTH, NORMAL_MONTH] } };
+
+// What POST and PUT answer: the one saved budget as stored.
+function storedPreset(preset: BudgetPreset): RouteResponse {
+  return { status: 200, body: { preset } };
+}
+
+describe("BudgetModal saved budgets and named budgets", () => {
+  // jsdom has no scrollIntoView; a refused field is scrolled into view before
+  // it is focused.
+  beforeEach(() => {
+    Element.prototype.scrollIntoView = vi.fn();
+  });
+  afterEach(() => {
+    delete (Element.prototype as unknown as { scrollIntoView?: unknown }).scrollIntoView;
+  });
+
+  async function pickSavedBudget(name: string) {
+    const picker = await screen.findByLabelText("Load a saved budget");
+    const option = within(picker).getByRole("option", { name });
+    fireEvent.change(picker, { target: { value: (option as HTMLOptionElement).value } });
+  }
+
+  async function saveAsNamedBudget(name: string) {
+    fireEvent.click(await screen.findByRole("button", { name: "Save as a named budget…" }));
+    fireEvent.change(screen.getByLabelText("Name for this saved budget"), { target: { value: name } });
+    fireEvent.click(screen.getByRole("button", { name: "Save named budget" }));
+  }
+
+  it("offers no saved-budget picker when the household has none", async () => {
+    const { fetchMock } = renderModal();
+
+    await screen.findByLabelText("Expected income");
+    await waitFor(() =>
+      expect(fetchMock.mock.calls.some(([input]) => String(input) === "/api/v1/budget-presets")).toBe(true),
+    );
+    expect(screen.queryByLabelText("Load a saved budget")).not.toBeInTheDocument();
+  });
+
+  it("loads a saved budget straight away when nothing has been changed", async () => {
+    const { onLoadSavedBudget, fetchMock } = renderModal(undefined, {
+      "GET /api/v1/budget-presets": TWO_SAVED_BUDGETS,
+    });
+
+    await pickSavedBudget("Holiday month");
+
+    expect(onLoadSavedBudget).toHaveBeenCalledTimes(1);
+    expect(onLoadSavedBudget).toHaveBeenCalledWith(HOLIDAY_MONTH);
+    expect(screen.queryByText("Replace this month's caps with 'Holiday month'?")).not.toBeInTheDocument();
+    // Loading only refills the dialog; nothing is written.
+    expect(mutatingCalls(fetchMock)).toEqual([]);
+  });
+
+  it("asks before replacing rows the person has changed", async () => {
+    const { onLoadSavedBudget } = renderModal(undefined, { "GET /api/v1/budget-presets": TWO_SAVED_BUDGETS });
+
+    await screen.findByLabelText("Load a saved budget");
+    const groceriesCap = document.getElementById(capFieldId("cat-1")) as HTMLInputElement;
+    fireEvent.change(groceriesCap, { target: { value: "950" } });
+    await pickSavedBudget("Holiday month");
+
+    expect(screen.getByText("Replace this month's caps with 'Holiday month'?")).toBeInTheDocument();
+    expect(onLoadSavedBudget).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Keep my changes" }));
+    expect(screen.queryByText("Replace this month's caps with 'Holiday month'?")).not.toBeInTheDocument();
+    expect(groceriesCap).toHaveValue("950");
+    expect(screen.getByLabelText("Load a saved budget")).toHaveValue("");
+    expect(onLoadSavedBudget).not.toHaveBeenCalled();
+
+    await pickSavedBudget("Holiday month");
+    fireEvent.click(screen.getByRole("button", { name: "Replace" }));
+    expect(onLoadSavedBudget).toHaveBeenCalledWith(HOLIDAY_MONTH);
+  });
+
+  it("asks before replacing once a row has been removed, even with every cap untouched", async () => {
+    const { onLoadSavedBudget } = renderModal(undefined, { "GET /api/v1/budget-presets": TWO_SAVED_BUDGETS });
+
+    await screen.findByLabelText("Load a saved budget");
+    fireEvent.click(within(screen.getByTestId("budget-modal-row-cat-1")).getByRole("button", { name: "Remove" }));
+    await pickSavedBudget("Normal month");
+
+    expect(screen.getByText("Replace this month's caps with 'Normal month'?")).toBeInTheDocument();
+    expect(onLoadSavedBudget).not.toHaveBeenCalled();
+  });
+
+  it("disables the picker and says why when the category list failed to load", async () => {
+    const { onLoadSavedBudget } = renderModal(undefined, {
+      "GET /api/v1/budget-presets": TWO_SAVED_BUDGETS,
+      "GET /api/v1/categories?includeArchived=true": {
+        status: 500,
+        body: { error: { code: "INTERNAL", message: "Something broke." } },
+      },
+    });
+
+    const picker = await screen.findByLabelText("Load a saved budget");
+    expect(picker).toBeDisabled();
+    const reason = screen.getByText("Couldn't load your categories, so saved budgets can't be used right now.");
+    expect(picker).toHaveAttribute("aria-describedby", reason.id);
+    expect(screen.getByRole("button", { name: "Save as a named budget…" })).toBeDisabled();
+    expect(onLoadSavedBudget).not.toHaveBeenCalled();
+  });
+
+  it("saves the dialog's income and caps as a named budget without saving the month", async () => {
+    let postedBody: unknown;
+    const { fetchMock, onClose, onSaved } = renderModal(undefined, {
+      "POST /api/v1/budget-presets": {
+        ...storedPreset(savedBudgetFixture({ expectedIncomeMinor: 500000, lines: [{ categoryId: "cat-1", capMinor: 95000 }] })),
+        capture: (body) => {
+          postedBody = body;
+        },
+      },
+    });
+
+    await screen.findByLabelText("Expected income");
+    fireEvent.change(document.getElementById(capFieldId("cat-1")) as HTMLInputElement, { target: { value: "950" } });
+    await saveAsNamedBudget("Normal month");
+
+    expect(await screen.findByText("Saved as 'Normal month'.")).toBeInTheDocument();
+    expect(postedBody).toEqual({
+      name: "Normal month",
+      expectedIncomeMinor: 500000,
+      lines: [{ categoryId: "cat-1", capMinor: 95000 }],
+    });
+    // The month itself is not saved, and the dialog stays open on its edits.
+    expect(mutatingCalls(fetchMock)).toEqual(["POST /api/v1/budget-presets"]);
+    expect(onSaved).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(document.getElementById(capFieldId("cat-1"))).toHaveValue("950");
+  });
+
+  it("leaves caps on archived categories out of the saved budget", async () => {
+    let postedBody: unknown;
+    renderModal(
+      {
+        initial: {
+          expectedIncomeMinor: 500000,
+          lines: [
+            { categoryId: "cat-1", capMinor: 80000 },
+            { categoryId: "cat-old", capMinor: 20000 },
+          ],
+          missing: [],
+        },
+      },
+      {
+        "GET /api/v1/categories?includeArchived=true": {
+          status: 200,
+          body: {
+            categories: [
+              ...CATEGORIES.map((c) => ({ ...c, archived: false })),
+              { id: "cat-old", name: "Gym", kind: "expense", archived: true },
+            ],
+          },
+        },
+        "POST /api/v1/budget-presets": {
+          ...storedPreset(savedBudgetFixture()),
+          capture: (body) => {
+            postedBody = body;
+          },
+        },
+      },
+    );
+
+    // The archived line is on screen; it is only left out of the saved budget.
+    await screen.findByTestId("budget-modal-row-cat-old");
+    await saveAsNamedBudget("Normal month");
+
+    await screen.findByText("Saved as 'Normal month'.");
+    expect(postedBody).toEqual({
+      name: "Normal month",
+      expectedIncomeMinor: 500000,
+      lines: [{ categoryId: "cat-1", capMinor: 80000 }],
+    });
+  });
+
+  it("asks to replace when the name is already taken, matching case-insensitively", async () => {
+    let putBody: unknown;
+    const { fetchMock } = renderModal(undefined, {
+      "GET /api/v1/budget-presets": TWO_SAVED_BUDGETS,
+      "POST /api/v1/budget-presets": {
+        status: 409,
+        body: { error: { code: "BUDGET_PRESET_NAME_TAKEN", message: "A saved budget with that name already exists." } },
+      },
+      "PUT /api/v1/budget-presets/preset-normal": {
+        ...storedPreset(savedBudgetFixture({ expectedIncomeMinor: 500000, lines: [{ categoryId: "cat-1", capMinor: 80000 }] })),
+        capture: (body) => {
+          putBody = body;
+        },
+      },
+    });
+
+    await screen.findByLabelText("Load a saved budget");
+    await saveAsNamedBudget("normal month");
+
+    expect(await screen.findByText("Replace the saved budget 'Normal month'?")).toBeInTheDocument();
+    expect(mutatingCalls(fetchMock)).toEqual(["POST /api/v1/budget-presets"]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Replace" }));
+
+    expect(await screen.findByText("Saved as 'Normal month'.")).toBeInTheDocument();
+    expect(mutatingCalls(fetchMock)).toEqual(["POST /api/v1/budget-presets", "PUT /api/v1/budget-presets/preset-normal"]);
+    // The existing saved budget keeps its own name; only its income and caps change.
+    expect(putBody).toEqual({
+      name: "Normal month",
+      expectedIncomeMinor: 500000,
+      lines: [{ categoryId: "cat-1", capMinor: 80000 }],
+    });
+  });
+
+  it("shows the server's sentence when the saved-budget limit is reached", async () => {
+    renderModal(undefined, {
+      "POST /api/v1/budget-presets": {
+        status: 409,
+        body: { error: { code: "LIMIT_REACHED", message: "This household has reached its limit of 200 saved budgets." } },
+      },
+    });
+
+    await screen.findByLabelText("Expected income");
+    await saveAsNamedBudget("Normal month");
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("This household has reached its limit of 200 saved budgets.");
+    expect(screen.queryByText(/Saved as/)).not.toBeInTheDocument();
+  });
+
+  it("greys out Save as a named budget while a category change is waiting", async () => {
+    renderModal();
+
+    const saveAsNamed = await screen.findByRole("button", { name: "Save as a named budget…" });
+    expect(saveAsNamed).toBeEnabled();
+
+    // A cap alone is not a category change.
+    fireEvent.change(document.getElementById(capFieldId("cat-1")) as HTMLInputElement, { target: { value: "950" } });
+    expect(saveAsNamed).toBeEnabled();
+    expect(screen.queryByText("Save budget first, so these category changes are kept.")).not.toBeInTheDocument();
+
+    // Open the name field first: queuing an archive afterwards must still
+    // shut the way to saving.
+    fireEvent.click(saveAsNamed);
+    expect(screen.getByLabelText("Name for this saved budget")).toBeInTheDocument();
+    fireEvent.click(within(screen.getByTestId("budget-modal-row-cat-1")).getByRole("button", { name: "Archive" }));
+
+    expect(screen.getByRole("button", { name: "Save as a named budget…" })).toBeDisabled();
+    const note = screen.getByText("Save budget first, so these category changes are kept.");
+    expect(screen.getByRole("button", { name: "Save as a named budget…" })).toHaveAttribute("aria-describedby", note.id);
+    expect(screen.queryByRole("button", { name: "Save named budget" })).not.toBeInTheDocument();
+
+    // Taking the archive back brings the name field back as it was left.
+    fireEvent.click(within(screen.getByTestId("budget-modal-row-cat-1")).getByRole("button", { name: "Unarchive" }));
+    expect(screen.getByRole("button", { name: "Save named budget" })).toBeEnabled();
+    expect(screen.queryByText("Save budget first, so these category changes are kept.")).not.toBeInTheDocument();
+
+    // A new category waiting to be created disables it too.
+    fireEvent.change(screen.getByLabelText("+ Add a category"), { target: { value: "__new__" } });
+    fireEvent.change(screen.getByLabelText("New category name"), { target: { value: "Rent" } });
+    fireEvent.click(within(screen.getByTestId("budget-modal-new-category-form")).getByRole("button", { name: "Add" }));
+    expect(screen.getByRole("button", { name: "Save as a named budget…" })).toBeDisabled();
+  });
+
+  it("checks caps the same way Save budget does", async () => {
+    const { fetchMock } = renderModal({ symbol: "S$" });
+
+    await screen.findByLabelText("Expected income");
+    const groceriesCap = document.getElementById(capFieldId("cat-1")) as HTMLInputElement;
+    fireEvent.change(groceriesCap, { target: { value: "-50" } });
+    await saveAsNamedBudget("Normal month");
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(`A cap can't be negative. Check "Groceries".`);
+    await waitFor(() => expect(groceriesCap).toHaveFocus());
+    expect(groceriesCap).toHaveAttribute("aria-invalid", "true");
+    // Under the refused row, as Save budget puts it.
+    expect(screen.getByTestId("budget-modal-row-cat-1").nextElementSibling).toBe(alert);
+    expect(mutatingCalls(fetchMock)).toEqual([]);
   });
 });

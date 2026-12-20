@@ -52,6 +52,30 @@ export type BudgetRow =
   | (RowFields & { action: "create"; categoryId: null })
   | (RowFields & { action: "restore" | null; categoryId: string });
 
+// True when any row carries a category change that only "Save budget" makes
+// real: a category still to be created, one to be restored, one to be
+// archived, or a rename. A saved budget names categories by id, so saving one
+// while any of these waits would point a line at a category that does not
+// exist yet, or keep a name the household is about to change.
+export function hasPendingCategoryChange(rows: BudgetRow[]): boolean {
+  return rows.some(
+    (row) =>
+      row.action === "create" || row.action === "restore" || row.queuedArchive || row.name.trim() !== row.originalName,
+  );
+}
+
+// Two rows the person would see as the same: same category, name, cap text,
+// archive choice and pending action.
+function sameRow(a: BudgetRow, b: BudgetRow): boolean {
+  return (
+    a.key === b.key &&
+    a.name === b.name &&
+    a.capInput === b.capInput &&
+    a.queuedArchive === b.queuedArchive &&
+    a.action === b.action
+  );
+}
+
 function buildRows(
   lines: TemplatePrefill["lines"],
   categories: CategoryOption[],
@@ -102,7 +126,11 @@ export function useBudgetRows({
   awaitingIncome: boolean;
   currency: string;
 }) {
-  const [rows, setRows] = useState<BudgetRow[]>(() => buildRows(initial.lines, allCategories, currency));
+  // The rows the dialog opened with, kept to tell whether the person has
+  // changed anything since. Rows are only ever appended or removed, never
+  // reordered, so comparing position by position is enough.
+  const [openingRows] = useState<BudgetRow[]>(() => buildRows(initial.lines, allCategories, currency));
+  const [rows, setRows] = useState<BudgetRow[]>(openingRows);
   const [missing, setMissing] = useState<string[]>(initial.missing);
   const [addSelectValue, setAddSelectValue] = useState("");
   const [newCategoryName, setNewCategoryName] = useState("");
@@ -277,8 +305,14 @@ export function useBudgetRows({
     (c) => c.kind === "expense" && !c.archived && !rows.some((row) => row.categoryId === c.id),
   );
 
+  // Compared field by field, not by object identity: a cap typed and then
+  // typed back is a new object holding the same row.
+  const rowsChanged =
+    rows.length !== openingRows.length || rows.some((row, index) => !sameRow(row, openingRows[index]));
+
   return {
     rows,
+    rowsChanged,
     missingToShow,
     availableToAdd,
     addSelectValue,

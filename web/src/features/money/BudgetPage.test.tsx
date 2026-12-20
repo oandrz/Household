@@ -1038,3 +1038,75 @@ describe("BudgetPage saved-budget cards", () => {
     expect(failedCard).toHaveAttribute("aria-describedby", reason.id);
   });
 });
+
+describe("BudgetPage loading a saved budget in Edit budget", () => {
+  // July already has a budget: Groceries capped at S$800 on S$5,000 income.
+  const JULY_BUDGET = budgetFixture({
+    budget: { expectedIncomeMinor: 500000, lines: [{ categoryId: "cat-groceries", capMinor: 80000 }] },
+  });
+  const ROSTER = {
+    status: 200,
+    body: {
+      categories: [
+        { id: "cat-groceries", name: "Groceries", kind: "expense", archived: false },
+        { id: "cat-dining", name: "Dining out", kind: "expense", archived: false },
+      ],
+    },
+  };
+  const HOLIDAY = savedBudgetFixture({
+    id: "preset-holiday",
+    name: "Holiday month",
+    expectedIncomeMinor: 600000,
+    lines: [{ categoryId: "cat-dining", capMinor: 45000 }],
+  });
+
+  async function openEditBudget() {
+    const { fetchMock } = renderPage(JULY_BUDGET, {
+      "GET /api/v1/categories?includeArchived=true": ROSTER,
+      "GET /api/v1/budget-presets": { status: 200, body: { presets: [HOLIDAY] } },
+    });
+    fireEvent.click(await screen.findByTestId("budget-edit-button"));
+    await screen.findByLabelText("Load a saved budget");
+    return fetchMock;
+  }
+
+  function pickHoliday() {
+    const picker = screen.getByLabelText("Load a saved budget");
+    fireEvent.change(picker, { target: { value: "preset-holiday" } });
+  }
+
+  function rowNames(): string[] {
+    return screen
+      .getAllByTestId(/^budget-modal-row-/)
+      .map((row) => (within(row).getByLabelText("Category name") as HTMLInputElement).value);
+  }
+
+  it("replaces the dialog's income and every row with the saved budget picked", async () => {
+    const fetchMock = await openEditBudget();
+    expect(rowNames()).toEqual(["Groceries"]);
+
+    pickHoliday();
+
+    expect(await screen.findByLabelText("Expected income")).toHaveValue("6000.00");
+    expect(rowNames()).toEqual(["Dining out"]);
+    expect(within(screen.getByTestId("budget-modal-row-cat-dining")).getByDisplayValue("450.00")).toBeInTheDocument();
+    const writes = fetchMock.mock.calls.filter(([, init]) => (init?.method ?? "GET").toUpperCase() !== "GET");
+    expect(writes).toEqual([]);
+  });
+
+  it("starts the dialog afresh when the same saved budget is loaded again over edits", async () => {
+    await openEditBudget();
+    pickHoliday();
+    const diningCap = () =>
+      within(screen.getByTestId("budget-modal-row-cat-dining")).getByLabelText("Cap") as HTMLInputElement;
+    await waitFor(() => expect(diningCap()).toHaveValue("450.00"));
+
+    fireEvent.change(diningCap(), { target: { value: "999" } });
+    pickHoliday();
+    expect(screen.getByText("Replace this month's caps with 'Holiday month'?")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Replace" }));
+
+    await waitFor(() => expect(diningCap()).toHaveValue("450.00"));
+    expect(screen.queryByText("Replace this month's caps with 'Holiday month'?")).not.toBeInTheDocument();
+  });
+});

@@ -101,8 +101,9 @@ export const BUDGET_COPY = {
   // so every card in the row is the same two lines tall.
   savedBudgetSubtitle: (count: number, total: string) =>
     `${count === 1 ? "1 category" : `${count} categories`} · ${total}`,
-  // Under the saved-budget cards when the include-archived category list
-  // failed: the cards are disabled, and this says why.
+  // When the include-archived category list failed, saved budgets can be
+  // neither loaded nor saved, so the cards on an empty month and the two
+  // controls in Edit budget are disabled, and this says why.
   savedBudgetsCategoriesLoadError: "Couldn't load your categories, so saved budgets can't be used right now.",
 
   // Shown in the (Task 14) modal the instant the 50/30/20 card is clicked,
@@ -166,6 +167,29 @@ export const BUDGET_COPY = {
   incomeNegative: "Expected income can't be negative.",
   amountTooLarge: (max: string) => `The most a cap can be is ${max}.`,
   categoryNeedsName: "Every category needs a name.",
+
+  // The saved-budget picker at the top of Edit budget. Loading one replaces
+  // the dialog's income and every row, so it asks first once anything has
+  // been changed.
+  loadSavedBudget: "Load a saved budget",
+  chooseASavedBudget: "Choose a saved budget…",
+  replaceMonthCaps: (name: string) => `Replace this month's caps with '${name}'?`,
+  replace: "Replace",
+  // The confirms' "no" buttons each say what happens, rather than a second
+  // and third "Cancel" beside the dialog's own Cancel.
+  keepMyChanges: "Keep my changes",
+  // "Save as a named budget…" beside Save budget. Its own Save button says
+  // "named budget" so it can never be read as the month's Save budget.
+  saveAsNamedBudget: "Save as a named budget…",
+  savedBudgetName: "Name for this saved budget",
+  saveNamedBudget: "Save named budget",
+  replaceSavedBudget: (name: string) => `Replace the saved budget '${name}'?`,
+  chooseAnotherName: "Choose another name",
+  notNow: "Not now",
+  saveBudgetFirst: "Save budget first, so these category changes are kept.",
+  // Without this the save is silent: the dialog stays open and nothing else
+  // on screen changes.
+  savedAsNamedBudget: (name: string) => `Saved as '${name}'.`,
 
   // BudgetHistoryModal.tsx (Task 15) copy below.
   historyModalTitle: "Budget history",

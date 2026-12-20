@@ -26,7 +26,7 @@ type BudgetFieldError = { fieldId: string; message: string };
 
 // What Save sends once every field has passed: income (null when left blank)
 // and each row paired with the cap it will save.
-type ValidatedBudget = {
+export type ValidatedBudget = {
   expectedIncomeMinor: number | null;
   rowsWithCaps: { row: BudgetRow; capMinor: number }[];
 };

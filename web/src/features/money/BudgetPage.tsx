@@ -133,6 +133,11 @@ export function BudgetPage() {
   // Task 14 owns the real modal; this page only decides what it should
   // open pre-filled with. `null` means no modal is open.
   const [modal, setModal] = useState<BudgetModalState | null>(null);
+  // The modal's React key, counted up on every open. Loading a saved budget
+  // from inside the open dialog must start it afresh, because the dialog reads
+  // `initial` only once. A counter, not the preset's id, so loading the same
+  // saved budget again over edits still resets them.
+  const [modalKey, setModalKey] = useState(0);
   // The History modal (Task 15). `useBudgetHistory`'s own `enabled` gate is
   // this flag directly -- opening History is the only reason this page ever
   // needs the /budgets/history request, so closing it stops the query
@@ -217,7 +222,9 @@ export function BudgetPage() {
       budget: data.budget,
       prevMonthBudget: budget.prevMonthBudget,
     });
-    if (next) setModal(next);
+    if (!next) return;
+    setModalKey((key) => key + 1);
+    setModal(next);
   }
 
   return (
@@ -407,8 +414,9 @@ export function BudgetPage() {
               </button>
             )}
             {/* The same card as a template's. aria-disabled, not disabled:
-                the card stays focusable and is announced as unavailable,
-                and the page shows no message of its own for it. min-w-0 and
+                the card stays focusable and is announced as unavailable.
+                While the roster loads nothing more is said; once it has
+                failed, the line below the cards says why. min-w-0 and
                 break-words keep an 80-character name inside a third-width
                 card. */}
             {presets.map((preset) => (
@@ -543,6 +551,7 @@ export function BudgetPage() {
           prefill with zero lines and nothing missing." */}
       {modal && (
         <BudgetModal
+          key={modalKey}
           month={data.month}
           initial={modal.prefill ?? { expectedIncomeMinor: null, lines: [], missing: [] }}
           categories={categoryList}
@@ -551,6 +560,7 @@ export function BudgetPage() {
           symbol={symbol}
           onClose={() => setModal(null)}
           onSaved={() => setModal(null)}
+          onLoadSavedBudget={(preset) => openModal({ kind: "savedBudget", preset })}
         />
       )}
 
