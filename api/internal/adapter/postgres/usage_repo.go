@@ -46,6 +46,7 @@ func (r *HouseholdUsageRepo) counters() map[domain.LimitKind]func(context.Contex
 		domain.LimitHoldings:           r.q.CountHoldings,
 		domain.LimitSpaces:             r.q.CountSpaces,
 		domain.LimitAgreementSections:  r.q.CountAgreementSections,
+		domain.LimitBudgetPresets:      r.q.CountBudgetPresets,
 		domain.LimitGoalContributions:  r.q.CountGoalContributions,
 		domain.LimitBillPayments:       r.q.CountBillPayments,
 		domain.LimitHoldingEvents:      r.q.CountHoldingEvents,

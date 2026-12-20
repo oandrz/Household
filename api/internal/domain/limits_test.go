@@ -43,6 +43,7 @@ func TestTheApprovedNumbers(t *testing.T) {
 		domain.LimitHoldings:            200,
 		domain.LimitSpaces:              200,
 		domain.LimitAgreementSections:   200,
+		domain.LimitBudgetPresets:       200,
 		domain.LimitGoalContributions:   20_000,
 		domain.LimitBillPayments:        20_000,
 		domain.LimitHoldingEvents:       20_000,
@@ -62,6 +63,22 @@ func TestTheApprovedNumbers(t *testing.T) {
 	if len(domain.CountedLimitKinds) != len(cases)-1 {
 		t.Errorf("CountedLimitKinds has %d kinds, want %d (every kind but the monthly one)",
 			len(domain.CountedLimitKinds), len(cases)-1)
+	}
+}
+
+// A saved budget is a named thing: one cap to remember, not a new number.
+func TestBudgetPresetsAreCountedAtTheNamedThingsCap(t *testing.T) {
+	if got := domain.LimitBudgetPresets.Max(); got != domain.MaxNamedThings {
+		t.Errorf("LimitBudgetPresets.Max() = %d, want MaxNamedThings (%d)", got, domain.MaxNamedThings)
+	}
+	counted := false
+	for _, k := range domain.CountedLimitKinds {
+		if k == domain.LimitBudgetPresets {
+			counted = true
+		}
+	}
+	if !counted {
+		t.Error("LimitBudgetPresets is not in CountedLimitKinds")
 	}
 }
 

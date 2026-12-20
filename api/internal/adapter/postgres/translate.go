@@ -20,8 +20,8 @@ const pgUniqueViolation = "23505"
 // SQLSTATE 23505, so an unrelated 23505 cannot masquerade as one of these
 // collisions -- an unlisted name falls through to ErrAlreadyExists. A new
 // named collision is one entry here, not a new case in translate. Most
-// names are Postgres's default, "<table>_<columns>_key"; the two indexes
-// were named in their migrations.
+// names are Postgres's default, "<table>_<columns>_key"; the indexes were
+// named in their migrations.
 var uniqueConstraintErrors = map[string]error{
 	// categories' UNIQUE (household_id, name), 00005_transactions.sql.
 	// CategoryRepository wants a sentinel specific to this constraint, not
@@ -68,6 +68,12 @@ var uniqueConstraintErrors = map[string]error{
 	// name (HoldingRepository.Create's contract), so the screen can offer
 	// restore rather than show a bare 409.
 	"holdings_account_id_name_key": domain.ErrHoldingNameTaken,
+
+	// budget_presets' unique index on (household_id, lower(name)),
+	// 00029_budget_presets.sql. Create, Replace and Rename all hit it, and
+	// because it is on lower(name), two names that differ only in case
+	// collide.
+	"budget_presets_household_lower_name_key": domain.ErrBudgetPresetNameTaken,
 
 	// users' UNIQUE email (citext, so case-insensitive), 00002_identity.sql.
 	// EmailClaimRepo.Complete reads it as ErrEmailTaken. The same index is

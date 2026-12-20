@@ -292,3 +292,39 @@ type BudgetRepository interface {
 	// since a closed month can have spend and no caps.
 	RollOverToGoal(ctx context.Context, in RollOverToGoalInput) (domain.GoalContribution, error)
 }
+
+// BudgetPresetRepository stores a household's saved budgets. Every method is
+// scoped by householdID: another household's id is domain.ErrNotFound, never
+// that household's preset. Amounts come back in the household's primary
+// currency, as BudgetRepository's do, whatever currency the caller's Money
+// carried.
+type BudgetPresetRepository interface {
+	// List returns every saved budget, newest created first, each with its
+	// lines inline. A household with none gets an empty slice, not an error.
+	List(ctx context.Context, householdID string) ([]domain.BudgetPreset, error)
+	// Get returns one saved budget with its lines. domain.ErrNotFound when
+	// there is no such preset in this household.
+	Get(ctx context.Context, householdID, presetID string) (domain.BudgetPreset, error)
+	// Create stores a new saved budget and its lines in one transaction. p.ID,
+	// CreatedAt and UpdatedAt are ignored; the database assigns them. Name is
+	// stored as given, so the caller normalises it first. A name another
+	// preset in the household already holds, ignoring case, is
+	// domain.ErrBudgetPresetNameTaken. A line whose category is not this
+	// household's is domain.ErrBudgetCategoryUnknown, and nothing is written.
+	Create(ctx context.Context, p domain.BudgetPreset) (domain.BudgetPreset, error)
+	// Replace overwrites name, income and lines wholesale in one transaction:
+	// lines deleted and rewritten, never merged. Any failure leaves the
+	// preset exactly as it was. The line categories are checked before the
+	// preset is looked up, so a line naming another household's category is
+	// domain.ErrBudgetCategoryUnknown even when the preset is missing too.
+	// domain.ErrNotFound when there is no such preset in this household;
+	// domain.ErrBudgetPresetNameTaken when another preset holds the name.
+	Replace(ctx context.Context, p domain.BudgetPreset) (domain.BudgetPreset, error)
+	// Rename changes only the name, leaving income and lines alone.
+	// domain.ErrNotFound and domain.ErrBudgetPresetNameTaken as for Replace.
+	Rename(ctx context.Context, householdID, presetID, name string) (domain.BudgetPreset, error)
+	// Delete removes the preset and its lines. A month loaded from it keeps
+	// its caps: months copy a preset's lines and never refer back to it.
+	// domain.ErrNotFound when nothing was removed.
+	Delete(ctx context.Context, householdID, presetID string) error
+}
