@@ -1727,7 +1727,7 @@ screen for.
 | Edit budget (modal) | ✅ |
 | Budget history (modal) | 🟡 *(Export CSV deferred — `apiFetch`'s JSON-only contract, transactions decision 7)* |
 | Roll unspent into savings | 🟡 *(the manual move ships; the design's automatic month-end toggle does not)* |
-| Saved budgets — name a budget and reuse it for any month (no mockup — see below) | 🟡 *(three known gaps: a rename refused after Cancel brings its "name taken" message back; a delete answered 404 leaves the row on screen; an empty month says nothing when the saved-budget list fails to load)* |
+| Saved budgets — name a budget and reuse it for any month (no mockup — see below) | 🟡 *(five known gaps: a rename refused after Cancel brings its "name taken" message back; a delete answered 404 leaves the row on screen; an empty month says nothing when the saved-budget list fails to load; at 200 saved budgets "Replace?" can never be reached; a card's category count and total include lines on archived categories, which loading drops)* |
 
 **A household can create, edit and review a budget end to end now.** The
 four stat cards (Budgeted, Spent, Remaining, Daily pace), the per-category
@@ -1864,13 +1864,20 @@ behind CSRF, 200 per household (ADR 13). Walked 2026-12-20 at 360px and
 used it on an empty December, changed one cap and saved December, renamed
 it, deleted it, and December and History were unchanged; at 320px the
 header (month, History, Saved budgets, Edit budget) wraps to two lines and
-does not scroll sideways. **The row is 🟡 for three known gaps:** a
+does not scroll sideways. **The row is 🟡 for five known gaps:** a
 rename refused by the server *after* the person pressed Cancel puts the
 "name taken" message back under the closed row; a delete answered 404
 (someone else deleted it first) says so but leaves the row on screen until
 the list is next loaded; if the saved-budget list fails to load, an empty
 month shows the built-in cards only, with no message (the Saved budgets
-dialog does say it failed). No `hearthctl` subcommand: `hearthctl api`
+dialog does say it failed); at the cap of 200 saved budgets, saving under
+a name that already exists answers "limit of 200 saved budgets" and never
+asks "Replace the saved budget …?", because creating checks the cap before
+it looks at the name, so the person must delete one before they can update
+one; and a saved-budget card's category count and total count every stored
+line, including lines on categories archived since it was saved, which
+loading then drops (the dialog lists those under "Archived since this was
+saved", so the card reads more than the dialog loads). No `hearthctl` subcommand: `hearthctl api`
 reaches the routes (`docs/CLI.md`).
 
 **Goals**
