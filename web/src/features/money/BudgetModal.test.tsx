@@ -120,6 +120,18 @@ describe("BudgetModal", () => {
     expect(within(row).getByDisplayValue("800.00")).toBeInTheDocument();
   });
 
+  it("puts each category name on its own full-width line below the sm breakpoint", async () => {
+    renderModal();
+
+    const nameInput = await screen.findByLabelText("Category name");
+    const nameWrapper = nameInput.closest('[data-testid="budget-row-name"]');
+    expect(nameWrapper).not.toBeNull();
+    expect(nameWrapper).toHaveClass("basis-full", "sm:basis-auto");
+
+    const row = screen.getByTestId("budget-modal-row-cat-1");
+    expect(row).toHaveClass("flex-wrap", "sm:flex-nowrap");
+  });
+
   it("saves queued creates before the one PUT, in that order", async () => {
     let postBody: unknown;
     let putBody: unknown;

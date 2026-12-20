@@ -22,8 +22,11 @@ export function BudgetCategoryRow({
   onRemove: () => void;
 }) {
   return (
-    <div data-testid={`budget-modal-row-${row.categoryId ?? row.key}`} className="flex items-center gap-2">
-      <div className="flex min-w-0 flex-1 flex-col gap-1">
+    <div data-testid={`budget-modal-row-${row.categoryId ?? row.key}`} className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
+      {/* Below sm the name takes the whole first line and the cap, Archive
+          and ✕ wrap onto a second one: at 320px four cells in one row
+          left the name field about 24px wide. */}
+      <div data-testid="budget-row-name" className="flex min-w-0 basis-full flex-col gap-1 sm:flex-1 sm:basis-auto">
         <label htmlFor={`budget-modal-row-name-${row.key}`} className="sr-only">
           {BUDGET_COPY.categoryName}
         </label>
@@ -58,7 +61,7 @@ export function BudgetCategoryRow({
           </span>
         )}
       </div>
-      <div className="flex w-28 flex-col gap-1">
+      <div className="flex min-w-0 flex-1 flex-col gap-1 sm:w-28 sm:flex-none">
         <label htmlFor={`budget-modal-row-cap-${row.key}`} className="sr-only">
           {BUDGET_COPY.cap}
         </label>
