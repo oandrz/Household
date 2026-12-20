@@ -473,27 +473,8 @@ func (s *BudgetService) Save(ctx context.Context, householdID string, month time
 	if !domain.BudgetMonthAllowed(month, today) {
 		return domain.Budget{}, domain.ErrBudgetMonthOutOfRange
 	}
-	if expectedIncomeMinor != nil && *expectedIncomeMinor < 0 {
-		return domain.Budget{}, domain.ErrBudgetIncomeNegative
-	}
-	if expectedIncomeMinor != nil {
-		if err := domain.CheckAmountWithinLimit(*expectedIncomeMinor); err != nil {
-			return domain.Budget{}, err
-		}
-	}
-
-	seen := make(map[string]bool, len(lines))
-	for _, line := range lines {
-		if seen[line.CategoryID] {
-			return domain.Budget{}, domain.ErrBudgetLineDuplicate
-		}
-		seen[line.CategoryID] = true
-		if line.CapMinor < 0 {
-			return domain.Budget{}, domain.ErrBudgetCapNegative
-		}
-		if err := domain.CheckAmountWithinLimit(line.CapMinor); err != nil {
-			return domain.Budget{}, err
-		}
+	if err := validateBudgetAmounts(expectedIncomeMinor, lines); err != nil {
+		return domain.Budget{}, err
 	}
 
 	household, err := s.d.Households.Get(ctx, householdID)
@@ -517,20 +498,56 @@ func (s *BudgetService) Save(ctx context.Context, householdID string, month time
 		budget.ExpectedIncome = &income
 	}
 
-	lineValues := make([]domain.BudgetLine, 0, len(lines))
-	for _, line := range lines {
-		capMoney, err := domain.NewMoney(line.CapMinor, primary)
-		if err != nil {
-			return domain.Budget{}, err
-		}
-		lineValues = append(lineValues, domain.BudgetLine{
-			CategoryID: line.CategoryID,
-			Cap:        capMoney,
-		})
+	lineValues, err := buildBudgetLines(lines, primary)
+	if err != nil {
+		return domain.Budget{}, err
 	}
 	budget.Lines = lineValues
 
 	return s.d.Budgets.Upsert(ctx, budget)
+}
+
+// validateBudgetAmounts refuses an income or cap a budget cannot hold, before
+// any repository is called. It is shared by a month's budget and a saved
+// budget so the two cannot disagree about what a valid amount is.
+func validateBudgetAmounts(expectedIncomeMinor *int64, lines []BudgetLineInput) error {
+	if expectedIncomeMinor != nil && *expectedIncomeMinor < 0 {
+		return domain.ErrBudgetIncomeNegative
+	}
+	if expectedIncomeMinor != nil {
+		if err := domain.CheckAmountWithinLimit(*expectedIncomeMinor); err != nil {
+			return err
+		}
+	}
+
+	seen := make(map[string]bool, len(lines))
+	for _, line := range lines {
+		if seen[line.CategoryID] {
+			return domain.ErrBudgetLineDuplicate
+		}
+		seen[line.CategoryID] = true
+		if line.CapMinor < 0 {
+			return domain.ErrBudgetCapNegative
+		}
+		if err := domain.CheckAmountWithinLimit(line.CapMinor); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// buildBudgetLines turns caps into Money in currency, so a caller can never
+// make a budget carry a currency the household does not have.
+func buildBudgetLines(lines []BudgetLineInput, currency string) ([]domain.BudgetLine, error) {
+	values := make([]domain.BudgetLine, 0, len(lines))
+	for _, line := range lines {
+		capMoney, err := domain.NewMoney(line.CapMinor, currency)
+		if err != nil {
+			return nil, err
+		}
+		values = append(values, domain.BudgetLine{CategoryID: line.CategoryID, Cap: capMoney})
+	}
+	return values, nil
 }
 
 // RollOver moves a CLOSED month's unspent budget into a goal, as one

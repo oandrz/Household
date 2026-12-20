@@ -5178,3 +5178,93 @@ func (d *cashflowConfirmationDouble) Unconfirm(_ context.Context, _ string, mont
 	}
 	return nil
 }
+
+// fakeBudgetPresetRepo is the in-memory BudgetPresetRepository. It honours
+// the port's contract where a service test depends on it: every call is
+// scoped by household, a missing id is domain.ErrNotFound, and a name another
+// preset holds, ignoring case, is domain.ErrBudgetPresetNameTaken. writes
+// counts every Create, Replace, Rename and Delete that reached it, so a test
+// can prove a refusal happened before any write.
+type fakeBudgetPresetRepo struct {
+	presets map[string]domain.BudgetPreset
+	nextID  int
+	writes  int
+}
+
+func newFakeBudgetPresetRepo() *fakeBudgetPresetRepo {
+	return &fakeBudgetPresetRepo{presets: map[string]domain.BudgetPreset{}}
+}
+
+func (r *fakeBudgetPresetRepo) nameTaken(householdID, exceptID, name string) bool {
+	for _, p := range r.presets {
+		if p.HouseholdID == householdID && p.ID != exceptID && strings.EqualFold(p.Name, name) {
+			return true
+		}
+	}
+	return false
+}
+
+func (r *fakeBudgetPresetRepo) List(_ context.Context, householdID string) ([]domain.BudgetPreset, error) {
+	out := []domain.BudgetPreset{}
+	for _, p := range r.presets {
+		if p.HouseholdID == householdID {
+			out = append(out, p)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID > out[j].ID })
+	return out, nil
+}
+
+func (r *fakeBudgetPresetRepo) Get(_ context.Context, householdID, presetID string) (domain.BudgetPreset, error) {
+	p, ok := r.presets[presetID]
+	if !ok || p.HouseholdID != householdID {
+		return domain.BudgetPreset{}, domain.ErrNotFound
+	}
+	return p, nil
+}
+
+func (r *fakeBudgetPresetRepo) Create(_ context.Context, p domain.BudgetPreset) (domain.BudgetPreset, error) {
+	r.writes++
+	if r.nameTaken(p.HouseholdID, "", p.Name) {
+		return domain.BudgetPreset{}, domain.ErrBudgetPresetNameTaken
+	}
+	r.nextID++
+	p.ID = fmt.Sprintf("preset-%d", r.nextID)
+	r.presets[p.ID] = p
+	return p, nil
+}
+
+func (r *fakeBudgetPresetRepo) Replace(ctx context.Context, p domain.BudgetPreset) (domain.BudgetPreset, error) {
+	r.writes++
+	if _, err := r.Get(ctx, p.HouseholdID, p.ID); err != nil {
+		return domain.BudgetPreset{}, err
+	}
+	if r.nameTaken(p.HouseholdID, p.ID, p.Name) {
+		return domain.BudgetPreset{}, domain.ErrBudgetPresetNameTaken
+	}
+	r.presets[p.ID] = p
+	return p, nil
+}
+
+func (r *fakeBudgetPresetRepo) Rename(ctx context.Context, householdID, presetID, name string) (domain.BudgetPreset, error) {
+	r.writes++
+	p, err := r.Get(ctx, householdID, presetID)
+	if err != nil {
+		return domain.BudgetPreset{}, err
+	}
+	if r.nameTaken(householdID, presetID, name) {
+		return domain.BudgetPreset{}, domain.ErrBudgetPresetNameTaken
+	}
+	p.Name = name
+	r.presets[presetID] = p
+	return p, nil
+}
+
+func (r *fakeBudgetPresetRepo) Delete(ctx context.Context, householdID, presetID string) error {
+	r.writes++
+	if _, err := r.Get(ctx, householdID, presetID); err != nil {
+		return err
+	}
+	delete(r.presets, presetID)
+	return nil
+}
