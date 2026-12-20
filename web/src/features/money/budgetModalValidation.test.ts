@@ -118,6 +118,16 @@ describe("validateBudgetInputs", () => {
     });
   });
 
+  it("asks for a number when a cap is only a comma, rather than saving it as 0", () => {
+    const result = validateBudgetInputs("", [row({ capInput: "," })], "SGD", SYMBOL);
+    expectFieldError(result, capFieldId("cat-1"), 'Enter a cap for "Groceries" as a number, or leave it blank for 0.');
+  });
+
+  it("asks for a number when income is only a comma, rather than saving it as 0", () => {
+    const result = validateBudgetInputs(",", [row()], "SGD", SYMBOL);
+    expectFieldError(result, INCOME_FIELD_ID, "Enter income as a number, or leave it blank.");
+  });
+
   it("asks for a number when a cap has more decimals than the currency allows", () => {
     const result = validateBudgetInputs("", [row({ capInput: "12.345" })], "SGD", SYMBOL);
     expectFieldError(result, capFieldId("cat-1"), 'Enter a cap for "Groceries" as a number, or leave it blank for 0.');

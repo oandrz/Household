@@ -47,8 +47,10 @@ type ParsedAmount =
 // second. The negative check runs first because a huge negative figure is
 // also null from toMinorUnits, and "can't be negative" is the true problem.
 export function parseBudgetAmount(input: string, currency: string): ParsedAmount {
+  // Blank is tested before commas are removed: a lone "," is a typo, and
+  // reading it as blank would save a 0 nobody typed.
+  if (input.trim() === "") return { kind: "ok", minor: 0 };
   const cleaned = input.trim().replace(/,/g, "");
-  if (cleaned === "") return { kind: "ok", minor: 0 };
   if (/^-\d+(\.\d+)?$/.test(cleaned)) return { kind: "negative" };
 
   const minor = toMinorUnits(cleaned, currency);
