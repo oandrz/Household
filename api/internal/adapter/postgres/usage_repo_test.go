@@ -177,6 +177,7 @@ func TestEveryCappedTextColumnHasACharacterLengthCheck(t *testing.T) {
 		{"goals_name_length", domain.MaxNameLen},
 		{"bills_name_length", domain.MaxNameLen},
 		{"holdings_name_length", domain.MaxNameLen},
+		{"budget_presets_name_length", domain.MaxNameLen},
 		{"holdings_unit_length", domain.MaxHoldingUnitLen},
 		{"transactions_description_length", domain.MaxTransactionDescriptionLen},
 		{"goal_contributions_note_length", domain.MaxNoteLen},

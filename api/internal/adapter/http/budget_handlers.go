@@ -12,10 +12,11 @@ import (
 )
 
 // maxBudgetRequestBodyBytes replaces maxRequestBodyBytes for PUT
-// /budgets/{month} only: that request full-replaces the household's whole
-// category list, which is unbounded elsewhere in this codebase (see
-// decodeJSONBodyLimit in errors.go). 16 KiB holds several hundred lines --
-// far more than realistic, but still refuses anything absurd.
+// /budgets/{month} and the saved-budget writes: each can carry a line for
+// every category the household has, a list that is unbounded elsewhere in
+// this codebase (see decodeJSONBodyLimit in errors.go). 16 KiB holds several
+// hundred lines -- far more than realistic, but still refuses anything
+// absurd.
 const maxBudgetRequestBodyBytes = 16 * 1024
 
 // defaultHistoryMonths, minHistoryMonths and maxHistoryMonths bound the
@@ -87,6 +88,11 @@ type budgetMonthResponse struct {
 	// transactions, only the "N transactions excluded" note the design wants.
 	ExcludedNoRate int `json:"excludedNoRate"`
 	OverCount      int `json:"overCount"`
+
+	// UncategorisedSpentMinor is the expense spend saved with no category:
+	// the categories' spentMinor plus this equals spentMinor. 0 when there
+	// is none, never omitted.
+	UncategorisedSpentMinor int64 `json:"uncategorisedSpentMinor"`
 
 	// RolledOverAt and RolloverGoalID tell the Budget screen a month was
 	// already rolled over, without a second request: both nil until POST
@@ -299,6 +305,8 @@ func toBudgetMonthResponse(view usecase.BudgetMonthView) budgetMonthResponse {
 		OverCount:           view.OverCount,
 		RolledOverAt:        view.RolledOverAt,
 		RolloverAmountMinor: view.RolloverAmountMinor,
+
+		UncategorisedSpentMinor: view.UncategorisedSpent.Amount,
 	}
 	if view.Budget != nil {
 		dto := toBudgetDTO(*view.Budget)

@@ -145,6 +145,7 @@ hearthctl api GET  '/transactions?month=2026-09&kind=expense'
 hearthctl api PATCH /transactions/<id> --data='{"description":"Coffee beans"}'
 hearthctl api DELETE /transactions/<id>
 hearthctl api PUT /budgets/2026-09 --data=@budget.json
+hearthctl api GET /api/v1/budget-presets   # the household's saved budgets
 ```
 
 The portfolio has no typed commands of its own -- it is driven entirely through

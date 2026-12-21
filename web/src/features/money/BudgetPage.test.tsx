@@ -13,6 +13,7 @@ import { renderWithRouter } from "../../test/renderWithRouter";
 import { stubFetchRoutes, type RouteResponse } from "../../test/fetchStub";
 import { meRoute } from "../../test/meFixture";
 import { BudgetPage } from "./BudgetPage";
+import type { BudgetPreset } from "./budgetPresetSchemas";
 import type { BudgetMonthResponse } from "./budgetSchemas";
 
 const CURRENCIES = {
@@ -32,6 +33,10 @@ const CATEGORIES = { status: 200, body: { categories: [] } };
 // below that opens the modal needs this stubbed too, even the ones that
 // never look at it, since stubFetchRoutes throws on anything unregistered.
 const NO_ARCHIVED_CATEGORIES = { status: 200, body: { categories: [] } };
+
+// The page lists the household's saved budgets on an empty month, so every
+// render asks for them. None by default.
+const NO_SAVED_BUDGETS = { status: 200, body: { presets: [] } };
 
 // The design's own set-state numbers (Household Dashboard.dc.html's Budget
 // screen), scaled into minor units: S$5,200 budgeted, S$3,420 spent, S$1,780
@@ -82,6 +87,7 @@ function budgetFixture(overrides: Partial<BudgetMonthResponse> = {}): BudgetMont
     ],
     excludedNoRate: 0,
     overCount: 1,
+    uncategorisedSpentMinor: 0,
     rolledOverAt: null,
     rolloverGoalId: null,
     rolloverAmountMinor: null,
@@ -127,6 +133,7 @@ function renderPage(
     "GET /api/v1/categories?includeArchived=true": NO_ARCHIVED_CATEGORIES,
     "GET /api/v1/budgets/2026-07": { status: 200, body: response },
     "GET /api/v1/goals": GOALS_EMPTY,
+    "GET /api/v1/budget-presets": NO_SAVED_BUDGETS,
     ...extraRoutes,
   });
   return { fetchMock, ...renderWithRouter(<BudgetPage />) };
@@ -245,6 +252,59 @@ describe("BudgetPage", () => {
     const archivedRow = rows.find((row) => row.textContent?.includes("Old hobby"));
     expect(archivedRow).toBeDefined();
     expect(within(archivedRow!).getByTestId("budget-category-archived")).toHaveTextContent("(archived)");
+  });
+
+  // Spend saved with no category belongs to no category row, so without a
+  // row of its own the Categories card adds up to less than Spent with
+  // nothing on screen saying why.
+  it("shows an Uncategorised row with the spend and no cap when uncategorised spend is above zero", async () => {
+    renderPage(budgetFixture({ uncategorisedSpentMinor: 100 }));
+
+    const rows = await screen.findAllByTestId("budget-category-row");
+    const uncategorised = rows.find((row) => row.textContent?.includes("Uncategorised"));
+    expect(uncategorised).toBeDefined();
+    expect(uncategorised).toHaveTextContent("S$1.00");
+    // No cap figure, no progress bar and never "over": it has no cap to
+    // measure against.
+    expect(uncategorised).not.toHaveTextContent("/");
+    expect(uncategorised).not.toHaveTextContent("over");
+    expect(uncategorised!.querySelector("[style]")).toBeNull();
+    // Not part of Budgeted.
+    expect(screen.getByTestId("budget-stat-budgeted")).toHaveTextContent("S$5,200.00");
+  });
+
+  it("shows no Uncategorised row when there is none", async () => {
+    renderPage(budgetFixture({ uncategorisedSpentMinor: 0 }));
+
+    const rows = await screen.findAllByTestId("budget-category-row");
+    expect(rows).toHaveLength(3);
+    expect(screen.queryByText("Uncategorised")).not.toBeInTheDocument();
+  });
+
+  // Reads each row's spent figure off the screen and adds them up, the way a
+  // household checking the card would. An archived category with no cap
+  // still shows its spend: the grid renders every category the server sends.
+  it("has category rows plus the Uncategorised row that add up to Spent", async () => {
+    renderPage(
+      budgetFixture({
+        categories: [
+          { categoryId: "cat-1", name: "Groceries", archived: false, capMinor: 320000, spentMinor: 300000, over: false },
+          { categoryId: "cat-2", name: "Dining out", archived: false, capMinor: 180000, spentMinor: 200000, over: true },
+          { categoryId: "cat-3", name: "Old hobby", archived: true, capMinor: 0, spentMinor: 19350, over: false },
+        ],
+        uncategorisedSpentMinor: 100,
+        spentMinor: 519450,
+      }),
+    );
+
+    expect(await screen.findByTestId("budget-stat-spent")).toHaveTextContent("S$5,194.50");
+    const rows = await screen.findAllByTestId("budget-category-row");
+    expect(rows).toHaveLength(4);
+    const total = rows.reduce((sum, row) => {
+      const spent = within(row).getByTestId("budget-category-spent").textContent ?? "";
+      return sum + Number(spent.replace(/\D/g, ""));
+    }, 0);
+    expect(total).toBe(519450);
   });
 
   it("renders spending-by-person rows with names and formatted totals", async () => {
@@ -783,5 +843,333 @@ describe("BudgetPage rollover card", () => {
     });
 
     expect(await screen.findByText("October 2026")).toBeInTheDocument();
+  });
+});
+
+// A saved budget as GET /api/v1/budget-presets returns it. categoryCount and
+// totalMinor are the server's own figures; the page shows them as given.
+function savedBudgetFixture(overrides: Partial<BudgetPreset> = {}): BudgetPreset {
+  return {
+    id: "preset-normal",
+    name: "Normal month",
+    expectedIncomeMinor: 520000,
+    lines: [{ categoryId: "cat-groceries", capMinor: 80000 }],
+    categoryCount: 10,
+    totalMinor: 379000,
+    createdAt: "2026-11-01T09:00:00Z",
+    updatedAt: "2026-11-01T09:00:00Z",
+    ...overrides,
+  };
+}
+
+const GROCERIES_ROSTER = {
+  status: 200,
+  body: { categories: [{ id: "cat-groceries", name: "Groceries", kind: "expense", archived: false }] },
+};
+
+const ROSTER_URL = "/api/v1/categories?includeArchived=true";
+
+const CATEGORIES_LOAD_ERROR = "Couldn't load your categories, so saved budgets can't be used right now.";
+
+describe("BudgetPage saved-budget cards", () => {
+  it("lists saved budgets after the built-in templates, newest first, with category count and total", async () => {
+    renderPage(budgetFixture({ budget: null }), {
+      // June has a budget, so "Import last month" is offered and the saved
+      // budgets must come after it too.
+      "GET /api/v1/budgets/2026-06": { status: 200, body: budgetFixture({ month: "2026-06" }) },
+      "GET /api/v1/categories?includeArchived=true": GROCERIES_ROSTER,
+      // The server answers newest first; the page keeps that order.
+      "GET /api/v1/budget-presets": {
+        status: 200,
+        body: {
+          presets: [
+            savedBudgetFixture({ id: "preset-holiday", name: "Holiday month" }),
+            savedBudgetFixture({ id: "preset-normal", name: "Normal month" }),
+          ],
+        },
+      },
+    });
+
+    await screen.findByTestId("budget-template-import-last-month");
+    const holiday = await screen.findByTestId("budget-saved-budget-preset-holiday");
+    const normal = screen.getByTestId("budget-saved-budget-preset-normal");
+
+    const cardNames = within(screen.getByTestId("budget-template-cards"))
+      .getAllByRole("button")
+      .map((card) => card.firstElementChild?.textContent);
+    expect(cardNames).toEqual(["Family of four", "50 / 30 / 20", "Import last month", "Holiday month", "Normal month"]);
+
+    for (const card of [holiday, normal]) {
+      expect(card).toHaveTextContent("10 categories");
+      expect(card).toHaveTextContent("S$3,790.00");
+    }
+    // The roster has loaded, so the cards can be pressed.
+    await waitFor(() => expect(holiday).not.toHaveAttribute("aria-disabled"));
+  });
+
+  it("says 1 category on a saved budget with one capped category", async () => {
+    renderPage(budgetFixture({ budget: null }), {
+      "GET /api/v1/budgets/2026-06": { status: 200, body: budgetFixture({ budget: null, month: "2026-06" }) },
+      "GET /api/v1/budget-presets": {
+        status: 200,
+        body: { presets: [savedBudgetFixture({ categoryCount: 1, totalMinor: 80000 })] },
+      },
+    });
+
+    const card = await screen.findByTestId("budget-saved-budget-preset-normal");
+    expect(card).toHaveTextContent("1 category");
+    expect(card).not.toHaveTextContent("1 categories");
+    expect(card).toHaveTextContent("S$800.00");
+  });
+
+  it("opens Edit budget filled with the saved budget when its card is pressed", async () => {
+    const { fetchMock } = renderPage(budgetFixture({ budget: null }), {
+      "GET /api/v1/budgets/2026-06": { status: 200, body: budgetFixture({ budget: null, month: "2026-06" }) },
+      "GET /api/v1/categories": {
+        status: 200,
+        body: { categories: [{ id: "cat-groceries", name: "Groceries", kind: "expense" }] },
+      },
+      "GET /api/v1/categories?includeArchived=true": GROCERIES_ROSTER,
+      "GET /api/v1/budget-presets": { status: 200, body: { presets: [savedBudgetFixture()] } },
+    });
+
+    const card = await screen.findByTestId("budget-saved-budget-preset-normal");
+    await waitFor(() => expect(card).not.toHaveAttribute("aria-disabled"));
+    fireEvent.click(card);
+
+    expect(await screen.findByLabelText("Expected income")).toHaveValue("5200.00");
+    const rows = screen.getAllByTestId(/^budget-modal-row-/);
+    expect(rows).toHaveLength(1);
+    expect(within(rows[0]).getByDisplayValue("Groceries")).toBeInTheDocument();
+    expect(within(rows[0]).getByDisplayValue("800.00")).toBeInTheDocument();
+    // Loading a saved budget only fills the dialog; nothing is written.
+    const writes = fetchMock.mock.calls.filter(([, init]) => (init?.method ?? "GET").toUpperCase() !== "GET");
+    expect(writes).toEqual([]);
+  });
+
+  it("names the saved budget a card filled the dialog with", async () => {
+    renderPage(budgetFixture({ budget: null }), {
+      "GET /api/v1/budgets/2026-06": { status: 200, body: budgetFixture({ budget: null, month: "2026-06" }) },
+      "GET /api/v1/categories?includeArchived=true": GROCERIES_ROSTER,
+      "GET /api/v1/budget-presets": { status: 200, body: { presets: [savedBudgetFixture()] } },
+    });
+
+    const card = await screen.findByTestId("budget-saved-budget-preset-normal");
+    await waitFor(() => expect(card).not.toHaveAttribute("aria-disabled"));
+    fireEvent.click(card);
+
+    expect(await screen.findByText("Filled from 'Normal month'.")).toBeInTheDocument();
+  });
+
+  it("lists a saved budget's archived categories under 'Archived since this was saved'", async () => {
+    renderPage(budgetFixture({ budget: null }), {
+      "GET /api/v1/budgets/2026-06": { status: 200, body: budgetFixture({ budget: null, month: "2026-06" }) },
+      "GET /api/v1/categories?includeArchived=true": {
+        status: 200,
+        body: { categories: [{ id: "cat-pets", name: "Pets", kind: "expense", archived: true }] },
+      },
+      "GET /api/v1/budget-presets": {
+        status: 200,
+        body: { presets: [savedBudgetFixture({ lines: [{ categoryId: "cat-pets", capMinor: 5000 }] })] },
+      },
+    });
+
+    const card = await screen.findByTestId("budget-saved-budget-preset-normal");
+    await waitFor(() => expect(card).not.toHaveAttribute("aria-disabled"));
+    fireEvent.click(card);
+
+    const missingList = await screen.findByTestId("budget-modal-missing");
+    expect(missingList).toHaveTextContent("Archived since this was saved");
+    expect(missingList).not.toHaveTextContent("Suggested by this template");
+    expect(missingList).toHaveTextContent("Pets");
+  });
+
+  it("shows only the built-in cards when there are no saved budgets", async () => {
+    const { queryClient } = renderPage(budgetFixture({ budget: null }), {
+      "GET /api/v1/budgets/2026-06": { status: 200, body: budgetFixture({ budget: null, month: "2026-06" }) },
+    });
+
+    const cards = await screen.findByTestId("budget-template-cards");
+    // The empty list has arrived, so no card is still on its way.
+    await waitFor(() => expect(queryClient.getQueryState(["budget-presets"])?.status).toBe("success"));
+    expect(within(cards).getAllByRole("button").map((card) => card.firstElementChild?.textContent)).toEqual([
+      "Family of four",
+      "50 / 30 / 20",
+    ]);
+    expect(screen.queryByTestId(/^budget-saved-budget-/)).not.toBeInTheDocument();
+  });
+
+  it("shows saved-budget cards disabled until the category list has loaded, and says why if it failed", async () => {
+    // Pending: the include-archived roster never answers.
+    const pendingFetch = stubFetchRoutes({
+      "GET /api/v1/currencies": CURRENCIES,
+      "GET /api/v1/categories": CATEGORIES,
+      "GET /api/v1/budgets/2026-07": { status: 200, body: budgetFixture({ budget: null }) },
+      "GET /api/v1/budgets/2026-06": { status: 200, body: budgetFixture({ budget: null, month: "2026-06" }) },
+      "GET /api/v1/budget-presets": { status: 200, body: { presets: [savedBudgetFixture()] } },
+    });
+    const answer = pendingFetch.getMockImplementation()!;
+    pendingFetch.mockImplementation((input, init) =>
+      String(input) === ROSTER_URL ? new Promise<Response>(() => {}) : answer(input, init),
+    );
+    const pending = renderWithRouter(<BudgetPage />);
+
+    const pendingCard = await screen.findByTestId("budget-saved-budget-preset-normal");
+    expect(pendingCard).toHaveAttribute("aria-disabled", "true");
+    // Still loading is not a failure: no reason is shown yet.
+    expect(screen.queryByText(CATEGORIES_LOAD_ERROR)).not.toBeInTheDocument();
+    expect(pendingCard).not.toHaveAttribute("aria-describedby");
+    fireEvent.click(pendingCard);
+    expect(screen.queryByTestId("budget-modal-loading")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Expected income")).not.toBeInTheDocument();
+    pending.unmount();
+
+    // Failed: the roster answers 500 (the test QueryClient does not retry).
+    stubFetchRoutes({
+      "GET /api/v1/currencies": CURRENCIES,
+      "GET /api/v1/categories": CATEGORIES,
+      "GET /api/v1/categories?includeArchived=true": {
+        status: 500,
+        body: { error: { code: "INTERNAL", message: "Something broke." } },
+      },
+      "GET /api/v1/budgets/2026-07": { status: 200, body: budgetFixture({ budget: null }) },
+      "GET /api/v1/budgets/2026-06": { status: 200, body: budgetFixture({ budget: null, month: "2026-06" }) },
+      "GET /api/v1/budget-presets": { status: 200, body: { presets: [savedBudgetFixture()] } },
+    });
+    const failed = renderWithRouter(<BudgetPage />);
+    await waitFor(() =>
+      expect(failed.queryClient.getQueryState(["categories", { includeArchived: true }])?.status).toBe("error"),
+    );
+
+    const failedCard = await screen.findByTestId("budget-saved-budget-preset-normal");
+    expect(failedCard).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(failedCard);
+    expect(screen.queryByTestId("budget-modal-loading")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Expected income")).not.toBeInTheDocument();
+    // A failure says why the card can't be used, and the card points at it.
+    const reason = screen.getByRole("alert");
+    expect(reason).toHaveTextContent(CATEGORIES_LOAD_ERROR);
+    expect(failedCard).toHaveAttribute("aria-describedby", reason.id);
+  });
+});
+
+describe("BudgetPage loading a saved budget in Edit budget", () => {
+  // July already has a budget: Groceries capped at S$800 on S$5,000 income.
+  const JULY_BUDGET = budgetFixture({
+    budget: { expectedIncomeMinor: 500000, lines: [{ categoryId: "cat-groceries", capMinor: 80000 }] },
+  });
+  const ROSTER = {
+    status: 200,
+    body: {
+      categories: [
+        { id: "cat-groceries", name: "Groceries", kind: "expense", archived: false },
+        { id: "cat-dining", name: "Dining out", kind: "expense", archived: false },
+      ],
+    },
+  };
+  const HOLIDAY = savedBudgetFixture({
+    id: "preset-holiday",
+    name: "Holiday month",
+    expectedIncomeMinor: 600000,
+    lines: [{ categoryId: "cat-dining", capMinor: 45000 }],
+  });
+
+  async function openEditBudget() {
+    const { fetchMock } = renderPage(JULY_BUDGET, {
+      "GET /api/v1/categories?includeArchived=true": ROSTER,
+      "GET /api/v1/budget-presets": { status: 200, body: { presets: [HOLIDAY] } },
+    });
+    fireEvent.click(await screen.findByTestId("budget-edit-button"));
+    await screen.findByLabelText("Load a saved budget");
+    return fetchMock;
+  }
+
+  function pickHoliday() {
+    const picker = screen.getByLabelText("Load a saved budget");
+    fireEvent.change(picker, { target: { value: "preset-holiday" } });
+  }
+
+  function rowNames(): string[] {
+    return screen
+      .getAllByTestId(/^budget-modal-row-/)
+      .map((row) => (within(row).getByLabelText("Category name") as HTMLInputElement).value);
+  }
+
+  it("replaces the dialog's income and every row with the saved budget picked", async () => {
+    const fetchMock = await openEditBudget();
+    expect(rowNames()).toEqual(["Groceries"]);
+
+    pickHoliday();
+
+    expect(await screen.findByLabelText("Expected income")).toHaveValue("6000.00");
+    expect(rowNames()).toEqual(["Dining out"]);
+    expect(within(screen.getByTestId("budget-modal-row-cat-dining")).getByDisplayValue("450.00")).toBeInTheDocument();
+    const writes = fetchMock.mock.calls.filter(([, init]) => (init?.method ?? "GET").toUpperCase() !== "GET");
+    expect(writes).toEqual([]);
+  });
+
+  it("names the saved budget it loaded under the picker, and nothing before one is loaded", async () => {
+    await openEditBudget();
+    expect(screen.queryByText(/^Filled from/)).not.toBeInTheDocument();
+
+    pickHoliday();
+
+    expect(await screen.findByText("Filled from 'Holiday month'.")).toBeInTheDocument();
+    // The picker itself goes back to its prompt, so the same saved budget can
+    // be picked again to start over.
+    expect(screen.getByLabelText("Load a saved budget")).toHaveValue("");
+  });
+
+  it("starts the dialog afresh when the same saved budget is loaded again over edits", async () => {
+    await openEditBudget();
+    pickHoliday();
+    const diningCap = () =>
+      within(screen.getByTestId("budget-modal-row-cat-dining")).getByLabelText("Cap") as HTMLInputElement;
+    await waitFor(() => expect(diningCap()).toHaveValue("450.00"));
+
+    fireEvent.change(diningCap(), { target: { value: "999" } });
+    pickHoliday();
+    expect(screen.getByText("Replace this month's caps with 'Holiday month'?")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Replace" }));
+
+    await waitFor(() => expect(diningCap()).toHaveValue("450.00"));
+    expect(screen.queryByText("Replace this month's caps with 'Holiday month'?")).not.toBeInTheDocument();
+  });
+});
+
+describe("BudgetPage Saved budgets button", () => {
+  it("opens the Saved budgets dialog from the header, next to History", async () => {
+    renderPage(budgetFixture(), {
+      "GET /api/v1/budget-presets": { status: 200, body: { presets: [savedBudgetFixture()] } },
+    });
+
+    const button = await screen.findByRole("button", { name: "Saved budgets" });
+    // In the header row, straight after History.
+    expect(screen.getByTestId("budget-history-button").nextElementSibling).toBe(button);
+    fireEvent.click(button);
+
+    const dialog = await screen.findByRole("dialog", { name: "Saved budgets" });
+    expect(within(dialog).getByText("Normal month")).toBeInTheDocument();
+    expect(within(dialog).getByText("10 categories · S$3,790.00")).toBeInTheDocument();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("dialog", { name: "Saved budgets" })).not.toBeInTheDocument();
+  });
+
+  // Saved budgets belong to no month, and an empty month is where their cards
+  // are offered, so the button is there whether or not the month has a budget.
+  it("offers Saved budgets on a month with no budget yet", async () => {
+    renderPage(budgetFixture({ budget: null }), {
+      "GET /api/v1/budgets/2026-06": { status: 200, body: budgetFixture({ budget: null, month: "2026-06" }) },
+    });
+
+    await screen.findByTestId("budget-empty-state");
+    fireEvent.click(screen.getByRole("button", { name: "Saved budgets" }));
+
+    expect(
+      await screen.findByText(
+        "Set up a month the way you like it, then press 'Save as a named budget' in Edit budget.",
+      ),
+    ).toBeInTheDocument();
   });
 });

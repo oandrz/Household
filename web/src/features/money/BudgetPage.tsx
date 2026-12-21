@@ -15,7 +15,9 @@
 // budget" panel plus its two live templates ("Family of four", "50 / 30 /
 // 20") and the conditional third ("Import last month"). Template math lives
 // in budgetTemplates.ts, kept pure and tested on its own -- this file's job
-// is only to wire a click to a prefill and hand it off to the modal.
+// is only to wire a click to a prefill and hand it off to the modal. The
+// household's saved budgets follow the built-in cards, in the server's
+// newest-first order, and open the same modal filled with their caps.
 //
 // The modal itself is Task 14's. Until then, a template click (or "Create
 // your first budget") opens `modal` state below and renders a minimal
@@ -28,6 +30,7 @@ import { Modal } from "../../components/Modal";
 import { PageContainer } from "../../components/PageContainer";
 import { BudgetHistoryModal } from "./BudgetHistoryModal";
 import { BudgetModal } from "./BudgetModal";
+import { SavedBudgetsModal } from "./SavedBudgetsModal";
 import { BUDGET_COPY } from "./budgetCopy";
 import { BudgetByPerson } from "./BudgetByPerson";
 import { BudgetCategoryGrid } from "./BudgetCategoryGrid";
@@ -39,10 +42,21 @@ import { formatMoney } from "./formatMoney";
 import { monthLabel } from "./month";
 import { useHouseholdZone } from "../auth/useHouseholdZone";
 import { monthIn } from "../../lib/householdDate";
-import { useBudget } from "./useBudget";
+import { useAllCategories, useBudget } from "./useBudget";
 import { useBudgetHistory } from "./useBudgetHistory";
+import { useBudgetPresets } from "./useBudgetPresets";
 import { useCategories } from "./useTransactions";
 import type { BudgetMonthResponse } from "./budgetSchemas";
+
+// Every card in the empty month's grid, built-in or saved. flex-col puts the
+// text at the top of the card: a grid row stretches every card to its tallest
+// one, and a button centres its content by default, so a saved budget whose
+// name wraps would otherwise push the other titles in its row down.
+const TEMPLATE_CARD_CLASS =
+  "flex flex-col rounded-[10px] border border-hairline p-3.5 text-left hover:border-accent hover:bg-callout";
+
+// The line under the saved-budget cards that says why they are disabled.
+const SAVED_BUDGETS_ERROR_ID = "budget-saved-budgets-error";
 
 // Shifts a "YYYY-MM" string by whole months, for the ‹ › picker below. Built
 // through Date's own (year, monthIndex, 1) constructor -- the day is fixed
@@ -108,15 +122,30 @@ export function BudgetPage() {
   // would let one leak through, and it uses `categoryId`, not the `id` the
   // templates key their name-matching on.
   const categories = useCategories();
+  // The include-archived roster a saved budget is checked against. Passed on
+  // as null while it loads and after it failed, never swapped for the active
+  // list: that would make every archived line look unknown and drop it with
+  // no notice. Same key as BudgetModal's own read, so the two share one fetch.
+  const allCategories = useAllCategories();
+  // Called on every visit, like the lists above: the empty state needs the
+  // saved budgets ready the moment it renders. If this fetch fails, `presets`
+  // is empty and the page offers the built-in cards only.
+  const { presets } = useBudgetPresets();
   // Task 14 owns the real modal; this page only decides what it should
   // open pre-filled with. `null` means no modal is open.
   const [modal, setModal] = useState<BudgetModalState | null>(null);
+  // The modal's React key, counted up on every open. Loading a saved budget
+  // from inside the open dialog must start it afresh, because the dialog reads
+  // `initial` only once. A counter, not the preset's id, so loading the same
+  // saved budget again over edits still resets them.
+  const [modalKey, setModalKey] = useState(0);
   // The History modal (Task 15). `useBudgetHistory`'s own `enabled` gate is
   // this flag directly -- opening History is the only reason this page ever
   // needs the /budgets/history request, so closing it stops the query
   // mattering rather than firing on every Budget screen visit.
   const [historyOpen, setHistoryOpen] = useState(false);
   const history = useBudgetHistory(historyOpen);
+  const [savedBudgetsOpen, setSavedBudgetsOpen] = useState(false);
 
   if (budget.loading) {
     return <p className="p-9 text-xs text-muted">Loading…</p>;
@@ -177,14 +206,27 @@ export function BudgetPage() {
   // visibility check uses the same field rather than a second one that
   // happens to agree with it.
   const rolloverMayShow = monthClosed && (data.remainingMinor > 0 || data.rolloverAmountMinor !== null);
+  // null while the include-archived roster loads and after it failed. A saved
+  // budget can't be checked for archived lines without it, so its card is
+  // disabled and resolveTemplatePrefill returns null for it: pressing the
+  // card opens nothing. Read from `data` alone, not isLoading/isError, so the
+  // card and the prefill can never disagree about whether the roster is here.
+  const roster = allCategories.data ?? null;
+  // A failure, unlike a load still in progress, is shown: a disabled card
+  // that never says why looks broken. The cards point at the line with
+  // aria-describedby, so a screen reader reads the reason on the card.
+  const rosterFailed = roster === null && allCategories.isError;
 
   function openModal(entry: BudgetModalEntry) {
     const next = resolveTemplatePrefill(entry, {
       categories: categoryList,
+      allCategories: roster,
       budget: data.budget,
       prevMonthBudget: budget.prevMonthBudget,
     });
-    if (next) setModal(next);
+    if (!next) return;
+    setModalKey((key) => key + 1);
+    setModal(next);
   }
 
   return (
@@ -226,15 +268,19 @@ export function BudgetPage() {
             only render once there is a budget to show history against or
             edit -- matching the design's own mockup, which has no header
             controls at all on the empty-state screen. */}
-        {/* flex-wrap: these three controls need 360px on one line and a
-            375px phone gives this row 343, so they never fitted -- without
+        {/* flex-wrap: these controls never fit one line on a phone. Without
             wrapping they were flex-shrunk instead, which broke "September
             2026" and "Edit budget" each onto two lines inside their own
-            control (measured: the chip 62px tall, the button 55px) and at
-            320px still overflowed the viewport by 9px, which the mobile
-            plan's floor forbids. Wrapping moves the last control onto a
-            second row instead and leaves every label on one line. Nothing
-            moves at `sm` and above, where the row has the width it wants. */}
+            control and at 320px still overflowed the viewport, which the
+            mobile plan's floor forbids. Wrapping moves the controls that
+            don't fit onto the next row instead and leaves every label on one
+            line. Between phone and laptop widths the whole cluster may sit
+            on its own line under the title (the outer row wrapping); from
+            about 768px it sits beside the title on one line.
+
+            Saved budgets is shown whether or not the month has a budget:
+            saved budgets belong to no month, and an empty month is where
+            their cards are offered. */}
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex items-center gap-3.5 rounded-lg border border-hairline bg-card px-3.5 py-2 text-[13px] text-muted">
             <button
@@ -267,28 +313,35 @@ export function BudgetPage() {
             </button>
           </div>
           {data.budget !== null && (
-            <>
-              <button
-                type="button"
-                data-testid="budget-history-button"
-                onClick={() => setHistoryOpen(true)}
-                // min-h-11/lg:min-h-0 on this and Edit budget beside it:
-                // TransactionFilters.tsx's own SELECT_CLASS comment has the
-                // measured reason py-2 alone falls short of the 44px floor
-                // on a phone.
-                className="min-h-11 rounded-lg border border-hairline bg-card px-3.5 py-2 text-[13px] font-semibold text-muted lg:min-h-0"
-              >
-                {BUDGET_COPY.history}
-              </button>
-              <button
-                type="button"
-                data-testid="budget-edit-button"
-                onClick={() => openModal("editBudget")}
-                className="min-h-11 rounded-lg bg-accent px-3.5 py-2 text-[13px] font-semibold text-white lg:min-h-0"
-              >
-                {BUDGET_COPY.editBudget}
-              </button>
-            </>
+            <button
+              type="button"
+              data-testid="budget-history-button"
+              onClick={() => setHistoryOpen(true)}
+              // min-h-11/lg:min-h-0 on this and the two buttons after it:
+              // TransactionFilters.tsx's own SELECT_CLASS comment has the
+              // measured reason py-2 alone falls short of the 44px floor
+              // on a phone.
+              className="min-h-11 rounded-lg border border-hairline bg-card px-3.5 py-2 text-[13px] font-semibold text-muted lg:min-h-0"
+            >
+              {BUDGET_COPY.history}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setSavedBudgetsOpen(true)}
+            className="min-h-11 rounded-lg border border-hairline bg-card px-3.5 py-2 text-[13px] font-semibold text-muted lg:min-h-0"
+          >
+            {BUDGET_COPY.savedBudgets}
+          </button>
+          {data.budget !== null && (
+            <button
+              type="button"
+              data-testid="budget-edit-button"
+              onClick={() => openModal("editBudget")}
+              className="min-h-11 rounded-lg bg-accent px-3.5 py-2 text-[13px] font-semibold text-white lg:min-h-0"
+            >
+              {BUDGET_COPY.editBudget}
+            </button>
           )}
         </div>
       </div>
@@ -328,12 +381,15 @@ export function BudgetPage() {
             </button>
           </div>
 
-          <div className="mx-auto mt-6 grid max-w-[560px] grid-cols-1 gap-2.5 text-left sm:grid-cols-3">
+          <div
+            data-testid="budget-template-cards"
+            className="mx-auto mt-6 grid max-w-[560px] grid-cols-1 gap-2.5 text-left sm:grid-cols-3"
+          >
             <button
               type="button"
               data-testid="budget-template-family-of-four"
               onClick={() => openModal("familyOfFour")}
-              className="rounded-[10px] border border-hairline p-3.5 text-left hover:border-accent hover:bg-callout"
+              className={TEMPLATE_CARD_CLASS}
             >
               <div className="text-[13px] font-semibold text-ink">{BUDGET_COPY.templateFamilyOfFour}</div>
               <div className="mt-0.5 text-[11.5px] text-muted">
@@ -344,7 +400,7 @@ export function BudgetPage() {
               type="button"
               data-testid="budget-template-fifty-thirty-twenty"
               onClick={() => openModal("fiftyThirtyTwenty")}
-              className="rounded-[10px] border border-hairline p-3.5 text-left hover:border-accent hover:bg-callout"
+              className={TEMPLATE_CARD_CLASS}
             >
               <div className="text-[13px] font-semibold text-ink">{BUDGET_COPY.templateFiftyThirtyTwenty}</div>
               <div className="mt-0.5 text-[11.5px] text-muted">
@@ -362,7 +418,7 @@ export function BudgetPage() {
                 type="button"
                 data-testid="budget-template-import-last-month"
                 onClick={() => openModal("importLastMonth")}
-                className="rounded-[10px] border border-hairline p-3.5 text-left hover:border-accent hover:bg-callout"
+                className={TEMPLATE_CARD_CLASS}
               >
                 <div className="text-[13px] font-semibold text-ink">{BUDGET_COPY.templateImportLastMonth}</div>
                 <div className="mt-0.5 text-[11.5px] text-muted">
@@ -370,7 +426,37 @@ export function BudgetPage() {
                 </div>
               </button>
             )}
+            {/* The same card as a template's. aria-disabled, not disabled:
+                the card stays focusable and is announced as unavailable.
+                While the roster loads nothing more is said; once it has
+                failed, the line below the cards says why. min-w-0 and
+                break-words keep an 80-character name inside a third-width
+                card. */}
+            {presets.map((preset) => (
+              <button
+                key={preset.id}
+                type="button"
+                data-testid={`budget-saved-budget-${preset.id}`}
+                aria-disabled={roster === null ? "true" : undefined}
+                aria-describedby={rosterFailed ? SAVED_BUDGETS_ERROR_ID : undefined}
+                onClick={() => openModal({ kind: "savedBudget", preset })}
+                className={`${TEMPLATE_CARD_CLASS} min-w-0 break-words aria-disabled:cursor-not-allowed aria-disabled:opacity-60 aria-disabled:hover:border-hairline aria-disabled:hover:bg-transparent`}
+              >
+                <div className="text-[13px] font-semibold text-ink">{preset.name}</div>
+                <div className="mt-0.5 text-[11.5px] text-muted">
+                  {BUDGET_COPY.savedBudgetSubtitle(
+                    preset.categoryCount,
+                    formatMoney(preset.totalMinor, data.currency, symbol),
+                  )}
+                </div>
+              </button>
+            ))}
           </div>
+          {rosterFailed && presets.length > 0 && (
+            <p id={SAVED_BUDGETS_ERROR_ID} role="alert" className="mx-auto mt-3 max-w-[560px] text-xs text-danger">
+              {BUDGET_COPY.savedBudgetsCategoriesLoadError}
+            </p>
+          )}
 
         </div>
       ) : (
@@ -398,7 +484,12 @@ export function BudgetPage() {
               <div className="mb-[18px] flex items-baseline justify-between">
                 <h2 className="text-sm font-semibold text-ink">{BUDGET_COPY.categories}</h2>
               </div>
-              <BudgetCategoryGrid categories={data.categories} currency={data.currency} symbol={symbol} />
+              <BudgetCategoryGrid
+                categories={data.categories}
+                uncategorisedSpentMinor={data.uncategorisedSpentMinor}
+                currency={data.currency}
+                symbol={symbol}
+              />
             </div>
 
             <div className="flex flex-col gap-4">
@@ -473,12 +564,17 @@ export function BudgetPage() {
           prefill with zero lines and nothing missing." */}
       {modal && (
         <BudgetModal
+          key={modalKey}
           month={data.month}
           initial={modal.prefill ?? { expectedIncomeMinor: null, lines: [], missing: [] }}
           categories={categoryList}
           awaitingIncome={modal.awaitingIncome}
+          missingHeading={modal.missingHeading}
+          filledFrom={modal.filledFrom}
+          symbol={symbol}
           onClose={() => setModal(null)}
           onSaved={() => setModal(null)}
+          onLoadSavedBudget={(preset) => openModal({ kind: "savedBudget", preset })}
         />
       )}
 
@@ -516,6 +612,9 @@ export function BudgetPage() {
             </p>
           </Modal>
         ))}
+      {savedBudgetsOpen && (
+        <SavedBudgetsModal currency={data.currency} symbol={symbol} onClose={() => setSavedBudgetsOpen(false)} />
+      )}
     </PageContainer>
   );
 }

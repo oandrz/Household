@@ -283,6 +283,44 @@ func TestBudgetMonthUnbudgetedStillReportsRealSpend(t *testing.T) {
 	}
 }
 
+// TestBudgetMonthReportsUncategorisedSpend: an expense saved with no
+// category reaches the wire as uncategorisedSpentMinor, so the Budget
+// screen's rows can add up to spentMinor.
+func TestBudgetMonthReportsUncategorisedSpend(t *testing.T) {
+	env := newTestEnv(t)
+	session, csrf := env.signIn(t, env.ownerEmail, env.ownerPassword)
+
+	accountID := env.mustCreateAccountID(t, session, csrf)
+	today := time.Now().UTC()
+	// No categoryId key at all: the same request a transaction saved
+	// without a category sends.
+	rec := env.authed(t, http.MethodPost, "/api/v1/transactions", map[string]any{
+		"kind": "expense", "occurredOn": today.Format("2006-01-02"), "description": "Parking",
+		"fromAccountId": accountID, "amountMinor": 100,
+	}, session, csrf)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create expense: status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+
+	rec = env.authedGet(t, monthPath(today), session)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200 (body = %s)", rec.Code, rec.Body.String())
+	}
+	var body struct {
+		SpentMinor              int64  `json:"spentMinor"`
+		UncategorisedSpentMinor *int64 `json:"uncategorisedSpentMinor"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode: %v (body = %s)", err, rec.Body.String())
+	}
+	if body.UncategorisedSpentMinor == nil {
+		t.Fatalf("uncategorisedSpentMinor missing from the body: %s", rec.Body.String())
+	}
+	if *body.UncategorisedSpentMinor != 100 || body.SpentMinor != 100 {
+		t.Fatalf("uncategorisedSpentMinor = %d, spentMinor = %d; want both 100", *body.UncategorisedSpentMinor, body.SpentMinor)
+	}
+}
+
 // budgetBody is the shared decode shape for both GET and PUT budget
 // responses -- toBudgetDTO in budget_handlers.go produces the same
 // "budget": {...} shape from either endpoint, so one struct reads both.

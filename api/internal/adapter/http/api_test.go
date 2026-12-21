@@ -376,6 +376,11 @@ func newTestEnvWith(t *testing.T, clk usecase.Clock, outbox usecase.MailOutbox) 
 		// panic on a nil port.
 		Goals: goalRepo,
 	})
+	budgetPresetSvc := usecase.NewBudgetPresetService(usecase.BudgetPresetDeps{
+		Usage:      usage,
+		Presets:    postgres.NewBudgetPresetRepo(db),
+		Households: households,
+	})
 	billSvc := usecase.NewBillService(usecase.BillDeps{
 		Usage:      usage,
 		Bills:      postgres.NewBillRepo(db),
@@ -450,6 +455,7 @@ func newTestEnvWith(t *testing.T, clk usecase.Clock, outbox usecase.MailOutbox) 
 		Transactions:   transactionSvc,
 		Categories:     categorySvc,
 		Budgets:        budgetSvc,
+		BudgetPresets:  budgetPresetSvc,
 		Cashflow:       cashflowSvc,
 		Goals:          goalSvc,
 		Holdings:       holdingSvc,

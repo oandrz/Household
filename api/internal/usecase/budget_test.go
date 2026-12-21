@@ -353,6 +353,74 @@ func TestBudgetMonthArchivedCategoryWithCapStillRenders(t *testing.T) {
 	}
 }
 
+// TestBudgetMonthCategoryRowsPlusUncategorisedEqualSpent guards a shipped
+// defect: an expense saved with no category counted in Spent but in no
+// category row, so the Categories card added up to S$1.00 less than the
+// Spent figure above it, with nothing on screen saying why.
+func TestBudgetMonthCategoryRowsPlusUncategorisedEqualSpent(t *testing.T) {
+	f := newBudgetFixture(t)
+	ctx := context.Background()
+	july := julyMonth()
+
+	f.addExpense("tx-groceries", "cat-groceries", "", july.AddDate(0, 0, 5), 5000, "SGD")
+	f.addExpense("tx-dining", "cat-dining", "", july.AddDate(0, 0, 6), 2500, "SGD")
+	f.addExpense("tx-no-category", "", "", july.AddDate(0, 0, 7), 100, "SGD")
+
+	got, err := f.svc.Month(ctx, "house-1", july, july.AddDate(0, 0, 17))
+	if err != nil {
+		t.Fatalf("month: %v", err)
+	}
+
+	if got.UncategorisedSpent.Amount != 100 {
+		t.Fatalf("uncategorisedSpent = %d, want 100", got.UncategorisedSpent.Amount)
+	}
+	if got.UncategorisedSpent.Currency != "SGD" {
+		t.Fatalf("uncategorisedSpent currency = %q, want SGD", got.UncategorisedSpent.Currency)
+	}
+	var total int64
+	for _, c := range got.Categories {
+		total += c.Spent.Amount
+	}
+	total += got.UncategorisedSpent.Amount
+	if got.Spent.Amount != 7600 || total != got.Spent.Amount {
+		t.Fatalf("category rows plus uncategorised = %d, Spent = %d; want both 7600", total, got.Spent.Amount)
+	}
+}
+
+// TestBudgetMonthArchivedCategorySpendStillHasARow: spend in a category
+// archived since, with no cap line this month, still lands in that
+// category's own row -- never in the uncategorised figure, and never
+// dropped.
+func TestBudgetMonthArchivedCategorySpendStillHasARow(t *testing.T) {
+	f := newBudgetFixture(t)
+	ctx := context.Background()
+	july := julyMonth()
+
+	if _, err := f.categories.SetArchived(ctx, "house-1", "cat-dining", true); err != nil {
+		t.Fatalf("archive: %v", err)
+	}
+	f.addExpense("tx-dining", "cat-dining", "", july.AddDate(0, 0, 6), 2500, "SGD")
+
+	got, err := f.svc.Month(ctx, "house-1", july, july.AddDate(0, 0, 17))
+	if err != nil {
+		t.Fatalf("month: %v", err)
+	}
+
+	dining, ok := findCategory(got.Categories, "cat-dining")
+	if !ok {
+		t.Fatal("dining missing from Categories -- spend in an archived category must keep its row")
+	}
+	if !dining.Archived {
+		t.Fatal("dining.Archived = false, want true")
+	}
+	if dining.Spent.Amount != 2500 {
+		t.Fatalf("dining spent = %d, want 2500", dining.Spent.Amount)
+	}
+	if got.UncategorisedSpent.Amount != 0 {
+		t.Fatalf("uncategorisedSpent = %d, want 0 -- archived spend belongs to its own row", got.UncategorisedSpent.Amount)
+	}
+}
+
 // TestBudgetMonthGroupsSpendByPerson: two memberships each get a converted
 // total; the unattributed expense (PaidByMembershipID "") gets its own row
 // rather than being dropped (see TestByPersonRowsSumToSpent). This is not

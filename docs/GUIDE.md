@@ -290,6 +290,7 @@ any of these; they are there so the service stays quick for everyone.
 - **Text** — names up to 80 characters, a transaction description up to 200,
   notes up to 500. The boxes stop you typing past the limit.
 - **Budgets** — any month from January 2000 to two years ahead.
+- **Saved budgets** — 200. Deleting one frees its place.
 
 At a limit the form says which one, for example "This household has reached
 Hearth's limit of 200 accounts. Archived accounts count towards it." The

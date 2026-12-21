@@ -77,6 +77,19 @@ func (q *Queries) CountBills(ctx context.Context, householdID pgtype.UUID) (int6
 	return count, err
 }
 
+const countBudgetPresets = `-- name: CountBudgetPresets :one
+SELECT count(*) FROM budget_presets WHERE household_id = $1
+`
+
+// Served by budget_presets_household_lower_name_key, which leads with
+// household_id.
+func (q *Queries) CountBudgetPresets(ctx context.Context, householdID pgtype.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countBudgetPresets, householdID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countGoalContributions = `-- name: CountGoalContributions :one
 SELECT count(*) FROM goal_contributions WHERE household_id = $1
 `

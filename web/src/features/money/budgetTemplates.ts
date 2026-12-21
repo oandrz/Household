@@ -18,6 +18,12 @@ export type TemplatePrefill = {
   expectedIncomeMinor: number | null;
   lines: { categoryId: string; capMinor: number }[];
   missing: string[];
+  // The cap a saved budget had for each `missing` name, keyed by that name.
+  // Only a saved budget sets it: its missing names are categories archived
+  // since it was saved, and pressing "Add" on one restores the category with
+  // this cap, so nobody has to remember it. A template's missing names never
+  // had a cap of their own, so they come back blank.
+  missingCapMinor?: Record<string, number>;
 };
 
 // The design's own Budget screen numbers (Household Dashboard.dc.html),

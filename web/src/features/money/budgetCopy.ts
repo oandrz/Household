@@ -42,6 +42,9 @@ export const BUDGET_COPY = {
   // can't pick it again" across the app.
   archivedMarker: "(archived)",
   overMarker: "· over",
+  // The Categories card's last row: spend saved with no category, so the
+  // rows add up to Spent.
+  uncategorised: "Uncategorised",
 
   spendingByPerson: "Spending by person",
   byPersonEmpty: "No spending logged this month yet. Each person's share shows here once there is.",
@@ -93,6 +96,15 @@ export const BUDGET_COPY = {
   templateFiftyThirtyTwentySubtitle: "Needs · wants · savings",
   templateImportLastMonth: "Import last month",
   templateImportLastMonthSubtitle: (prevMonth: string) => `Copy ${prevMonth}'s caps`,
+  // A saved budget's card on an empty month: how many categories it caps and
+  // their total, on one line like the template cards' "10 categories · SGD",
+  // so every card in the row is the same two lines tall.
+  savedBudgetSubtitle: (count: number, total: string) =>
+    `${count === 1 ? "1 category" : `${count} categories`} · ${total}`,
+  // When the include-archived category list failed, saved budgets can be
+  // neither loaded nor saved, so the cards on an empty month and the two
+  // controls in Edit budget are disabled, and this says why.
+  savedBudgetsCategoriesLoadError: "Couldn't load your categories, so saved budgets can't be used right now.",
 
   // Shown in the (Task 14) modal the instant the 50/30/20 card is clicked,
   // while its prefill still has zero lines -- spec decision 6: that
@@ -131,6 +143,9 @@ export const BUDGET_COPY = {
   // decision 6, budgetTemplates.ts's own comment) -- a name the template
   // named but the household has no live category for yet.
   suggestedByTemplate: "Suggested by this template",
+  // The same list when a saved budget was loaded: categories it capped that
+  // the household archived after saving it. "Add" restores one with its cap.
+  archivedSinceSaved: "Archived since this was saved",
   // Shown on a row whose "Add" resolved to an ARCHIVED category rather than
   // a brand-new one (the archived-name gotcha the Task 13 review flagged:
   // creating a category with a name an archived row already holds 409s on
@@ -143,6 +158,63 @@ export const BUDGET_COPY = {
   // client-side, rather than waiting on a server response that never
   // carries it.
   categoryNameTaken: (name: string) => `"${name}" is already a category name in this household.`,
+  // Save's field checks (budgetModalValidation.ts). Each names what is wrong
+  // rather than one "enter a number" for every refusal, so a person who typed
+  // a real number is never told to type a number.
+  capNotANumber: (name: string) => `Enter a cap for "${name}" as a number, or leave it blank for 0.`,
+  capNegative: (name: string) => `A cap can't be negative. Check "${name}".`,
+  incomeNotANumber: "Enter income as a number, or leave it blank.",
+  incomeNegative: "Expected income can't be negative.",
+  amountTooLarge: (max: string) => `The most a cap can be is ${max}.`,
+  categoryNeedsName: "Every category needs a name.",
+
+  // The saved-budget picker at the top of Edit budget. Loading one replaces
+  // the dialog's income and every row, so it asks first once anything has
+  // been changed.
+  loadSavedBudget: "Load a saved budget",
+  chooseASavedBudget: "Choose a saved budget…",
+  // Under the picker once a saved budget has filled the dialog. The picker
+  // itself goes back to its prompt, so the same one can be picked again to
+  // start over.
+  filledFromSavedBudget: (name: string) => `Filled from '${name}'.`,
+  replaceMonthCaps: (name: string) => `Replace this month's caps with '${name}'?`,
+  replace: "Replace",
+  // The confirms' "no" buttons each say what happens, rather than a second
+  // and third "Cancel" beside the dialog's own Cancel.
+  keepMyChanges: "Keep my changes",
+  // "Save as a named budget…" beside Save budget. Its own Save button says
+  // "named budget" so it can never be read as the month's Save budget.
+  saveAsNamedBudget: "Save as a named budget…",
+  savedBudgetName: "Name for this saved budget",
+  saveNamedBudget: "Save named budget",
+  replaceSavedBudget: (name: string) => `Replace the saved budget '${name}'?`,
+  chooseAnotherName: "Choose another name",
+  notNow: "Not now",
+  saveBudgetFirst: "Save budget first, so these category changes are kept.",
+  // Without this the save is silent: the dialog stays open and nothing else
+  // on screen changes.
+  savedAsNamedBudget: (name: string) => `Saved as '${name}'.`,
+
+  // The Saved budgets dialog, opened from the page header: the household's
+  // saved budgets, each with Rename and Delete.
+  savedBudgets: "Saved budgets",
+  savedBudgetsLoading: "Loading…",
+  savedBudgetsLoadError: "Couldn't load your saved budgets.",
+  savedBudgetsEmpty: "Set up a month the way you like it, then press 'Save as a named budget' in Edit budget.",
+  renameSavedBudget: "Rename",
+  newSavedBudgetName: (name: string) => `New name for '${name}'`,
+  saveName: "Save name",
+  deleteSavedBudget: "Delete",
+  // Says the delete is permanent, and that no month loses its caps: each
+  // month keeps its own copy of whatever it was filled from.
+  deleteSavedBudgetConfirm: (name: string) =>
+    `Delete the saved budget '${name}'? This can't be undone. Months that used it keep their caps.`,
+  keepIt: "Keep it",
+  deleteIt: "Delete it",
+  // A 404 on rename or delete: someone else in the household deleted it
+  // first. The server's own "That could not be found." doesn't say what.
+  savedBudgetAlreadyDeleted: "This saved budget has already been deleted.",
+  somethingWentWrong: "Something went wrong. Please try again.",
 
   // BudgetHistoryModal.tsx (Task 15) copy below.
   historyModalTitle: "Budget history",
@@ -150,6 +222,12 @@ export const BUDGET_COPY = {
     `Spent vs. budgeted, last ${months} months · ${currency}`,
   historyAvgSpend: "Avg monthly spend",
   historyAvgSaved: "Avg saved / month",
+  historyAvgOver: "Avg over / month",
+  // A month's result is worded, never signed: a bare "+" or "−" next to a
+  // figure leaves the reader to work out which direction is good.
+  historyOnBudget: "On budget",
+  historyOver: (amount: string) => `${amount} over`,
+  historyUnder: (amount: string) => `${amount} under`,
   historyMonthsUnderBudget: "Months under budget",
   // "N of D" -- D is closed *budgeted* months only (see
   // BudgetHistoryModal.tsx's own comment on why the current month and any

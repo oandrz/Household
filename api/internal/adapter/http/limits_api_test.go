@@ -168,6 +168,11 @@ func TestEveryCappedTextFieldAnswers422NotA500(t *testing.T) {
 	if err := json.Unmarshal(retroRec.Body.Bytes(), &retro); err != nil {
 		t.Fatal(err)
 	}
+	// A real saved budget, so PUT and PATCH reach the name rule instead of
+	// answering 404 for a missing id.
+	preset := env.mustCreatePreset(t, session, csrf, map[string]any{
+		"name": "Normal month", "lines": []map[string]any{{"categoryId": category, "capMinor": 50_000}},
+	})
 
 	// The email invite channel sits behind a flag; turn it on so the invite
 	// row reaches the name rule.
@@ -225,6 +230,9 @@ func TestEveryCappedTextFieldAnswers422NotA500(t *testing.T) {
 		{"holding buy note padded with a newline", http.MethodPost, "/api/v1/holdings/" + holding + "/events", map[string]any{
 			"kind": "acquisition", "quantity": "10", "amountMinor": 1_000, "occurredOn": "2026-01-05",
 			"note": strings.Repeat("a", 500) + "\n"}},
+		{"saved budget name on create", http.MethodPost, budgetPresetsPath, map[string]any{"name": name81, "lines": []any{}}},
+		{"saved budget name on replace", http.MethodPut, presetPath(preset.ID), map[string]any{"name": name81, "lines": []any{}}},
+		{"saved budget name on rename", http.MethodPatch, presetPath(preset.ID), map[string]any{"name": name81}},
 		{"retro action", http.MethodPost, "/api/v1/retros/" + retro.Retro.Month + "/actions", map[string]any{"body": note501}},
 	}
 	for _, r := range rows {

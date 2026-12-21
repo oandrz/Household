@@ -102,3 +102,12 @@ func TestABusyHasherAnswers503(t *testing.T) {
 		})
 	}
 }
+
+// A saved budget is deleted, never archived, so its limit sentence must not
+// add the "Archived ... count towards it." clause the archivable kinds carry.
+func TestBudgetPresetLimitMessageNamesSavedBudgets(t *testing.T) {
+	got := limitReachedMessage(&domain.LimitReachedError{Kind: domain.LimitBudgetPresets, Limit: 200})
+	if want := "This household has reached Hearth's limit of 200 saved budgets."; got != want {
+		t.Fatalf("message = %q, want %q", got, want)
+	}
+}

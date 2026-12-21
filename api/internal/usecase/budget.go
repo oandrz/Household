@@ -40,6 +40,9 @@ type BudgetPersonView struct {
 // forward on their own -- while Categories, Spent and ByPerson are still
 // populated: the screen shows what was spent even before caps exist
 // (TestBudgetMonthUnbudgetedStillReportsSpend).
+//
+// Categories' Spent plus UncategorisedSpent always equals Spent, the same
+// way ByPerson's rows do (TestBudgetMonthCategoryRowsPlusUncategorisedEqualSpent).
 type BudgetMonthView struct {
 	Currency       string
 	Month          time.Time
@@ -56,6 +59,11 @@ type BudgetMonthView struct {
 	ByPerson       []BudgetPersonView
 	ExcludedNoRate []ExcludedTransaction
 	OverCount      int
+
+	// UncategorisedSpent is the expense spend saved with no category. It has
+	// no cap and is not part of Budgeted. Zero, in the primary currency,
+	// when there is none.
+	UncategorisedSpent domain.Money
 
 	// RolledOverAt and RolloverGoalID mirror domain.Budget's own rollover
 	// stamp, read out to the top level so callers need not reach through
@@ -224,6 +232,7 @@ func (s *BudgetService) Month(ctx context.Context, householdID string, month, to
 		Month:               month,
 		Budget:              budget,
 		Categories:          categoryViews,
+		UncategorisedSpent:  tally.uncategorised,
 		Budgeted:            budgeted,
 		Spent:               tally.spent,
 		Remaining:           remaining,
@@ -261,12 +270,14 @@ func sumCaps(budget *domain.Budget, zero domain.Money) (map[string]domain.Money,
 }
 
 // spendTally is one month's expense spend in the primary currency, split the
-// three ways the Budget screen shows it, plus the transactions that could not
-// be converted.
+// ways the Budget screen shows it, plus the transactions that could not be
+// converted. byCategory plus uncategorised adds up to spent, and so does
+// byPerson.
 type spendTally struct {
-	spent      domain.Money
-	byCategory map[string]domain.Money
-	byPerson   map[string]domain.Money
+	spent         domain.Money
+	byCategory    map[string]domain.Money
+	uncategorised domain.Money
+	byPerson      map[string]domain.Money
 	// personOrder keeps ByPerson deterministic: real members in
 	// first-appearance order (MonthTotals' own stable order), with "" always
 	// appended last after tallySpend's loop -- ranging over byPerson
@@ -282,9 +293,10 @@ type spendTally struct {
 func (s *BudgetService) tallySpend(ctx context.Context, views []TransactionView, primary string, zero domain.Money) (spendTally, error) {
 	conv := NewConverter(s.d.FX, primary)
 	tally := spendTally{
-		spent:      zero,
-		byCategory: map[string]domain.Money{},
-		byPerson:   map[string]domain.Money{},
+		spent:         zero,
+		byCategory:    map[string]domain.Money{},
+		uncategorised: zero,
+		byPerson:      map[string]domain.Money{},
 	}
 
 	for _, view := range views {
@@ -314,7 +326,16 @@ func (s *BudgetService) tallySpend(ctx context.Context, views []TransactionView,
 			return spendTally{}, err
 		}
 
-		if t.CategoryID != "" {
+		// The category rows must add up to Spent, so an expense with no
+		// category lands in uncategorised rather than being dropped -- the
+		// same reason byPerson keeps the "" payer below. Don't skip it: that
+		// let the Categories card sum to less than the Spent figure above it.
+		if t.CategoryID == "" {
+			tally.uncategorised, err = tally.uncategorised.Add(inPrimary)
+			if err != nil {
+				return spendTally{}, err
+			}
+		} else {
 			total := tally.byCategory[t.CategoryID]
 			if total.Currency == "" {
 				total = zero
@@ -328,12 +349,9 @@ func (s *BudgetService) tallySpend(ctx context.Context, views []TransactionView,
 
 		// Accumulate unconditionally, keyed on the possibly-empty payer id.
 		// Don't guard on `t.PaidByMembershipID != ""` here: that guard let
-		// ByPerson's rows sum to less than Spent. `tally.byCategory` above
-		// DOES guard on `t.CategoryID != ""` -- deliberately, since
-		// Categories has no uncategorised row for a transaction to land in.
-		// "" is appended to personOrder after the loop, so it always renders
-		// last regardless of when the first unattributed transaction
-		// appeared.
+		// ByPerson's rows sum to less than Spent. "" is appended to
+		// personOrder after the loop, so it always renders last regardless
+		// of when the first unattributed transaction appeared.
 		total, seen := tally.byPerson[t.PaidByMembershipID]
 		if !seen {
 			total = zero
@@ -455,27 +473,8 @@ func (s *BudgetService) Save(ctx context.Context, householdID string, month time
 	if !domain.BudgetMonthAllowed(month, today) {
 		return domain.Budget{}, domain.ErrBudgetMonthOutOfRange
 	}
-	if expectedIncomeMinor != nil && *expectedIncomeMinor < 0 {
-		return domain.Budget{}, domain.ErrBudgetIncomeNegative
-	}
-	if expectedIncomeMinor != nil {
-		if err := domain.CheckAmountWithinLimit(*expectedIncomeMinor); err != nil {
-			return domain.Budget{}, err
-		}
-	}
-
-	seen := make(map[string]bool, len(lines))
-	for _, line := range lines {
-		if seen[line.CategoryID] {
-			return domain.Budget{}, domain.ErrBudgetLineDuplicate
-		}
-		seen[line.CategoryID] = true
-		if line.CapMinor < 0 {
-			return domain.Budget{}, domain.ErrBudgetCapNegative
-		}
-		if err := domain.CheckAmountWithinLimit(line.CapMinor); err != nil {
-			return domain.Budget{}, err
-		}
+	if err := validateBudgetAmounts(expectedIncomeMinor, lines); err != nil {
+		return domain.Budget{}, err
 	}
 
 	household, err := s.d.Households.Get(ctx, householdID)
@@ -499,20 +498,56 @@ func (s *BudgetService) Save(ctx context.Context, householdID string, month time
 		budget.ExpectedIncome = &income
 	}
 
-	lineValues := make([]domain.BudgetLine, 0, len(lines))
-	for _, line := range lines {
-		capMoney, err := domain.NewMoney(line.CapMinor, primary)
-		if err != nil {
-			return domain.Budget{}, err
-		}
-		lineValues = append(lineValues, domain.BudgetLine{
-			CategoryID: line.CategoryID,
-			Cap:        capMoney,
-		})
+	lineValues, err := buildBudgetLines(lines, primary)
+	if err != nil {
+		return domain.Budget{}, err
 	}
 	budget.Lines = lineValues
 
 	return s.d.Budgets.Upsert(ctx, budget)
+}
+
+// validateBudgetAmounts refuses an income or cap a budget cannot hold, before
+// any repository is called. It is shared by a month's budget and a saved
+// budget so the two cannot disagree about what a valid amount is.
+func validateBudgetAmounts(expectedIncomeMinor *int64, lines []BudgetLineInput) error {
+	if expectedIncomeMinor != nil && *expectedIncomeMinor < 0 {
+		return domain.ErrBudgetIncomeNegative
+	}
+	if expectedIncomeMinor != nil {
+		if err := domain.CheckAmountWithinLimit(*expectedIncomeMinor); err != nil {
+			return err
+		}
+	}
+
+	seen := make(map[string]bool, len(lines))
+	for _, line := range lines {
+		if seen[line.CategoryID] {
+			return domain.ErrBudgetLineDuplicate
+		}
+		seen[line.CategoryID] = true
+		if line.CapMinor < 0 {
+			return domain.ErrBudgetCapNegative
+		}
+		if err := domain.CheckAmountWithinLimit(line.CapMinor); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// buildBudgetLines turns caps into Money in currency, so a caller can never
+// make a budget carry a currency the household does not have.
+func buildBudgetLines(lines []BudgetLineInput, currency string) ([]domain.BudgetLine, error) {
+	values := make([]domain.BudgetLine, 0, len(lines))
+	for _, line := range lines {
+		capMoney, err := domain.NewMoney(line.CapMinor, currency)
+		if err != nil {
+			return nil, err
+		}
+		values = append(values, domain.BudgetLine{CategoryID: line.CategoryID, Cap: capMoney})
+	}
+	return values, nil
 }
 
 // RollOver moves a CLOSED month's unspent budget into a goal, as one

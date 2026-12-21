@@ -119,6 +119,7 @@ func run() error {
 	categoryRepo := postgres.NewCategoryRepo(db)
 	transactionRepo := postgres.NewTransactionRepo(db)
 	budgetRepo := postgres.NewBudgetRepo(db)
+	budgetPresetRepo := postgres.NewBudgetPresetRepo(db)
 	goalRepo := postgres.NewGoalRepo(db)
 	billRepo := postgres.NewBillRepo(db)
 	retroRepo := postgres.NewRetroRepo(db)
@@ -319,6 +320,11 @@ func run() error {
 		// happen.
 		Goals: goalRepo,
 	})
+	budgetPresetSvc := usecase.NewBudgetPresetService(usecase.BudgetPresetDeps{
+		Usage:      usage,
+		Presets:    budgetPresetRepo,
+		Households: households,
+	})
 	billSvc := usecase.NewBillService(usecase.BillDeps{
 		Usage:      usage,
 		Bills:      billRepo,
@@ -394,6 +400,7 @@ func run() error {
 		Transactions:     transactionSvc,
 		Categories:       categorySvc,
 		Budgets:          budgetSvc,
+		BudgetPresets:    budgetPresetSvc,
 		Cashflow:         cashflowSvc,
 		Goals:            goalSvc,
 		Holdings:         holdingSvc,

@@ -13,7 +13,18 @@ needed them to exist (see "Where things stand" below).
 | ⬜ | Not started |
 | 🚫 | Out of scope — three different reasons, and **the row always says which**: marked "· not built" by the design itself; cut outright by the product owner (the audit screen, §9 — the code was deleted); or **deferred past the current release** by the product owner, meaning it is expected back later (the Family calendar, §7). A 🚫 is not a promise that something will never exist — it is a statement that it is not this release's work, and the row says what would bring it back |
 
-**Where things stand:** 159 of 178 features built or partly built — and **five of the 178 are 🚫**, so the honest denominator for this release is 173.
+**Where things stand:** 161 of 180 features built or partly built — and **five of the 180 are 🚫**, so the honest denominator for this release is 175.
+
+> **Recounted 2026-12-20 (saved budgets, and the Budget fixes)**. Two rows
+> the design does not draw are added to Money's Budget table:
+> "Uncategorised row on the category list", ✅, and "Saved budgets — name a
+> budget and reuse it for any month", 🟡 with its known gaps named in the
+> row (three at this recount; two more named 2026-12-21, still 🟡). Money goes 44/6/8 → 45/7/8. Totals
+> **138/23/14/5 = 180** (25+7+18+9+45+17+0+0+7+10 = 138 built;
+> 2+1+8+2+7+2+0+0+1+0 = 23 partial; 0+1+2+1+8+2+0+0+0+0 = 14 not started;
+> 3+1+1 = 5 out of scope), Built + Partial **161**, denominator **175**.
+> Recounted by script before and after the edit; the first run reproduced
+> the previous table (137/22/14/5 = 178) exactly.
 
 > **Review fixes 2026-12-15 (a Telegram-only account can add an email)**. The
 > final whole-branch review moved the password from the Settings form to the
@@ -1271,13 +1282,13 @@ above now states Built + Partial **113** of **134**, denominator **129**.
 | Navigation shell | 7 | 1 | 1 | 0 |
 | Household settings | 18 | 8 | 2 | 0 |
 | Overview (home) | 9 | 2 | 1 | 0 |
-| Money | 44 | 6 | 8 | 0 |
+| Money | 45 | 7 | 8 | 0 |
 | Marriage | 17 | 2 | 2 | 0 |
 | Family | 0 | 0 | 0 | 3 |
 | Household extras | 0 | 0 | 0 | 1 |
 | Platform administration | 7 | 1 | 0 | 1 |
 | Automation | 10 | 0 | 0 | 0 |
-| **Total** | **137** | **22** | **14** | **5** |
+| **Total** | **138** | **23** | **14** | **5** |
 
 ---
 
@@ -1412,7 +1423,7 @@ The full checklist is at the end of `docs/LEARNING.md`.
 | Notifications — monthly retro reminder | 🟡 | Same gap as the two rows above: stored and editable, never sent. Retros itself is built now (section 6), so this row has something real to remind a household of — the gap is only that nothing in this codebase runs on a clock |
 | Notifications — weekly family digest | 🟡 | Same gap: stored and editable, never sent |
 | Retention pruning (scheduled, and `adminctl prune` by hand) | ✅ | No UI. Since 2026-10-14 the API prunes itself once a day on every box, Telegram or not: `RetentionService` deletes `signups`, `telegram_link_requests` and `magic_links` that were used or lapsed more than 30 days ago, `login_attempts` older than 30 days, and invites nobody accepted that lapsed more than 30 days ago. Since 2026-10-16 it also deletes API tokens and sessions revoked or expired more than 30 days ago, except each person's most recently used session in a household, which the admin directory's "last active" reads. Accepted invites and `admin_audit_log` are kept. `cmd/adminctl prune --older-than=<days>` is the same service by hand, and anything under seven days is refused so a prune can never clear a live lockout. The unknown-address failure count is indexed (`login_attempts_email_at_idx`), and every failure list reads at most the newest ten. Checked on a built image with Telegram off: the start-up prune removed each old row and kept the recent, live, pending and accepted ones |
-| Per-household limits on stored data (no mockup) | ✅ | 2026-10-16, [ADR 13](adr/0013-per-household-limits-on-stored-data.md). What one household can store is capped: 3,000 transactions in a month and 100,000 in total; 200 each of accounts, categories, goals, bills, holdings, spaces and agreement sections, archived ones included; 20,000 each of goal contributions, bill payments, holding buys and sells, valuations, income, retro actions and agreement proposals; 30 members, 20 pending invites, 20 active API tokens. Names are limited to 80 characters, a transaction description to 200, notes to 500, a holding unit to 20, each also held by a database `CHECK`. Budgets can be saved from January 2000 to two years ahead. A reached cap answers `409 LIMIT_REACHED` naming the thing and the number (the month, for the monthly cap), which every create form already shows; text inputs stop at their limit; the Telegram bot explains both instead of saying "try again". A keyed retry whose first attempt landed is still answered "already saved" at the cap. The checks run in the services, after every route guard, through the `HouseholdUsage` port. Tests: the domain numbers, each count against Postgres, each service at and one below its cap, `TestEveryCappedTextFieldAnswers422NotA500` over 23 write routes, `TestTheCapNeverAnswersBeforeTheGuards`, and the bot replies. Walked 2026-10-17 in a browser: at 200 accounts the account form shows "This household has reached Hearth's limit of 200 accounts. Archived accounts count towards it."; at 3,000 September transactions the transaction form shows "September 2026 already has 3,000 transactions, the most Hearth keeps for one month."; at 20 pending invites the invite form names that limit; the description box stops at 200 characters; and a normal session (every page, a transaction, a goal contribution, a bill payment) shows no limit message and no console error. **Not covered:** many households each within their own caps; the disk alarm in `deploy/PROVISION.md` §12 watches for that |
+| Per-household limits on stored data (no mockup) | ✅ | 2026-10-16, [ADR 13](adr/0013-per-household-limits-on-stored-data.md). What one household can store is capped: 3,000 transactions in a month and 100,000 in total; 200 each of accounts, categories, goals, bills, holdings, spaces and agreement sections, archived ones included; 200 saved budgets (since 2026-12-20), which are deleted rather than archived, so deleting one frees its place; 20,000 each of goal contributions, bill payments, holding buys and sells, valuations, income, retro actions and agreement proposals; 30 members, 20 pending invites, 20 active API tokens. Names are limited to 80 characters, a transaction description to 200, notes to 500, a holding unit to 20, each also held by a database `CHECK`. Budgets can be saved from January 2000 to two years ahead. A reached cap answers `409 LIMIT_REACHED` naming the thing and the number (the month, for the monthly cap), which every create form already shows; text inputs stop at their limit; the Telegram bot explains both instead of saying "try again". A keyed retry whose first attempt landed is still answered "already saved" at the cap. The checks run in the services, after every route guard, through the `HouseholdUsage` port. Tests: the domain numbers, each count against Postgres, each service at and one below its cap, `TestEveryCappedTextFieldAnswers422NotA500` over 28 field-and-route rows (the saved-budget name on POST, PUT and PATCH since 2026-12-21), `TestTheCapNeverAnswersBeforeTheGuards`, and the bot replies. Walked 2026-10-17 in a browser: at 200 accounts the account form shows "This household has reached Hearth's limit of 200 accounts. Archived accounts count towards it."; at 3,000 September transactions the transaction form shows "September 2026 already has 3,000 transactions, the most Hearth keeps for one month."; at 20 pending invites the invite form names that limit; the description box stops at 200 characters; and a normal session (every page, a transaction, a goal contribution, a bill payment) shows no limit message and no console error. **Not covered:** many households each within their own caps; the disk alarm in `deploy/PROVISION.md` §12 watches for that |
 | Per-household request limits and time limits (no mockup) | ✅ | 2026-10-17, [ADR 14](adr/0014-per-household-request-limits-and-time-limits.md). Each household has a request allowance of 60, refilling at 10 a second, with at most 4 requests running at once and up to 56 more waiting their turn for up to 5 s; beyond that the API answers `429 RATE_LIMITED`, "This household is sending too many requests. Wait a few seconds and try again.", with `Retry-After`. The app shows that sentence, on its loading screen too. It runs right after the session check on every signed-in route, so `401` still comes first and `429` before every other guard. Every request has a 15-second deadline (`503 TIMEOUT`, "Hearth took too long to answer. Try again in a moment."), every query on the request pool 5 seconds, Go's write 20 s and nginx's wait 30 s, innermost first. nginx reuses up to 16 connections to the API, dropping idle ones at 60 s before Go's 90 s. The daily prune and `adminctl` run on their own 2-connection pool with 60 s per query. `hearthctl transaction import` sends 5 rows a second and waits out a `429`, resending the same keyed row. Tests: the limiter (refill, the line, a caller who leaves, the idle sweep, a clock stepping back, overlap under a barrier), `TestEverySignedInRouteIsHouseholdLimited` over 102 routes, `401` before `429` before `403`, the limits checked against the home screen's 11 calls and the pool, the timeout chain and the idle pairing read from `web/nginx.conf`, real-Postgres statement timeouts, and the import's pacing and retries. **Not covered:** many households at once, which the sign-up limits bound |
 | Connected accounts | ⬜ | Belongs with Money. Note that automatic bank sync is not available to an app like this — see Money below |
 
@@ -1712,9 +1723,11 @@ screen for.
 | Empty state with Family-of-four, 50/30/20 and import templates | ✅ |
 | Spending by person | ✅ |
 | Unattributed row on Spending by person (no mockup — see below) | ✅ |
+| Uncategorised row on the category list (no mockup — see below) | ✅ |
 | Edit budget (modal) | ✅ |
 | Budget history (modal) | 🟡 *(Export CSV deferred — `apiFetch`'s JSON-only contract, transactions decision 7)* |
 | Roll unspent into savings | 🟡 *(the manual move ships; the design's automatic month-end toggle does not)* |
+| Saved budgets — name a budget and reuse it for any month (no mockup — see below) | 🟡 *(five known gaps: a rename refused after Cancel brings its "name taken" message back; a delete answered 404 leaves the row on screen; an empty month says nothing when the saved-budget list fails to load; at 200 saved budgets "Replace?" can never be reached; a card's category count and total include lines on archived categories, which loading drops)* |
 
 **A household can create, edit and review a budget end to end now.** The
 four stat cards (Budgeted, Spent, Remaining, Daily pace), the per-category
@@ -1739,6 +1752,17 @@ collision names the taken name (the server's own message doesn't carry it,
 so the modal composes it from the name it just attempted); a name that
 belongs to an *archived* category offers restore instead of silently 409ing
 on `categories_household_id_name_key` (the gotcha Task 13's review flagged).
+**Two fixes from the 2026-12-17 persona test landed on 2026-12-20.** Below
+`sm` (640px) each row is two lines, the name across the full width and the
+cap, Archive and ✕ underneath, because at 320px the name field had shrunk
+to about 24px and a tester typed caps into name fields; measured 2026-12-20,
+the narrowest name field is 238px at 320px and 278px at 360px, and the
+dialog never scrolls sideways at 320, 360, 375 or 1440. And a refused cap or
+income now says what is wrong: not a number, below zero ("A cap can't be
+negative. Check "Groceries"."), or above the ceiling ("The most a cap can be
+is S$1,000,000,000,000.00."). The message sits directly under the bad
+field, which gets a red outline, `aria-invalid` and the cursor
+(`budgetModalValidation.ts`).
 Task 15 closed a real gap Task 14 left behind: there was no way to *open* the
 Edit-budget modal for a month that already had one, only from the empty
 state's templates — a household could create a budget but never change it
@@ -1753,7 +1777,13 @@ same way `useBudget.ts`'s own prevMonth query is). Three summary cards (avg
 monthly spend, avg saved/month, months under budget) are computed over
 **closed, budgeted** months only — the current month (still "so far") and any
 closed month with every cap removed are excluded from all three, not
-zero-filled into the average. Clicking a row switches the page's own month
+zero-filled into the average. **Since 2026-12-20 History says which way
+each figure went in words, with no `+` or `−`:** the second card reads "Avg
+saved / month" in green when the average is zero or more, and "Avg over /
+month" with a positive figure in red when it is below zero; each month row
+reads "S$X over" in red, "S$X under" in green, or "On budget". Before that,
+the same overspend showed as a green average and a red "+S$…" row, and a
+persona tester read it as good news. Clicking a row switches the page's own month
 state and closes the modal — the design's "full breakdown" is the Budget
 screen itself, not a second view inside the modal. **Export CSV, drawn in the
 design's mockup, is deferred and never implemented, not merely hidden** —
@@ -1791,6 +1821,64 @@ watch its budget's by-person total quietly under-count the very spend the
 screen exists to show. Bills' own Task 8 built the row before Bills itself
 shipped, since the gap was reachable by hand-entering a payer-less
 transaction even before any bill could create one.
+
+**The Uncategorised row has no mockup either, and exists for the same
+reason as Unattributed (2026-12-20).** An expense saved with no category
+counted in Spent and in no category row, so on the seed household the rows
+came to S$5,193.50 under a Spent of S$5,194.50. `BudgetService` now tallies
+that spend on its own, `GET /budgets/{month}` carries it as
+`uncategorisedSpentMinor`, and the page draws a last "Uncategorised" row
+whenever it is above zero: the amount spent, no cap, no bar, never "over",
+and not part of Budgeted. The frontend never works the figure out itself.
+Walked 2026-12-20 on September 2026: the rows plus "Uncategorised S$1.00"
+add up to Spent. See `docs/LEARNING.md`, "the same defect, a second time,
+on the Categories card".
+
+**Saved budgets have no mockup: the product owner asked for them on
+2026-12-20** (`docs/superpowers/specs/2026-12-20-saved-budgets-and-budget-fixes-design.md`).
+A household names a budget ("Normal month") and reuses it for any month,
+not only the month after. *Making one:* Edit budget's "Save as a named
+budget…" saves the dialog's current income and caps under a name, and does
+**not** save the month; that stays "Save budget"'s job. It is greyed out,
+with "Save budget first, so these category changes are kept.", while a new
+category, rename, archive or restore is waiting, because until then the
+saved budget would have nothing to point at; a change to caps or income
+alone never greys it out (the product owner's choice). Caps on archived
+categories are left out. A name already in use, ignoring case, asks
+"Replace the saved budget '…'?". *Using one:* an empty month lists the
+saved budgets as cards after the built-in templates, newest first, each
+with its category count and total; Edit budget on any month has a "Load a
+saved budget" picker, which asks "Replace this month's caps with '…'?" when
+the dialog's rows have changed. Either way the dialog fills and nothing is
+written until "Save budget". A line whose category was archived since the
+budget was saved is not loaded; it is listed under "Archived since this was
+saved" with an "Add" that restores the category. *Managing them:* a "Saved
+budgets" header button, shown on an empty month too (where History and
+Edit budget stay hidden), opens a dialog to rename or delete each one;
+delete asks first and is permanent. **Each month keeps its own copy:**
+loading a saved budget copies its numbers, so changing or deleting the
+saved budget never changes a month or History. Owner-only, the same as
+budgets: five routes under `/budget-presets` behind money + owner, writes
+behind CSRF, 200 per household (ADR 13). Walked 2026-12-20 at 360px and
+1440px: saved September as "Normal month" without changing September,
+used it on an empty December, changed one cap and saved December, renamed
+it, deleted it, and December and History were unchanged; at 320px the
+header (month, History, Saved budgets, Edit budget) wraps to two lines and
+does not scroll sideways. **The row is 🟡 for five known gaps:** a
+rename refused by the server *after* the person pressed Cancel puts the
+"name taken" message back under the closed row; a delete answered 404
+(someone else deleted it first) says so but leaves the row on screen until
+the list is next loaded; if the saved-budget list fails to load, an empty
+month shows the built-in cards only, with no message (the Saved budgets
+dialog does say it failed); at the cap of 200 saved budgets, saving under
+a name that already exists answers "limit of 200 saved budgets" and never
+asks "Replace the saved budget …?", because creating checks the cap before
+it looks at the name, so the person must delete one before they can update
+one; and a saved-budget card's category count and total count every stored
+line, including lines on categories archived since it was saved, which
+loading then drops (the dialog lists those under "Archived since this was
+saved", so the card reads more than the dialog loads). No `hearthctl` subcommand: `hearthctl api`
+reaches the routes (`docs/CLI.md`).
 
 **Goals**
 

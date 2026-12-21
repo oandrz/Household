@@ -24,32 +24,65 @@
 // []`, since nothing is missing from a template when there was no template).
 // One shape in, rather than a union this component would have to re-branch
 // on internally, for no behavioural difference either way.
-import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { z } from "zod";
-import { apiFetch, ApiError } from "../../api/client";
+import { useEffect, useState } from "react";
+import { ApiError } from "../../api/client";
 import { apiErrorMessage } from "../../api/errorMessage";
 import { Field } from "../../components/Field";
-import { FIELD_CONTROL_CLASS } from "../../components/fieldClasses";
+import { FIELD_CONTROL_CLASS, FIELD_CONTROL_INVALID_CLASS } from "../../components/fieldClasses";
 import { Modal } from "../../components/Modal";
 import { ModalActions } from "../../components/ModalActions";
 import { BudgetCategoryRow } from "./BudgetCategoryRow";
 import { BUDGET_COPY } from "./budgetCopy";
-import { categorySchema as fullCategorySchema } from "./budgetSchemas";
+import type { BudgetModalState } from "./budgetModalPrefill";
+import {
+  INCOME_FIELD_ID,
+  capFieldId,
+  nameFieldId,
+  validateBudgetInputs,
+  type ValidatedBudget,
+} from "./budgetModalValidation";
+import type { BudgetPreset, BudgetPresetBody } from "./budgetPresetSchemas";
 import type { TemplatePrefill } from "./budgetTemplates";
 import { formatMoney, minorUnitsToInputValue, toMinorUnits } from "./formatMoney";
-import { useBudget, type SaveBudgetBody } from "./useBudget";
-import { useBudgetRows, type BudgetRow, type CategoryOption } from "./useBudgetRows";
+import { LoadSavedBudgetPicker } from "./LoadSavedBudgetPicker";
+import { SaveAsNamedBudget, type SavedBudgetContents } from "./SaveAsNamedBudget";
+import { useAllCategories, useBudget, type SaveBudgetBody } from "./useBudget";
+import { hasPendingCategoryChange, useBudgetRows, type CategoryOption } from "./useBudgetRows";
 import { MAX_NAME_LENGTH } from "../../api/textLimits";
 
-// GET /api/v1/categories?includeArchived=true's shape -- distinct from
-// transactionSchemas.ts's `categoriesResponseSchema`, whose own
-// `categorySchema` has no `archived` field and would silently strip it
-// (budgetSchemas.ts's own comment on why that file redefines
-// `categorySchema` rather than reusing transactionSchemas.ts's).
-const categoriesWithArchivedResponseSchema = z.object({
-  categories: z.array(fullCategorySchema),
-});
+// The dialog's one error line. It sits directly under the field Save refused,
+// so the reason is never out of sight of the cursor, or at the dialog's foot
+// when the server refused a write and no field is to blame. A refused field
+// points here with aria-describedby, so a screen reader reads the reason on
+// arriving there.
+const ERROR_ID = "budget-modal-error";
+
+// The heading over the names the dialog offers to add. A template's are names
+// it suggests; a saved budget's are categories it capped that were archived
+// after it was saved, so "Suggested by this template" would be untrue there.
+const MISSING_HEADINGS: Record<BudgetModalState["missingHeading"], string> = {
+  template: BUDGET_COPY.suggestedByTemplate,
+  archivedSinceSaved: BUDGET_COPY.archivedSinceSaved,
+};
+
+// Says why saved budgets can't be loaded or saved right now. Both controls
+// point at it with aria-describedby.
+const SAVED_BUDGETS_UNAVAILABLE_ID = "budget-modal-saved-budgets-unavailable";
+
+// A saved budget's lines: each row's cap, leaving out rows on an archived
+// category, so a saved budget never carries a cap onto one. A row still
+// waiting to be created has no id to save; Save as a named budget is disabled
+// while one exists, and it is skipped here too rather than trusted to be
+// absent.
+function savedBudgetLines(rowsWithCaps: ValidatedBudget["rowsWithCaps"]): BudgetPresetBody["lines"] {
+  return rowsWithCaps.flatMap(({ row, capMinor }) =>
+    row.action === "create" || row.archived ? [] : [{ categoryId: row.categoryId, capMinor }],
+  );
+}
+
+// What the error line says, and -- when Save's own checks refused a field
+// rather than the server refusing a write -- which field to put the cursor in.
+type ModalError = { message: string; fieldId: string | null };
 
 export function BudgetModal({
   month,
@@ -62,39 +95,38 @@ export function BudgetModal({
   // alone. Both are real, both start this modal with zero rows, and only this
   // flag says which one it is.
   awaitingIncome,
+  missingHeading,
+  filledFrom = null,
+  symbol,
   onClose,
   onSaved,
+  onLoadSavedBudget,
 }: {
   month: string;
   initial: TemplatePrefill;
   categories: CategoryOption[];
   awaitingIncome: boolean;
+  // What the names in `initial.missing` are, which picks their heading.
+  missingHeading: BudgetModalState["missingHeading"];
+  // The saved budget the dialog was filled from, named under the picker.
+  filledFrom?: BudgetModalState["filledFrom"];
+  // The currency's display symbol (S$), for figures in error messages.
+  symbol?: string;
   onClose: () => void;
   onSaved: () => void;
+  // Picking a saved budget in the dialog's picker. The page replaces the
+  // dialog with a fresh one filled from it: every field here is read from
+  // `initial` once, so a refill means a new dialog, not new props.
+  onLoadSavedBudget: (preset: BudgetPreset) => void;
 }) {
   const budget = useBudget(month);
-  // The household's real, include-archived category roster -- fetched here,
-  // one level up from BudgetModalForm, so it is ready (not still in flight)
-  // the moment that component's rows first build. Two callers need it once
-  // it lands: buildRows in useBudgetRows.ts (Defect A, Task 17's browser walk
-  // -- an archived category's line was rendering "Unknown category" because
-  // name resolution ran off the active-only `categories` prop) and the
-  // archived-name gotcha check in addCategoryByName (ledgered from Task 13's
-  // review). `categories` (the prop) stays active-only throughout and is
-  // still what the add-dropdown filters against -- that list must never
-  // offer an archived category to pick again.
-  //
-  // The key is not categoriesQueryKey() but still starts with ["categories"],
-  // so useBudget.ts's invalidateQueries({ queryKey: categoriesQueryKey() })
-  // refreshes it through TanStack Query's prefix match. An `exact: true`
-  // invalidation of that key would leave this one stale.
-  const archivedAwareCategories = useQuery({
-    queryKey: ["categories", { includeArchived: true }] as const,
-    queryFn: async () => {
-      const raw = await apiFetch<unknown>("/api/v1/categories?includeArchived=true");
-      return categoriesWithArchivedResponseSchema.parse(raw).categories;
-    },
-  });
+  // The household's include-archived roster, fetched here, one level above
+  // BudgetModalForm, so it has landed before that component's rows first
+  // build. useBudgetRows needs it to name a line whose category is archived
+  // and to turn "Add" on an archived name into a restore. `categories` (the
+  // prop) stays active only: the add-dropdown must never offer an archived
+  // category to pick again.
+  const archivedAwareCategories = useAllCategories();
   // Falls back to the active-only prop on a genuine fetch failure rather
   // than hanging this modal on "Loading…" forever -- react-query gives up
   // retrying eventually, and a failed archived-inclusive fetch must not turn
@@ -119,9 +151,14 @@ export function BudgetModal({
       categories={categories}
       allCategories={allCategories}
       awaitingIncome={awaitingIncome}
+      missingHeading={missingHeading}
+      filledFrom={filledFrom}
       currency={budget.data.currency}
+      symbol={symbol}
+      savedBudgetsUsable={archivedAwareCategories.data != null}
       onClose={onClose}
       onSaved={onSaved}
+      onLoadSavedBudget={onLoadSavedBudget}
       save={budget.save}
       createCategory={budget.createCategory}
       renameCategory={budget.renameCategory}
@@ -144,9 +181,14 @@ function BudgetModalForm({
   categories,
   allCategories,
   awaitingIncome,
+  missingHeading,
+  filledFrom,
   currency,
+  symbol,
+  savedBudgetsUsable,
   onClose,
   onSaved,
+  onLoadSavedBudget,
   save,
   createCategory,
   renameCategory,
@@ -157,9 +199,17 @@ function BudgetModalForm({
   categories: CategoryOption[];
   allCategories: CategoryOption[];
   awaitingIncome: boolean;
+  missingHeading: BudgetModalState["missingHeading"];
+  filledFrom: BudgetModalState["filledFrom"];
   currency: string;
+  symbol: string | undefined;
+  // False when the include-archived roster failed and the dialog fell back
+  // to the active list: it can then neither check a saved budget's lines
+  // before loading it nor tell which rows to leave out of a new one.
+  savedBudgetsUsable: boolean;
   onClose: () => void;
   onSaved: () => void;
+  onLoadSavedBudget: (preset: BudgetPreset) => void;
   save: (body: SaveBudgetBody) => Promise<void>;
   createCategory: ReturnType<typeof useBudget>["createCategory"];
   renameCategory: ReturnType<typeof useBudget>["renameCategory"];
@@ -168,6 +218,7 @@ function BudgetModalForm({
 }) {
   const {
     rows,
+    rowsChanged,
     missingToShow,
     availableToAdd,
     addSelectValue,
@@ -183,13 +234,46 @@ function BudgetModalForm({
     handleAddSelectChange,
     handleAddNewCategory,
   } = useBudgetRows({ initial, categories, allCategories, awaitingIncome, currency });
-  const [incomeInput, setIncomeInput] = useState(() =>
-    initial.expectedIncomeMinor != null ? minorUnitsToInputValue(initial.expectedIncomeMinor, currency) : "",
-  );
-  const [saveError, setSaveError] = useState<string | null>(null);
+  const openingIncomeInput =
+    initial.expectedIncomeMinor != null ? minorUnitsToInputValue(initial.expectedIncomeMinor, currency) : "";
+  const [incomeInput, setIncomeInput] = useState(openingIncomeInput);
+  const [error, setError] = useState<ModalError | null>(null);
   const [isSaving, setIsSaving] = useState(false);
 
+  // Put the cursor in the field Save refused. Keyed on the error object, which
+  // Save sets afresh each time, so pressing Save again on the same bad field
+  // brings the cursor back. Centred because on a phone the field can be far
+  // above or below the Save button that was just pressed.
+  useEffect(() => {
+    if (!error?.fieldId) return;
+    const field = document.getElementById(error.fieldId);
+    field?.scrollIntoView({ block: "center" });
+    field?.focus();
+  }, [error]);
+
+  // Editing the field Save refused takes its mark away; editing any other
+  // field leaves the mark where the problem still is.
+  function clearErrorFor(fieldId: string) {
+    setError((current) => (current?.fieldId === fieldId ? null : current));
+  }
+
+  function invalidFieldOf(rowKey: string): "name" | "cap" | null {
+    if (error?.fieldId === nameFieldId(rowKey)) return "name";
+    if (error?.fieldId === capFieldId(rowKey)) return "cap";
+    return null;
+  }
+
+  const incomeInvalid = error?.fieldId === INCOME_FIELD_ID;
+
+  // Removing the refused row takes its message with it: the message lives
+  // under that row, and nothing else would be left pointing at the problem.
+  function handleRemoveRow(rowKey: string) {
+    if (invalidFieldOf(rowKey) !== null) setError(null);
+    removeRow(rowKey);
+  }
+
   function handleIncomeChange(value: string) {
+    clearErrorFor(INCOME_FIELD_ID);
     setIncomeInput(value);
     // A no-op unless the 50/30/20 template is waiting on income -- see
     // prefillFromIncome's own comment.
@@ -207,35 +291,36 @@ function BudgetModalForm({
   const incomeForDisplay = incomeBlank ? null : (toMinorUnits(incomeInput, currency) ?? 0);
   const leftToAllocateMinor = incomeForDisplay === null ? null : incomeForDisplay - allocatedMinor;
 
+  // Whether loading a saved budget would throw away something typed here.
+  const dialogChanged = incomeInput !== openingIncomeInput || rowsChanged;
+  const savedBudgetsUnavailableId = savedBudgetsUsable ? null : SAVED_BUDGETS_UNAVAILABLE_ID;
+
+  // Save budget's own checks, for Save as a named budget: a bad figure is
+  // refused with the same message, on the same field, either way.
+  function checkForSavedBudget(): SavedBudgetContents | null {
+    const checked = validateBudgetInputs(incomeInput, rows, currency, symbol);
+    if (!checked.ok) {
+      setError(checked.error);
+      return null;
+    }
+    setError(null);
+    return {
+      expectedIncomeMinor: checked.value.expectedIncomeMinor,
+      lines: savedBudgetLines(checked.value.rowsWithCaps),
+    };
+  }
+
   async function handleSave() {
-    setSaveError(null);
-
-    let incomeMinor: number | null = null;
-    if (!incomeBlank) {
-      const parsed = toMinorUnits(incomeInput, currency);
-      if (parsed === null || parsed < 0) {
-        setSaveError("Enter income as a number, or leave it blank.");
-        return;
-      }
-      incomeMinor = parsed;
+    // Every field is checked before anything is sent, and each row comes back
+    // paired with the cap it will save -- so the write loop below reads the
+    // cap straight off the pair instead of looking it up again by key.
+    const checked = validateBudgetInputs(incomeInput, rows, currency, symbol);
+    if (!checked.ok) {
+      setError(checked.error);
+      return;
     }
-
-    // Every row is checked before anything is sent, and each row is paired
-    // here with the cap it will save -- so the write loop below reads the cap
-    // straight off the pair instead of looking it up again by key.
-    const rowsWithCaps: { row: BudgetRow; capMinor: number }[] = [];
-    for (const row of rows) {
-      if (!row.name.trim()) {
-        setSaveError("Every category needs a name.");
-        return;
-      }
-      const parsedCap = row.capInput.trim() === "" ? 0 : toMinorUnits(row.capInput, currency);
-      if (parsedCap === null || parsedCap < 0) {
-        setSaveError(`Enter a cap for "${row.name}" as a number, or leave it blank for 0.`);
-        return;
-      }
-      rowsWithCaps.push({ row, capMinor: parsedCap });
-    }
+    setError(null);
+    const { expectedIncomeMinor: incomeMinor, rowsWithCaps } = checked.value;
 
     setIsSaving(true);
     // Named outside the try so the 409 branch below can echo back whichever
@@ -281,9 +366,9 @@ function BudgetModalForm({
       onClose();
     } catch (err) {
       if (err instanceof ApiError && err.code === "CATEGORY_NAME_TAKEN") {
-        setSaveError(BUDGET_COPY.categoryNameTaken(attemptedName));
+        setError({ message: BUDGET_COPY.categoryNameTaken(attemptedName), fieldId: null });
       } else {
-        setSaveError(apiErrorMessage(err, "Something went wrong. Please try again."));
+        setError({ message: apiErrorMessage(err, "Something went wrong. Please try again."), fieldId: null });
       }
     } finally {
       setIsSaving(false);
@@ -293,16 +378,35 @@ function BudgetModalForm({
   return (
     <Modal open onClose={onClose} title={BUDGET_COPY.editBudget}>
       <div className="flex flex-col gap-4">
-        <Field label={BUDGET_COPY.expectedIncome} htmlFor="budget-modal-income">
+        <LoadSavedBudgetPicker
+          hasChanges={dialogChanged}
+          unavailableReasonId={savedBudgetsUnavailableId}
+          filledFrom={filledFrom}
+          onLoad={onLoadSavedBudget}
+        />
+        {!savedBudgetsUsable && (
+          <p id={SAVED_BUDGETS_UNAVAILABLE_ID} className="text-xs leading-snug text-danger">
+            {BUDGET_COPY.savedBudgetsCategoriesLoadError}
+          </p>
+        )}
+
+        <Field label={BUDGET_COPY.expectedIncome} htmlFor={INCOME_FIELD_ID}>
           <input
-            id="budget-modal-income"
+            id={INCOME_FIELD_ID}
             type="text"
             inputMode="decimal"
             autoFocus={awaitingIncome}
             value={incomeInput}
             onChange={(event) => handleIncomeChange(event.target.value)}
-            className={FIELD_CONTROL_CLASS}
+            aria-invalid={incomeInvalid || undefined}
+            aria-describedby={incomeInvalid ? ERROR_ID : undefined}
+            className={incomeInvalid ? FIELD_CONTROL_INVALID_CLASS : FIELD_CONTROL_CLASS}
           />
+          {incomeInvalid && (
+            <p id={ERROR_ID} role="alert" className="text-xs leading-snug text-danger">
+              {error.message}
+            </p>
+          )}
         </Field>
 
         {awaitingIncome && incomeBlank && (
@@ -324,7 +428,7 @@ function BudgetModalForm({
 
         {missingToShow.length > 0 && (
           <div data-testid="budget-modal-missing" className="flex flex-col gap-1.5">
-            <p className="text-xs font-semibold text-label">{BUDGET_COPY.suggestedByTemplate}</p>
+            <p className="text-xs font-semibold text-label">{MISSING_HEADINGS[missingHeading]}</p>
             {missingToShow.map((name) => (
               <div key={name} className="flex items-center justify-between gap-2">
                 <span className="text-[13px] text-ink">{name}</span>
@@ -345,10 +449,19 @@ function BudgetModalForm({
             <BudgetCategoryRow
               key={row.key}
               row={row}
-              onRename={(name) => renameRow(row.key, name)}
-              onCapChange={(capInput) => capRow(row.key, capInput)}
+              invalidField={invalidFieldOf(row.key)}
+              errorId={ERROR_ID}
+              errorMessage={invalidFieldOf(row.key) !== null && error ? error.message : null}
+              onRename={(name) => {
+                clearErrorFor(nameFieldId(row.key));
+                renameRow(row.key, name);
+              }}
+              onCapChange={(capInput) => {
+                clearErrorFor(capFieldId(row.key));
+                capRow(row.key, capInput);
+              }}
               onToggleArchive={() => toggleArchiveRow(row.key)}
-              onRemove={() => removeRow(row.key)}
+              onRemove={() => handleRemoveRow(row.key)}
             />
           ))}
         </div>
@@ -397,9 +510,15 @@ function BudgetModalForm({
           )}
         </Field>
 
-        {saveError !== null && (
-          <p role="alert" className="text-xs leading-snug text-danger">
-            {saveError}
+        <SaveAsNamedBudget
+          categoryChangePending={hasPendingCategoryChange(rows)}
+          unavailableReasonId={savedBudgetsUnavailableId}
+          checkDialog={checkForSavedBudget}
+        />
+
+        {error !== null && error.fieldId === null && (
+          <p id={ERROR_ID} role="alert" className="text-xs leading-snug text-danger">
+            {error.message}
           </p>
         )}
 

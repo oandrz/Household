@@ -140,6 +140,22 @@ type BudgetLine struct {
 	CapMinor   int64
 }
 
+type BudgetPreset struct {
+	ID                  pgtype.UUID
+	HouseholdID         pgtype.UUID
+	Name                string
+	ExpectedIncomeMinor *int64
+	CreatedAt           pgtype.Timestamptz
+	UpdatedAt           pgtype.Timestamptz
+}
+
+type BudgetPresetLine struct {
+	ID         pgtype.UUID
+	PresetID   pgtype.UUID
+	CategoryID pgtype.UUID
+	CapMinor   int64
+}
+
 type CashflowMonthConfirmation struct {
 	HouseholdID             pgtype.UUID
 	Month                   pgtype.Date

@@ -57,6 +57,12 @@ export function formatMoney(
 // two would store Rp 85,400,000 as 85400000 and render it back as Rp 854,000.
 const MINOR_UNITS_PER_MAJOR = 100;
 
+// inputDecimals is how many digits a person may type after the decimal point
+// for this currency: 0 for NO_DECIMAL_CURRENCIES, 2 for every other one.
+export function inputDecimals(currency: string): number {
+  return NO_DECIMAL_CURRENCIES.has(currency) ? 0 : 2;
+}
+
 // toMinorUnits turns what someone typed ("8240.55") into what the API stores
 // (824055). It lives here, beside the formatter and NO_DECIMAL_CURRENCIES,
 // because one module has to own the scale -- a parser and a formatter that
@@ -72,7 +78,7 @@ export function toMinorUnits(input: string, currency: string): number | null {
 
   const negative = trimmed.startsWith("-");
   const [whole, fraction = ""] = trimmed.replace("-", "").split(".");
-  const allowedDecimals = NO_DECIMAL_CURRENCIES.has(currency) ? 0 : 2;
+  const allowedDecimals = inputDecimals(currency);
 
   // More precision than the field offers is a typo, not a rounding problem.
   // Refusing is honest; silently truncating "8240.555" to 8240.55 would change

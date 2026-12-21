@@ -18,9 +18,10 @@ const (
 	// MaxTransactions is the total. It is needed as well as the monthly cap
 	// because a transaction's date has no lower bound.
 	MaxTransactions = 100_000
-	// MaxNamedThings is per kind of named thing. These are archived, not
+	// MaxNamedThings is per kind of named thing. Most are archived, not
 	// deleted, so archived rows count: archive-and-recreate must not get
-	// round the cap.
+	// round the cap. Saved budgets are the exception: they are deleted
+	// outright, so deleting one frees its place.
 	MaxNamedThings = 200
 	// MaxRecords is per kind of record: a contribution every day for fifty
 	// years. Agreement proposals are never deleted, so this is their only
@@ -47,6 +48,7 @@ const (
 	LimitHoldings            LimitKind = "holdings"
 	LimitSpaces              LimitKind = "spaces"
 	LimitAgreementSections   LimitKind = "agreement_sections"
+	LimitBudgetPresets       LimitKind = "budget_presets"
 	LimitGoalContributions   LimitKind = "goal_contributions"
 	LimitBillPayments        LimitKind = "bill_payments"
 	LimitHoldingEvents       LimitKind = "holding_events"
@@ -65,7 +67,7 @@ const (
 var CountedLimitKinds = []LimitKind{
 	LimitTransactions,
 	LimitAccounts, LimitCategories, LimitGoals, LimitBills, LimitHoldings,
-	LimitSpaces, LimitAgreementSections,
+	LimitSpaces, LimitAgreementSections, LimitBudgetPresets,
 	LimitGoalContributions, LimitBillPayments, LimitHoldingEvents,
 	LimitHoldingValuations, LimitHoldingIncome, LimitRetroActions,
 	LimitAgreementProposals,
@@ -81,7 +83,7 @@ func (k LimitKind) Max() int {
 	case LimitTransactionsInMonth:
 		return MaxTransactionsPerMonth
 	case LimitAccounts, LimitCategories, LimitGoals, LimitBills, LimitHoldings,
-		LimitSpaces, LimitAgreementSections:
+		LimitSpaces, LimitAgreementSections, LimitBudgetPresets:
 		return MaxNamedThings
 	case LimitGoalContributions, LimitBillPayments, LimitHoldingEvents,
 		LimitHoldingValuations, LimitHoldingIncome, LimitRetroActions,

@@ -28,6 +28,11 @@ SELECT count(*) FROM spaces WHERE household_id = $1;
 -- name: CountAgreementSections :one
 SELECT count(*) FROM agreement_sections WHERE household_id = $1;
 
+-- Served by budget_presets_household_lower_name_key, which leads with
+-- household_id.
+-- name: CountBudgetPresets :one
+SELECT count(*) FROM budget_presets WHERE household_id = $1;
+
 -- name: CountGoalContributions :one
 SELECT count(*) FROM goal_contributions WHERE household_id = $1;
 
