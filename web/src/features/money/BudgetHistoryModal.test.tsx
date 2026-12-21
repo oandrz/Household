@@ -128,6 +128,22 @@ describe("BudgetHistoryModal", () => {
     expect(value.className).not.toContain("text-accent");
   });
 
+  it("stacks the summary figures as full-width rows, so a long amount never spills out of its box", () => {
+    // Side by side, three boxes in a dialog no wider than 420px leave about
+    // 60px for a figure on a phone, and "S$5,194.50" needs about 80.
+    renderModal([{ month: "2026-06", budgetedMinor: 100000, spentMinor: 1234567890, closed: true }]);
+
+    const summary = screen.getByTestId("budget-history-summary");
+    expect(summary.className).not.toMatch(/grid-cols-3/);
+    for (const label of ["Avg monthly spend", "Avg over / month", "Months under budget"]) {
+      const row = screen.getByText(label).parentElement as HTMLElement;
+      expect(summary).toContainElement(row);
+      expect(row.className).toContain("justify-between");
+      const value = screen.getByText(label).nextSibling as HTMLElement;
+      expect(value.className).toContain("whitespace-nowrap");
+    }
+  });
+
   it("labels an average saving 'Avg saved / month' in green", () => {
     renderModal([{ month: "2026-06", budgetedMinor: 100000, spentMinor: 80000, closed: true }]);
 

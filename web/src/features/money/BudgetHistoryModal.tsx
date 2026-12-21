@@ -85,11 +85,15 @@ function historyResult(
   return { text: BUDGET_COPY.historyOnBudget, className: "text-ink" };
 }
 
-function SummaryCard({ label, value, valueClassName }: { label: string; value: string; valueClassName?: string }) {
+// One summary figure per full-width row, label left and amount right. Don't
+// put them back side by side: this dialog is never wider than 420px, so three
+// boxes leave about 60px for an amount on a phone and "S$5,194.50" needs 80.
+// The amount never wraps; the label wraps instead if the row gets tight.
+function SummaryRow({ label, value, valueClassName }: { label: string; value: string; valueClassName?: string }) {
   return (
-    <div className="rounded-[10px] border border-hairline bg-canvas px-3.5 py-2.5">
-      <div className="text-[11px] text-muted">{label}</div>
-      <div className={`mt-1 text-[15px] font-semibold tracking-[-0.01em] ${valueClassName ?? "text-ink"}`}>
+    <div className="flex items-baseline justify-between gap-3 rounded-[10px] border border-hairline bg-canvas px-3.5 py-2.5">
+      <div className="min-w-0 text-xs text-muted">{label}</div>
+      <div className={`whitespace-nowrap text-[15px] font-semibold tracking-[-0.01em] ${valueClassName ?? "text-ink"}`}>
         {value}
       </div>
     </div>
@@ -201,18 +205,18 @@ export function BudgetHistoryModal({
         </p>
       ) : (
         <>
-          <div className="mt-4 grid grid-cols-3 gap-2">
-            <SummaryCard
+          <div className="mt-4 flex flex-col gap-1.5" data-testid="budget-history-summary">
+            <SummaryRow
               label={BUDGET_COPY.historyAvgSpend}
               value={avgSpendMinor === null ? BUDGET_COPY.noValue : formatMoney(avgSpendMinor, currency, symbol)}
               valueClassName="text-ink"
             />
-            <SummaryCard
+            <SummaryRow
               label={avgOver ? BUDGET_COPY.historyAvgOver : BUDGET_COPY.historyAvgSaved}
               value={avgSavedMinor === null ? BUDGET_COPY.noValue : formatMoney(Math.abs(avgSavedMinor), currency, symbol)}
               valueClassName={avgOver ? "text-danger" : "text-accent"}
             />
-            <SummaryCard
+            <SummaryRow
               label={BUDGET_COPY.historyMonthsUnderBudget}
               value={BUDGET_COPY.historyMonthsUnderBudgetValue(underCount, closedBudgeted.length)}
             />

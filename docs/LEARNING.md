@@ -780,6 +780,24 @@ message only while `renaming?.id` still equals the row. **Async state that
 belongs to one row must check, when it lands, that the row is still the one
 on screen. Fix every place the result lands, not only the one the walk hit.**
 
+**Budget history's summary boxes, 2026-12-21: the phone layout rule was
+followed on every page and missed in one dialog.** Every three-column row of
+boxes in the app drops to one column on a phone (`grid-cols-1
+sm:grid-cols-3`), except Budget history's summary, which used a plain
+`grid-cols-3`. That summary sits in a dialog that is never wider than 420px
+(`Modal`'s `w-[420px]`), so the screen-width breakpoint would not have saved
+it: on a 360px phone each box had about 60px for "S$5,194.50", which needs
+80, and the red average spilled out of its box. Three persona walks and the
+branch's own walk all looked at this dialog on a phone; the product owner
+spotted it in a screenshot. The summary is now one full-width row per figure,
+label left and amount right, and the amount never wraps
+(`BudgetHistoryModal.tsx`'s `SummaryRow`). The sibling hunt found the four
+other `grid-cols-3` rows all on full pages, all already one column below `sm`.
+**Inside a dialog, size for the dialog's width, not the screen's: a 420px box
+is a phone even on a desktop. A walk that looks at a screenshot must also
+measure, because a figure that spills out by 20px looks deliberate at a
+glance.**
+
 ### 2. A test that cannot fail protects nothing
 
 - A sidebar ordering test supplied spaces **already in ascending order**, so a
