@@ -13,9 +13,11 @@ Both are possible today, and both are hidden:
   inside the Edit budget dialog.
 - "Create your first budget" opens a dialog titled "Edit budget" with an income box and that
   dropdown. "Start from a template" opens the same blank dialog.
-- Every month starts empty, so this work comes back each month.
+- Every month starts empty, so this work comes back each month. "Import last month" helps only
+  when the month just before has a budget.
 
-So the fix is not more features. It is to remove the dialog and the empty month.
+So the fix is not more features. It is to remove the dialog, and to make starting a month one
+press.
 
 ## Goals
 
@@ -24,13 +26,15 @@ An owner of the household can:
 1. Set a cap by clicking the number on the Budget page. No dialog.
 2. Add their own category from Budget, Transactions or Bills, at the moment they need it.
 3. Rename, archive and restore a category from the Budget page.
-4. Open a new month and find last month's caps already there and counting.
+4. Start a new month from an earlier one with one press, even after skipping a month.
 5. See what they usually spend on a category and use it as the cap in one press.
 6. Give uncategorised spending a category without leaving Budget.
 7. Save a month as a template and use a template for any month.
 
 ## Non-goals
 
+- **Copying a budget into a new month automatically.** The product owner refused this on
+  2026-12-24. A new month stays empty until an owner acts.
 - Category groups (Needs / Wants), category order, category icons.
 - Filling caps from Bills.
 - Carrying one category's leftover into next month, or moving money between categories.
@@ -41,8 +45,8 @@ An owner of the household can:
 
 ## Anti-goals: what makes this a failure even if it works
 
-- A past month's caps change, or a past month gains a budget nobody had.
-- Browsing months creates budgets.
+- A month gains a budget nobody asked for, by any route: a new month arriving, a page being
+  opened, or the digest running.
 - One owner's save erases another owner's cap.
 - A typed number is lost without a message.
 - A cap nobody chose is presented as if the household chose it.
@@ -53,8 +57,8 @@ An owner of the household can:
 
 | | What it is | Trade-off | Verdict |
 |---|---|---|---|
-| A. Fix the friction | Keep the dialog. Add a Categories screen, better titles, "+ Create" in pickers | Smallest and safest, but budgeting stays inside a dialog and months stay empty | Rejected: it hides the problem better instead of removing it |
-| **B. The page is the editor** | Caps are edited in the rows, categories are created wherever one is picked, months copy forward | Rewrites the Budget page and reverses the "never automatic" decision | **Chosen by the product owner** |
+| A. Fix the friction | Keep the dialog. Add a Categories screen, better titles, "+ Create" in pickers | Smallest and safest, but budgeting stays inside a dialog | Rejected: it hides the problem better instead of removing it |
+| **B. The page is the editor** | Caps are edited in the rows, categories are created wherever one is picked, a month starts from an earlier one in one press | Rewrites the Budget page | **Chosen by the product owner**, without the automatic monthly copy first proposed with it |
 | C. Every dollar gets a job | Zero-based budgeting with money moved between categories | Powerful, but a different way of thinking about money and far beyond the complaint | Rejected |
 
 ---
@@ -65,7 +69,6 @@ Desktop:
 
 ```
 Budget                                   ‹ January 2027 ›   [Templates] [History]
-Copied from December.  Start empty instead
 
 Expected income  S$8,000        Budgeted S$5,200        Left to budget S$2,800
 [ Budgeted ] [ Spent so far ] [ Remaining ] [ Daily pace ]        ← today's four cards
@@ -116,7 +119,7 @@ up to more than income, it reads "S$200 over your income".
 - The **⋯** menu on a row has Rename and Archive.
 - Archiving needs no confirm, because **Archived categories** at the end of the list restores
   it. A cap already set for that category stays in the months that have it, marked
-  "(archived)", and is not copied to later months.
+  "(archived)", and is left out when that month is copied.
 - **Income categories** sit in their own closed section below the archived ones, with the same
   Rename, Archive and Restore. They have no caps. Without this, a mistyped income category
   could never be fixed.
@@ -158,14 +161,19 @@ Category  [ pet f            ]
 
 ### A month with no caps
 
-There is no separate empty screen. The categories are listed with blank caps, and one line
-above them offers the ways to start:
+There is no separate empty screen. The categories are listed with blank caps, the four figure
+cards are hidden until the first cap, and one line above the list offers the ways to start:
 
 ```
-Start with:  [Use my usual spending]  [Copy October]  [Templates]
+Start with:  [Copy October]  [Use my usual spending]  [Templates]
 ```
 
-Each button shows only when it can do something.
+Each button shows only when it can do something. Typing a cap straight into a row works too.
+
+**Copy October** names the latest earlier month that has a cap on a live category, however long
+ago. It copies that month's caps and income, leaving out archived categories. An income already
+typed into the new month is kept. It is a real copy: changing October later changes nothing
+here. It works for any month, past or future.
 
 ### Sort these
 
@@ -195,95 +203,39 @@ person sees.
 
 ---
 
-## How a month starts
-
-This is the riskiest part, so the rules are exact. "Current" always means the household's own
-day (ADR 12).
-
-| Month | With no budget stored | Written when |
-|---|---|---|
-| **Past** | Shows blank caps. Never filled in. | An owner sets something |
-| **Current** | Copied from the source month and counts straight away | An owner opens any screen that reads it (Overview does), or the daily digest runs |
-| **Future** | Shows a preview of the copy | An owner sets something. The copy and the edit are saved together |
-
-**The source** is the latest earlier month that has a stored budget, however long ago.
-
-**What is copied:** expected income, and every cap whose category is not archived. The
-rollover stamp is never copied.
-
-**When the source is empty** (no income and no usable caps), nothing is written. So a household
-that chose "Start empty" and never set a cap stays empty, instead of its old caps coming back a
-month later. **Copy October** then offers the latest month that does have usable caps.
-
-**The copy is a real copy.** Once January exists, changing December does not change January.
-
-**"Copied from December"** shows until the first change to that month's caps or income. **Start
-empty instead** shows with it, and only then, so it can never throw away an edit. It clears
-income as well as caps, works on a future month's preview too, and stores a budget with
-nothing in it, which is how the month remembers not to copy again.
-
-**Copy October** follows the same copying rules and saves through the existing `PUT`.
-
-**After a change of primary currency** the copy carries the same numbers, now read in the new
-currency. That is already true of the current month's caps the moment the currency changes
-(migration `00006` accepts it), so the owner meets it there first. The currency setting says
-nothing about it today, so it gains a line: "Budget caps keep their numbers. Check them after
-changing currency." Tracking a currency per budget was considered and rejected: `00006` warns
-against it, and it would not fix the current month.
-
-**Two requests at once** produce one copy: the row is inserted with `ON CONFLICT DO NOTHING` on
-`(household_id, month)`, and its caps in the same transaction.
-
-### Options considered for storing the copy
-
-| Option | Problem | Verdict |
-|---|---|---|
-| Work it out on every read, store nothing | January would vanish from History and rollover in February, and editing December would change January | Rejected |
-| A nightly job for every household | A missed run leaves everyone empty, and it writes months for households that left | Rejected |
-| **Write once, when the current month is first read** | A read that writes. Categories already do this (`EnsureSeeded`) | **Chosen** |
-
-**Known limit:** if nobody opens Hearth and the digest is off for a whole month, that month has
-no budget in History. That is honest: nobody was budgeting.
-
----
-
 ## Backend
 
 ### Data
 
-Migration `00030`: `budgets.copied_from_month date NULL`. It is set by the automatic copy and
-cleared by the first change. Nothing else changes, so the previous build still runs against it.
+No migration. The tables already hold everything this needs.
 
 ### Domain and ports
 
-- `domain.Budget` gains `CopiedFrom *time.Time`.
-- `BudgetRepository` gains three methods:
-  - **LatestBefore**: the source month's budget.
-  - **Start**: write the copy, or do nothing if the month exists.
-  - **Merge**: set and clear only the named caps and income, in one transaction. If the month
-    has no row it creates one, applying the copy first for a current or future month.
-- `Upsert` keeps its full-replace contract and clears `copied_from_month`. It now serves
-  templates and existing `PUT` callers.
+- `BudgetRepository` gains two methods:
+  - **LatestWithCapsBefore**: the month that **Copy October** offers.
+  - **Merge**: set and clear only the named caps and income, in one transaction, creating the
+    month's row if it has none. Two owners saving different caps at once both keep theirs.
+- `Upsert` keeps its full-replace contract. It serves templates and existing `PUT` callers.
 - `TransactionFilter` gains `Uncategorised bool`.
+
+### Change of primary currency
+
+Caps carry no currency, so they keep their numbers and are read in the new one (migration
+`00006` accepts this). Settings says nothing about it today. It gains one line: "Budget caps keep
+their numbers. Check them after changing currency."
 
 ### Services
 
-- `BudgetService.Month` stays a pure read. For a current or future month with no row it returns
-  the preview, marked as not stored.
-- `BudgetService.StartMonth(householdID, today)` writes the current month's copy. The HTTP
-  handler calls it before reading the current month. The digest calls it too.
-- **The digest's day.** The digest runs on `NUDGES_TIMEZONE`, which may be a day ahead of the
-  household. It must work out the household's day with `domain.TodayIn` before calling
-  `StartMonth`, or February could be created from January while January is still open. A failed
-  start is logged and the digest is still sent.
+- `BudgetService.Month` stays a pure read: looking at a month never writes.
 - `BudgetService.Suggestions`, separate from `Month`, because Overview, the digest and Retros
   all call `Month` and none of them needs it.
 - `CategoryService.Create` takes a kind. Create and Rename refuse a name that matches another
   category ignoring capitals. The database already refuses an exact match across all of a
   household's categories, archived and income included; this extends that rule to "pet food"
   and "Pet food", which look the same in a list and make `/spend` refuse when both are live.
-  Changing only the capitals of a category's own name is allowed. Existing duplicates are left alone. Two requests in the same instant could still
-  create one; the database's exact-name rule is unchanged.
+  Changing only the capitals of a category's own name is allowed. Existing duplicates are left
+  alone. Two requests in the same instant could still create one; the database's exact-name
+  rule is unchanged.
 
 ### How a suggestion is worked out
 
@@ -300,9 +252,8 @@ All stay behind the same money + owner guards, with CSRF on writes.
 
 | Route | Change |
 |---|---|
-| `GET /budgets/{month}` | Starts the current month. Adds `stored`, `copiedFrom`, `copyableMonth`, and `hasCap` on each category |
+| `GET /budgets/{month}` | Adds `hasCap` on each category, and `copyableMonth` when the month has no caps |
 | `PATCH /budgets/{month}` | **New.** `expectedIncomeMinor`, `clearExpectedIncome`, `caps`, `clearCaps`. Changes only what is named. Answers with the full month view |
-| `POST /budgets/{month}/start-empty` | **New.** Answers `409 BUDGET_ALREADY_CHANGED` if the month was edited since the copy, and for past months |
 | `GET /budgets/{month}/suggestions` | **New** |
 | `PUT /budgets/{month}` | Unchanged |
 | `POST /categories` | Optional `kind`, default `expense` |
@@ -311,6 +262,8 @@ All stay behind the same money + owner guards, with CSRF on writes.
 - `hasCap` exists because the API sends 0 today both for "no cap" and "a cap of 0".
 - A `PATCH` that names a category twice, names it in both lists, or changes nothing is refused
   with 422.
+- **Copy October** and **Use my usual spending** use `PATCH`, so they leave alone
+  any category they do not name. Only a template replaces a month, after its preview.
 - One edit is one request, since the reply is the whole month. That is well inside ADR 14's
   allowance of 60 requests refilling at 10 a second.
 
@@ -322,9 +275,9 @@ All stay behind the same money + owner guards, with CSRF on writes.
 |---|---|
 | Overview budget card | Must handle a month with no caps: "No caps set yet" with a link, not "0% used of S$0.00" |
 | Overview setup checklist | Its budget step is done when the month has at least one cap, not when a row exists |
-| Daily digest | Warns from the 1st. Starts the month when nobody has opened Hearth yet |
-| Goals rollover | No code change. More closed months qualify, because more months have a budget |
-| History | Automatically copied months appear, because the household was living by those caps |
+| Daily digest | No change. A month with no caps gets no budget warnings, as today |
+| Goals rollover | No change |
+| History | No change. A month appears once it has a budget |
 | Retros money check-in | Same data. Checked, with a test for a month with no caps |
 | Telegram `/spend` | New categories work at once, because it reads names each time |
 | Bills and Transactions | The new `CategoryPicker` |
@@ -337,11 +290,11 @@ All stay behind the same money + owner guards, with CSRF on writes.
 
 | Decision | Now |
 |---|---|
-| July 4: a new month is never filled automatically | Reversed for the current month. Its worry, inexact history, is met by storing a real copy and never filling past months |
+| July 4: a new month is never filled automatically | **Unchanged, and confirmed again on 2026-12-24.** Copying is one press |
 | July 5: categories are managed inside the Edit budget dialog | Managed on the page, and created from any picker |
 | July 6: templates fill a dialog and never write directly | Kept in spirit: the preview replaces the dialog, so nobody saves caps they have not seen |
 | December: "Save as a named budget" is greyed out while a category change waits | No longer needed. Category changes save at once |
-| December: no automatic use of a **saved budget** in a new month | Unchanged. Months copy the last month, never a template |
+| December: no automatic use of a saved budget in a new month | Unchanged |
 | December: each month keeps its own copy | Unchanged |
 
 The five known gaps in the tracker's Saved budgets row are closed here: a cancelled rename's
@@ -362,20 +315,17 @@ code is left behind.
 
 ## My calls, for the owner to check
 
-1. The latest budget is copied however old it is. The "Copied from …" line shows its age.
-2. "Start empty" sticks for later months until a cap is set.
-3. Enter moves to the next cap, like a spreadsheet.
-4. "Saved budgets" is renamed "Templates" on screen.
-5. Archiving a category has no confirm step.
-6. Old caps of 0 stay 0. The old dialog saved a blank as 0, and the two cannot be told apart
+1. **Copy** offers the latest month that has caps, not only the month just before.
+2. Enter moves to the next cap, like a spreadsheet.
+3. "Saved budgets" is renamed "Templates" on screen.
+4. Archiving a category has no confirm step.
+5. Old caps of 0 stay 0. The old dialog saved a blank as 0, and the two cannot be told apart
    now. Those rows already show as over today.
-7. After deploy, the first time an owner opens Hearth, the current month is copied from their
-   latest budget if it has none.
-8. A template with no income keeps the month's income.
-9. Income categories are managed from a closed section on Budget, because no other screen
+6. A template with no income keeps the month's income.
+7. Income categories are managed from a closed section on Budget, because no other screen
    lists them.
-10. After a currency change, caps keep their numbers, with a new warning in Settings.
-11. Leaving the page with an unsaved number asks first.
+8. After a currency change, caps keep their numbers, with a new warning in Settings.
+9. Leaving the page with an unsaved number asks first.
 
 ## Left to the builder
 
@@ -383,19 +333,18 @@ File layout, component names, exact spacing, and the order of commits. No new de
 
 ## Done when
 
-- `make lint && make test` is green, and the month-start, merge and "Start empty" tests are each
-  proven able to fail.
-- Tests run against real Postgres for: two first reads at once make one budget; stepping six
-  months ahead stores nothing; two owners saving different caps at once keep both; changing
-  December leaves January alone; a stopped budget stays stopped; an archived category is not
-  copied; a digest running a day ahead does not start the next month.
+- `make lint && make test` is green, and the merge and copy tests are each proven able to
+  fail.
+- Tests run against real Postgres for: two owners saving different caps at once keep both;
+  opening the current, past and future months stores nothing; a copy leaves out archived
+  categories and keeps an income already typed; changing the copied month leaves the copy alone.
 - Walked in a real browser at 320, 360, 768 and 1440px, with keyboard only as well:
   - a new household sets its first cap without opening a dialog;
   - a category is created from Budget, a transaction and a bill, then used by `/spend`;
-  - a month is opened after a skipped month;
+  - a new month stays empty until Copy is pressed, including after a skipped month;
   - uncategorised spending is sorted until the row disappears;
   - a bad number is typed, then the month arrow, Back and a sidebar link are each tried;
   - a template is saved, used and deleted, and History is unchanged.
 - The persona test is run again on the new page, and what it finds is fixed or recorded.
-- `FEATURE_TRACKER`, `LEARNING`, `SYSTEM_DESIGN`, `GUIDE`, `CLI` and `CONTEXT.md` (Cap,
-  Template, Copied month) are updated, and a new ADR records how a month starts.
+- `FEATURE_TRACKER`, `LEARNING`, `SYSTEM_DESIGN`, `GUIDE`, `CLI` and `CONTEXT.md` (Cap and
+  Template) are updated.
