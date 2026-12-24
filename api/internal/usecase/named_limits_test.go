@@ -32,7 +32,7 @@ func namedThingCases() map[string]namedThingCase {
 		}},
 		"category": {domain.LimitCategories, func(t *testing.T, usage *usageDouble, name string) error {
 			svc := usecase.NewCategoryService(&fakeCategoryRepo{}, usage)
-			_, err := svc.Create(ctx, "house-1", name)
+			_, err := svc.Create(ctx, "house-1", name, domain.CategoryExpense)
 			return err
 		}},
 		"goal": {domain.LimitGoals, func(t *testing.T, usage *usageDouble, name string) error {
@@ -137,7 +137,7 @@ func TestRenamingPastEightyCharactersIsRefused(t *testing.T) {
 	t.Run("category", func(t *testing.T) {
 		repo := &fakeCategoryRepo{}
 		svc := usecase.NewCategoryService(repo, newUsageDouble())
-		created, err := svc.Create(ctx, "house-1", "Groceries")
+		created, err := svc.Create(ctx, "house-1", "Groceries", domain.CategoryExpense)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -50,16 +50,21 @@ func (s *CategoryService) ListFiltered(ctx context.Context, householdID string, 
 	return s.repo.List(ctx, householdID, includeArchived)
 }
 
-// Create adds one category to a household's list. It is always
-// domain.CategoryExpense: Budget's caps envelope spending only, so the
-// write path takes no kind argument rather than trusting a caller to send
-// the right one.
+// Create adds one category of either kind to a household's list.
 //
-// A name colliding with an existing (live or archived) row surfaces as
-// domain.ErrCategoryNameTaken straight from the repository, untranslated.
-func (s *CategoryService) Create(ctx context.Context, householdID, name string) (domain.Category, error) {
+// Names are unique ignoring capitals, archived rows included: "Pet food" and
+// "pet food" would read as one category on screen. The database's unique
+// index compares exactly, so this check is what enforces the rule; a race
+// between two creates is still caught there as an exact collision.
+//
+// kind must already be a parsed domain.CategoryKind. The service does not
+// default it, so a caller that forgets to choose fails to compile.
+func (s *CategoryService) Create(ctx context.Context, householdID, name string, kind domain.CategoryKind) (domain.Category, error) {
 	name, err := validateCategoryName(name)
 	if err != nil {
+		return domain.Category{}, err
+	}
+	if err := s.refuseTakenName(ctx, householdID, name, ""); err != nil {
 		return domain.Category{}, err
 	}
 	if err := refuseAtCap(ctx, s.usage, householdID, domain.LimitCategories); err != nil {
@@ -68,20 +73,47 @@ func (s *CategoryService) Create(ctx context.Context, householdID, name string) 
 	return s.repo.Create(ctx, domain.Category{
 		HouseholdID: householdID,
 		Name:        name,
-		Kind:        domain.CategoryExpense,
+		Kind:        kind,
 	})
 }
 
 // Rename changes a category's name only, with the same trim-then-refuse-
-// empty rule as Create, so the two validations cannot drift apart. A
-// collision or foreign id passes through untranslated as
-// domain.ErrCategoryNameTaken or domain.ErrNotFound.
+// empty and capitals-blind collision rules as Create, so the two cannot drift
+// apart. A category may change its own capitals ("pet food" to "Pet food").
+// A foreign id passes through untranslated as domain.ErrNotFound.
 func (s *CategoryService) Rename(ctx context.Context, householdID, categoryID, name string) (domain.Category, error) {
 	name, err := validateCategoryName(name)
 	if err != nil {
 		return domain.Category{}, err
 	}
+	if err := s.refuseTakenName(ctx, householdID, name, categoryID); err != nil {
+		return domain.Category{}, err
+	}
 	return s.repo.Rename(ctx, householdID, categoryID, name)
+}
+
+// refuseTakenName returns domain.ErrCategoryNameTaken when another category
+// of the household, live or archived, already has this name.
+func (s *CategoryService) refuseTakenName(ctx context.Context, householdID, name, exceptID string) error {
+	all, err := s.repo.List(ctx, householdID, true)
+	if err != nil {
+		return err
+	}
+	if nameHeldByAnother(all, name, exceptID) {
+		return domain.ErrCategoryNameTaken
+	}
+	return nil
+}
+
+// nameHeldByAnother reports whether any category other than exceptID has this
+// name, ignoring capitals. Pass an empty exceptID when creating.
+func nameHeldByAnother(categories []domain.Category, name, exceptID string) bool {
+	for _, c := range categories {
+		if c.ID != exceptID && strings.EqualFold(c.Name, name) {
+			return true
+		}
+	}
+	return false
 }
 
 // Archive retires a category without deleting it, so every transaction and

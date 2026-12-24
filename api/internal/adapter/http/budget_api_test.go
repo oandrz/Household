@@ -6,6 +6,7 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 )
@@ -1055,7 +1056,7 @@ func listHasCategory(t *testing.T, env *testEnv, session *http.Cookie, path, cat
 }
 
 // TestCategoryCreateRenameRoundTrip pins the create-then-rename case:
-// Create trims the name and always answers CategoryExpense, and Rename
+// Create trims the name and, with no kind sent, answers CategoryExpense, and Rename
 // changes the name on the same row without disturbing its id or kind.
 func TestCategoryCreateRenameRoundTrip(t *testing.T) {
 	env := newTestEnv(t)
@@ -1089,6 +1090,50 @@ func TestCategoryCreateRenameRoundTrip(t *testing.T) {
 	if renamed.Category.Name != "Nanny's salary" {
 		t.Fatalf("rename name = %q, want %q", renamed.Category.Name, "Nanny's salary")
 	}
+}
+
+// TestCategoryCreateTakesAKindAndRefusesAnUnknownOne pins the wire rule: an
+// absent kind means expense, "income" is honoured, and anything else is
+// a 422 rather than a silent default.
+func TestCategoryCreateTakesAKindAndRefusesAnUnknownOne(t *testing.T) {
+	env := newTestEnv(t)
+	session, csrf := env.signIn(t, env.ownerEmail, env.ownerPassword)
+
+	for _, tc := range []struct {
+		name string
+		body map[string]any
+		want string
+	}{
+		{"Kind omitted", map[string]any{"name": "Kind omitted"}, "expense"},
+		{"Kind income", map[string]any{"name": "Kind income", "kind": "income"}, "income"},
+		{"Kind expense", map[string]any{"name": "Kind expense", "kind": "expense"}, "expense"},
+	} {
+		rec := env.authed(t, http.MethodPost, "/api/v1/categories", tc.body, session, csrf)
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("create %q: status = %d, body = %s", tc.name, rec.Code, rec.Body.String())
+		}
+		if got := decodeCategoryBody(t, rec).Category.Kind; got != tc.want {
+			t.Fatalf("create %q: kind = %q, want %q", tc.name, got, tc.want)
+		}
+	}
+
+	rec := env.authed(t, http.MethodPost, "/api/v1/categories",
+		map[string]any{"name": "Kind spending", "kind": "spending"}, session, csrf)
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("unknown kind: status = %d, want 422, body = %s", rec.Code, rec.Body.String())
+	}
+}
+
+// TestCategoryCreateDifferingOnlyInCapitalsIs409 pins the same collision at
+// the wire, against a starter-set name.
+func TestCategoryCreateDifferingOnlyInCapitalsIs409(t *testing.T) {
+	env := newTestEnv(t)
+	session, csrf := env.signIn(t, env.ownerEmail, env.ownerPassword)
+	_, existingName := env.firstExpenseCategory(t, session)
+
+	rec := env.authed(t, http.MethodPost, "/api/v1/categories",
+		map[string]any{"name": strings.ToUpper(existingName)}, session, csrf)
+	assertErrorResponse(t, rec, http.StatusConflict, "CATEGORY_NAME_TAKEN")
 }
 
 // TestCategoryCreateRenameDuplicateNameIs409 pins "duplicate

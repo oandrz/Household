@@ -53,7 +53,7 @@ func TestCreateTrimsWhitespaceAndRefusesEmptyName(t *testing.T) {
 	svc := usecase.NewCategoryService(repo, newUsageDouble())
 	ctx := context.Background()
 
-	got, err := svc.Create(ctx, "house-1", "  Streaming  ")
+	got, err := svc.Create(ctx, "house-1", "  Streaming  ", domain.CategoryExpense)
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -62,25 +62,85 @@ func TestCreateTrimsWhitespaceAndRefusesEmptyName(t *testing.T) {
 	}
 
 	for _, name := range []string{"", "   "} {
-		if _, err := svc.Create(ctx, "house-1", name); !errors.Is(err, domain.ErrCategoryNameRequired) {
+		if _, err := svc.Create(ctx, "house-1", name, domain.CategoryExpense); !errors.Is(err, domain.ErrCategoryNameRequired) {
 			t.Fatalf("create(%q): err = %v, want ErrCategoryNameRequired", name, err)
 		}
 	}
 }
 
-// TestCreateCategoryIsAlwaysExpenseKind pins that a category made through
-// this write path can never cap an income line -- Budget's caps are an
-// expense-only concept, so Create never takes a kind argument at all.
-func TestCreateCategoryIsAlwaysExpenseKind(t *testing.T) {
-	repo := &fakeCategoryRepo{}
-	svc := usecase.NewCategoryService(repo, newUsageDouble())
+// TestCreateCategoryTakesTheKindItIsGiven pins that the caller chooses
+// between a spending and an income category; the service does not coerce.
+func TestCreateCategoryTakesTheKindItIsGiven(t *testing.T) {
+	for _, kind := range []domain.CategoryKind{domain.CategoryExpense, domain.CategoryIncome} {
+		repo := &fakeCategoryRepo{}
+		svc := usecase.NewCategoryService(repo, newUsageDouble())
 
-	got, err := svc.Create(context.Background(), "house-1", "Streaming")
+		got, err := svc.Create(context.Background(), "house-1", "Streaming", kind)
+		if err != nil {
+			t.Fatalf("create %s: %v", kind, err)
+		}
+		if got.Kind != kind {
+			t.Fatalf("kind = %q, want %q", got.Kind, kind)
+		}
+	}
+}
+
+// TestCategoryNamesCollideIgnoringCapitals pins that "pet FOOD" is the same
+// name as "Pet food", whether the existing one is archived or of the other
+// kind. The database's unique index is case-sensitive, so the service owns
+// this rule.
+func TestCategoryNamesCollideIgnoringCapitals(t *testing.T) {
+	ctx := context.Background()
+	cases := []struct {
+		name     string
+		archived bool
+		existing domain.CategoryKind
+		creating domain.CategoryKind
+	}{
+		{"live, same kind", false, domain.CategoryExpense, domain.CategoryExpense},
+		{"archived", true, domain.CategoryExpense, domain.CategoryExpense},
+		{"other kind", false, domain.CategoryIncome, domain.CategoryExpense},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			svc := usecase.NewCategoryService(&fakeCategoryRepo{}, newUsageDouble())
+			first, err := svc.Create(ctx, "house-1", "Pet food", tc.existing)
+			if err != nil {
+				t.Fatalf("first create: %v", err)
+			}
+			if tc.archived {
+				if _, err := svc.Archive(ctx, "house-1", first.ID); err != nil {
+					t.Fatalf("archive: %v", err)
+				}
+			}
+			if _, err := svc.Create(ctx, "house-1", "pet FOOD", tc.creating); !errors.Is(err, domain.ErrCategoryNameTaken) {
+				t.Fatalf("err = %v, want ErrCategoryNameTaken", err)
+			}
+		})
+	}
+}
+
+// TestRenameMayChangeOnlyItsOwnCapitals pins that a category does not
+// collide with itself, while another category's name stays off limits in any
+// capitals.
+func TestRenameMayChangeOnlyItsOwnCapitals(t *testing.T) {
+	ctx := context.Background()
+	svc := usecase.NewCategoryService(&fakeCategoryRepo{}, newUsageDouble())
+	petFood, err := svc.Create(ctx, "house-1", "pet food", domain.CategoryExpense)
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
-	if got.Kind != domain.CategoryExpense {
-		t.Fatalf("kind = %q, want %q", got.Kind, domain.CategoryExpense)
+	other, err := svc.Create(ctx, "house-1", "Vet", domain.CategoryExpense)
+	if err != nil {
+		t.Fatalf("create other: %v", err)
+	}
+
+	renamed, err := svc.Rename(ctx, "house-1", petFood.ID, "Pet food")
+	if err != nil || renamed.Name != "Pet food" {
+		t.Fatalf("recapitalise own name: %q, %v", renamed.Name, err)
+	}
+	if _, err := svc.Rename(ctx, "house-1", other.ID, "PET FOOD"); !errors.Is(err, domain.ErrCategoryNameTaken) {
+		t.Fatalf("rename onto another's name: err = %v, want ErrCategoryNameTaken", err)
 	}
 }
 
@@ -92,10 +152,10 @@ func TestCreateCategoryCollisionPassesThroughUntranslated(t *testing.T) {
 	svc := usecase.NewCategoryService(repo, newUsageDouble())
 	ctx := context.Background()
 
-	if _, err := svc.Create(ctx, "house-1", "Groceries"); err != nil {
+	if _, err := svc.Create(ctx, "house-1", "Groceries", domain.CategoryExpense); err != nil {
 		t.Fatalf("first create: %v", err)
 	}
-	if _, err := svc.Create(ctx, "house-1", "Groceries"); !errors.Is(err, domain.ErrCategoryNameTaken) {
+	if _, err := svc.Create(ctx, "house-1", "Groceries", domain.CategoryExpense); !errors.Is(err, domain.ErrCategoryNameTaken) {
 		t.Fatalf("second create: err = %v, want ErrCategoryNameTaken", err)
 	}
 }
@@ -108,7 +168,7 @@ func TestRenameTrimsWhitespaceAndRefusesEmptyName(t *testing.T) {
 	svc := usecase.NewCategoryService(repo, newUsageDouble())
 	ctx := context.Background()
 
-	created, err := svc.Create(ctx, "house-1", "Streaming")
+	created, err := svc.Create(ctx, "house-1", "Streaming", domain.CategoryExpense)
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -147,7 +207,7 @@ func TestArchiveThenRestoreRoundTrips(t *testing.T) {
 	svc := usecase.NewCategoryService(repo, newUsageDouble())
 	ctx := context.Background()
 
-	created, err := svc.Create(ctx, "house-1", "Streaming")
+	created, err := svc.Create(ctx, "house-1", "Streaming", domain.CategoryExpense)
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
