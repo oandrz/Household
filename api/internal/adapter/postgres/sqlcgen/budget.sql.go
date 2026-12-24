@@ -22,7 +22,7 @@ type CountCategoriesInHouseholdParams struct {
 }
 
 // CountCategoriesInHousehold answers how many of the given category ids
-// actually belong to this household. BudgetRepo.Upsert compares this against
+// actually belong to this household. BudgetRepo compares this against
 // the number of distinct ids it asked about, inside the same transaction as
 // the write, and refuses on a mismatch -- the categories table's own FK only
 // proves a category exists somewhere, never that it is this household's.
@@ -40,6 +40,44 @@ DELETE FROM budget_lines WHERE budget_id = $1
 func (q *Queries) DeleteBudgetLines(ctx context.Context, budgetID pgtype.UUID) error {
 	_, err := q.db.Exec(ctx, deleteBudgetLines, budgetID)
 	return err
+}
+
+const deleteBudgetLinesForCategories = `-- name: DeleteBudgetLinesForCategories :exec
+DELETE FROM budget_lines
+WHERE budget_id = $1 AND category_id = ANY($2::uuid[])
+`
+
+type DeleteBudgetLinesForCategoriesParams struct {
+	BudgetID    pgtype.UUID
+	CategoryIds []pgtype.UUID
+}
+
+func (q *Queries) DeleteBudgetLinesForCategories(ctx context.Context, arg DeleteBudgetLinesForCategoriesParams) error {
+	_, err := q.db.Exec(ctx, deleteBudgetLinesForCategories, arg.BudgetID, arg.CategoryIds)
+	return err
+}
+
+const ensureBudget = `-- name: EnsureBudget :one
+INSERT INTO budgets (household_id, month) VALUES ($1, $2)
+ON CONFLICT (household_id, month) DO UPDATE SET updated_at = now()
+RETURNING id
+`
+
+type EnsureBudgetParams struct {
+	HouseholdID pgtype.UUID
+	Month       pgtype.Date
+}
+
+// EnsureBudget returns the month's row, creating it when there is none, and
+// holds its lock until the transaction ends. The update of updated_at is
+// what does both for a row that already exists: DO NOTHING would return no
+// row and lock nothing. It never names expected_income_minor, so a merge
+// that only sets a cap cannot blank the income.
+func (q *Queries) EnsureBudget(ctx context.Context, arg EnsureBudgetParams) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, ensureBudget, arg.HouseholdID, arg.Month)
+	var id pgtype.UUID
+	err := row.Scan(&id)
+	return id, err
 }
 
 const getBudget = `-- name: GetBudget :one
@@ -297,6 +335,39 @@ func (q *Queries) ListBudgetsInRange(ctx context.Context, arg ListBudgetsInRange
 	return items, nil
 }
 
+const lockBudget = `-- name: LockBudget :one
+SELECT id FROM budgets WHERE household_id = $1 AND month = $2 FOR UPDATE
+`
+
+type LockBudgetParams struct {
+	HouseholdID pgtype.UUID
+	Month       pgtype.Date
+}
+
+// LockBudget is EnsureBudget for a merge that only clears: the same lock,
+// but no row is created when the month has none.
+func (q *Queries) LockBudget(ctx context.Context, arg LockBudgetParams) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, lockBudget, arg.HouseholdID, arg.Month)
+	var id pgtype.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
+const setBudgetIncome = `-- name: SetBudgetIncome :exec
+UPDATE budgets SET expected_income_minor = $2, updated_at = now() WHERE id = $1
+`
+
+type SetBudgetIncomeParams struct {
+	ID                  pgtype.UUID
+	ExpectedIncomeMinor *int64
+}
+
+// SetBudgetIncome writes the expected income alone; NULL clears it.
+func (q *Queries) SetBudgetIncome(ctx context.Context, arg SetBudgetIncomeParams) error {
+	_, err := q.db.Exec(ctx, setBudgetIncome, arg.ID, arg.ExpectedIncomeMinor)
+	return err
+}
+
 const stampBudgetRollover = `-- name: StampBudgetRollover :one
 UPDATE budgets
    SET rolled_over_at = now(), rollover_goal_id = $3, updated_at = now()
@@ -372,4 +443,20 @@ func (q *Queries) UpsertBudget(ctx context.Context, arg UpsertBudgetParams) (Ups
 		&i.RolloverGoalID,
 	)
 	return i, err
+}
+
+const upsertBudgetLine = `-- name: UpsertBudgetLine :exec
+INSERT INTO budget_lines (budget_id, category_id, cap_minor) VALUES ($1, $2, $3)
+ON CONFLICT (budget_id, category_id) DO UPDATE SET cap_minor = EXCLUDED.cap_minor
+`
+
+type UpsertBudgetLineParams struct {
+	BudgetID   pgtype.UUID
+	CategoryID pgtype.UUID
+	CapMinor   int64
+}
+
+func (q *Queries) UpsertBudgetLine(ctx context.Context, arg UpsertBudgetLineParams) error {
+	_, err := q.db.Exec(ctx, upsertBudgetLine, arg.BudgetID, arg.CategoryID, arg.CapMinor)
+	return err
 }

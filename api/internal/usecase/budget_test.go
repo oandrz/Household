@@ -1145,3 +1145,77 @@ func TestBudgetHistoryLeavesOutMonthsWithNoCaps(t *testing.T) {
 		t.Fatalf("history = %+v, want July only", got)
 	}
 }
+
+// TestBudgetMergeValidates: every change that cannot be read one way only is
+// refused before the repository is called, so a refused change leaves the
+// month exactly as it was.
+func TestBudgetMergeValidates(t *testing.T) {
+	f := newBudgetFixture(t)
+	ctx := context.Background()
+	july := julyMonth()
+
+	groceries := func(capMinor int64) []usecase.BudgetLineInput {
+		return []usecase.BudgetLineInput{{CategoryID: "cat-groceries", CapMinor: capMinor}}
+	}
+	amount := func(v int64) *int64 { return &v }
+
+	cases := []struct {
+		name  string
+		month time.Time
+		in    usecase.BudgetMergeInput
+		want  error
+	}{
+		{"nothing named", july, usecase.BudgetMergeInput{}, domain.ErrBudgetChangeInvalid},
+		{"income both set and cleared", july,
+			usecase.BudgetMergeInput{ExpectedIncomeMinor: amount(650000), ClearExpectedIncome: true},
+			domain.ErrBudgetChangeInvalid},
+		{"a category set twice", july,
+			usecase.BudgetMergeInput{Caps: append(groceries(1000), groceries(2000)...)},
+			domain.ErrBudgetLineDuplicate},
+		{"a category cleared twice", july,
+			usecase.BudgetMergeInput{ClearCaps: []string{"cat-groceries", "cat-groceries"}},
+			domain.ErrBudgetLineDuplicate},
+		{"a category both set and cleared", july,
+			usecase.BudgetMergeInput{Caps: groceries(1000), ClearCaps: []string{"cat-groceries"}},
+			domain.ErrBudgetLineDuplicate},
+		{"a negative cap", july,
+			usecase.BudgetMergeInput{Caps: groceries(-1)}, domain.ErrBudgetCapNegative},
+		{"a negative income", july,
+			usecase.BudgetMergeInput{ExpectedIncomeMinor: amount(-1)}, domain.ErrBudgetIncomeNegative},
+		{"a cap over the ceiling", july,
+			usecase.BudgetMergeInput{Caps: groceries(domain.MaxAmountMinor + 1)}, domain.ErrAmountTooLarge},
+		{"an income over the ceiling", july,
+			usecase.BudgetMergeInput{ExpectedIncomeMinor: amount(domain.MaxAmountMinor + 1)}, domain.ErrAmountTooLarge},
+		{"a month before the window", time.Date(1999, 12, 1, 0, 0, 0, 0, time.UTC),
+			usecase.BudgetMergeInput{Caps: groceries(1000)}, domain.ErrBudgetMonthOutOfRange},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			_, err := f.svc.Merge(ctx, "house-1", c.month, c.in, budgetSaveToday)
+			if !errors.Is(err, c.want) {
+				t.Fatalf("err = %v, want %v", err, c.want)
+			}
+			if len(f.budgets.budgets) != 0 {
+				t.Fatalf("budgets stored = %v, want none after a refusal", f.budgets.budgets)
+			}
+		})
+	}
+
+	// The same shapes, readable one way only, are accepted: without this a
+	// Merge that refused everything would pass the table above.
+	view, err := f.svc.Merge(ctx, "house-1", july, usecase.BudgetMergeInput{
+		ExpectedIncomeMinor: amount(650000),
+		Caps:                groceries(80000),
+		ClearCaps:           []string{"cat-dining"},
+	}, budgetSaveToday)
+	if err != nil {
+		t.Fatalf("a valid change: %v", err)
+	}
+	if view.Budget == nil || view.Budget.ExpectedIncome == nil ||
+		*view.Budget.ExpectedIncome != (domain.Money{Amount: 650000, Currency: "SGD"}) {
+		t.Fatalf("budget = %+v, want an expected income of 650000 SGD", view.Budget)
+	}
+	if view.Budgeted != (domain.Money{Amount: 80000, Currency: "SGD"}) {
+		t.Fatalf("budgeted = %+v, want the new cap of 80000 SGD", view.Budgeted)
+	}
+}

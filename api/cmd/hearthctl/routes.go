@@ -78,6 +78,7 @@ var routeTable = []route{
 	{"POST", "/categories/{id}/restore", "money+owner+csrf", "-"},
 	{"GET", "/budgets/{month}", "money+owner", "month is YYYY-MM"},
 	{"PUT", "/budgets/{month}", "money+owner+csrf", `{"expectedIncomeMinor"?,"lines":[{"categoryId","capMinor"}]}`},
+	{"PATCH", "/budgets/{month}", "money+owner+csrf", `{"expectedIncomeMinor"?,"clearExpectedIncome"?,"caps"?:[{"categoryId","capMinor"}],"clearCaps"?:[categoryId]}; changes only what is named`},
 	{"POST", "/budgets/{month}/rollover", "money+owner+csrf", `{"goalId"}`},
 	{"GET", "/budgets/history", "money+owner", "?months=6"},
 	{"GET", "/budget-presets", "money+owner", "-"},

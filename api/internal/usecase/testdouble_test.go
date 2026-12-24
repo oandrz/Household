@@ -2520,6 +2520,45 @@ func (r *fakeBudgetRepo) Upsert(_ context.Context, b domain.Budget) (domain.Budg
 	return b, nil
 }
 
+// Merge changes only what m names, and creates the month's row only when m
+// sets something, as the port requires of the real repository.
+func (r *fakeBudgetRepo) Merge(ctx context.Context, m usecase.BudgetMerge) error {
+	b, err := r.Get(ctx, m.HouseholdID, m.Month)
+	if errors.Is(err, domain.ErrNotFound) {
+		if m.SetIncome == nil && len(m.SetCaps) == 0 {
+			return nil
+		}
+		b = domain.Budget{HouseholdID: m.HouseholdID, Month: m.Month}
+	} else if err != nil {
+		return err
+	}
+
+	if m.SetIncome != nil {
+		b.ExpectedIncome = m.SetIncome
+	}
+	if m.ClearIncome {
+		b.ExpectedIncome = nil
+	}
+
+	replaced := make(map[string]bool, len(m.SetCaps)+len(m.ClearCaps))
+	for _, line := range m.SetCaps {
+		replaced[line.CategoryID] = true
+	}
+	for _, id := range m.ClearCaps {
+		replaced[id] = true
+	}
+	lines := make([]domain.BudgetLine, 0, len(b.Lines)+len(m.SetCaps))
+	for _, line := range b.Lines {
+		if !replaced[line.CategoryID] {
+			lines = append(lines, line)
+		}
+	}
+	b.Lines = append(lines, m.SetCaps...)
+
+	_, err = r.Upsert(ctx, b)
+	return err
+}
+
 // History walks backward from the viewed month, including it only if
 // budgeted, then the `months` closed months before it -- skipping any month
 // with no row rather than zero-filling it, exactly as the port requires.

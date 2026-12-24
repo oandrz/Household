@@ -283,25 +283,31 @@ var (
 	// the Budget screen.
 	ErrCategoryNameRequired = errors.New("a category name is required")
 
-	// The budget sentinels. BudgetService.Save checks all three before
-	// BudgetRepository.Upsert ever runs, following the per-field sentinel
-	// convention above rather than a generic ErrValidation -- deliberately, so
-	// every 422 the HTTP layer returns can carry a field-specific code.
+	// The budget sentinels. BudgetService checks them before any budget write
+	// reaches the repository, following the per-field sentinel convention
+	// above rather than a generic ErrValidation -- deliberately, so every 422
+	// the HTTP layer returns can carry a field-specific code.
 	ErrBudgetLineDuplicate  = errors.New("a budget line's category is repeated")
 	ErrBudgetCapNegative    = errors.New("a budget cap cannot be negative")
 	ErrBudgetIncomeNegative = errors.New("a budget's expected income cannot be negative")
+
+	// ErrBudgetChangeInvalid refuses a merge that says nothing or contradicts
+	// itself about the income. A category that is both set and cleared, or
+	// named twice, is ErrBudgetLineDuplicate instead. No screen sends either
+	// shape, so this means a broken client rather than a typing mistake.
+	ErrBudgetChangeInvalid = errors.New("a budget change must name something, and cannot set and clear the same thing")
 
 	// ErrUnknownContributionSource is returned for a contribution source this
 	// code did not construct -- a database column or request body holding
 	// something other than manual, starting_balance, or budget_rollover.
 	ErrUnknownContributionSource = errors.New("unknown contribution source")
 
-	// ErrBudgetCategoryUnknown is BudgetRepository.Upsert's own
+	// ErrBudgetCategoryUnknown is BudgetRepository's own
 	// household-ownership check (validateLineCategories in the postgres
 	// adapter) failing: a budget line names a category id that either does
 	// not exist at all or belongs to a different household.
-	// BudgetService.Save deliberately does not pre-check this -- see its own
-	// doc comment -- so this sentinel is what lets the HTTP layer turn that
+	// BudgetService deliberately does not pre-check this -- see Save's doc
+	// comment -- so this sentinel is what lets the HTTP layer turn that
 	// failure into a 422 instead of an unmapped 500.
 	ErrBudgetCategoryUnknown = errors.New("a budget line's category does not belong to this household")
 

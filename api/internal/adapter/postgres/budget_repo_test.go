@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/andreasoentoro/hearth/api/internal/adapter/postgres"
@@ -693,5 +694,255 @@ func TestLatestWithCapsBeforeSkipsArchivedAndEmptyMonths(t *testing.T) {
 	_, err = repo.LatestWithCapsBefore(ctx, householdID, month2026(time.April))
 	if !errors.Is(err, domain.ErrNotFound) {
 		t.Fatalf("before April: err = %v, want domain.ErrNotFound", err)
+	}
+}
+
+// mustGetBudget reads a month that the test knows has a row.
+func mustGetBudget(t *testing.T, repo *postgres.BudgetRepo, householdID string, month time.Time) domain.Budget {
+	t.Helper()
+	b, err := repo.Get(context.Background(), householdID, month)
+	if err != nil {
+		t.Fatalf("Get %v: %v", month, err)
+	}
+	return b
+}
+
+// TestBudgetMergeKeepsWhatItDoesNotName is the difference between Merge and
+// Upsert: everything the merge does not name is still there afterwards.
+func TestBudgetMergeKeepsWhatItDoesNotName(t *testing.T) {
+	db := openTestDB(t)
+	ctx := context.Background()
+	repo := postgres.NewBudgetRepo(db)
+	householdID := insertTestHousehold(t, db)
+	groceries := insertTestCategory(t, db, householdID, "Groceries")
+	transport := insertTestCategory(t, db, householdID, "Transport")
+	july := month2026(time.July)
+
+	income := moneyOf(650000)
+	if _, err := repo.Upsert(ctx, domain.Budget{
+		HouseholdID:    householdID,
+		Month:          july,
+		ExpectedIncome: &income,
+		Lines: []domain.BudgetLine{
+			{CategoryID: groceries, Cap: moneyOf(80000)},
+			{CategoryID: transport, Cap: moneyOf(30000)},
+		},
+	}); err != nil {
+		t.Fatalf("seed budget: %v", err)
+	}
+
+	merge := func(step string, m usecase.BudgetMerge) domain.Budget {
+		t.Helper()
+		m.HouseholdID, m.Month = householdID, july
+		if err := repo.Merge(ctx, m); err != nil {
+			t.Fatalf("%s: %v", step, err)
+		}
+		return mustGetBudget(t, repo, householdID, july)
+	}
+
+	step := "set the groceries cap"
+	got := merge(step, usecase.BudgetMerge{
+		SetCaps: []domain.BudgetLine{{CategoryID: groceries, Cap: moneyOf(90000)}},
+	})
+	assertCaps(t, step, got.Lines, map[string]int64{groceries: 90000, transport: 30000})
+	assertIncome(t, step, got.ExpectedIncome, 650000)
+
+	step = "clear the transport cap"
+	got = merge(step, usecase.BudgetMerge{ClearCaps: []string{transport}})
+	assertCaps(t, step, got.Lines, map[string]int64{groceries: 90000})
+	assertIncome(t, step, got.ExpectedIncome, 650000)
+
+	step = "clear the income"
+	got = merge(step, usecase.BudgetMerge{ClearIncome: true})
+	assertCaps(t, step, got.Lines, map[string]int64{groceries: 90000})
+	assertIncome(t, step, got.ExpectedIncome, -1)
+
+	step = "set the income"
+	newIncome := moneyOf(700000)
+	got = merge(step, usecase.BudgetMerge{SetIncome: &newIncome})
+	assertCaps(t, step, got.Lines, map[string]int64{groceries: 90000})
+	assertIncome(t, step, got.ExpectedIncome, 700000)
+}
+
+// TestBudgetMergeCreatesTheMonthOnlyWhenItSetsSomething: a budget exists only
+// because an owner set something. Clearing what was never there must not
+// leave an empty budget behind.
+func TestBudgetMergeCreatesTheMonthOnlyWhenItSetsSomething(t *testing.T) {
+	db := openTestDB(t)
+	ctx := context.Background()
+	repo := postgres.NewBudgetRepo(db)
+	householdID := insertTestHousehold(t, db)
+	groceries := insertTestCategory(t, db, householdID, "Groceries")
+	july := month2026(time.July)
+
+	if err := repo.Merge(ctx, usecase.BudgetMerge{
+		HouseholdID: householdID,
+		Month:       july,
+		ClearIncome: true,
+		ClearCaps:   []string{groceries},
+	}); err != nil {
+		t.Fatalf("clear-only Merge on a month with no row: %v", err)
+	}
+	if _, err := repo.Get(ctx, householdID, july); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("Get after a clear-only Merge: err = %v, want domain.ErrNotFound (no row created)", err)
+	}
+
+	if err := repo.Merge(ctx, usecase.BudgetMerge{
+		HouseholdID: householdID,
+		Month:       july,
+		SetCaps:     []domain.BudgetLine{{CategoryID: groceries, Cap: moneyOf(80000)}},
+	}); err != nil {
+		t.Fatalf("Merge setting a cap: %v", err)
+	}
+	got := mustGetBudget(t, repo, householdID, july)
+	assertCaps(t, "after setting one cap", got.Lines, map[string]int64{groceries: 80000})
+	assertIncome(t, "after setting one cap", got.ExpectedIncome, -1)
+}
+
+// TestBudgetMergeRefusesAnotherHouseholdsCategory: one foreign category
+// refuses the whole merge, the good cap beside it included.
+func TestBudgetMergeRefusesAnotherHouseholdsCategory(t *testing.T) {
+	db := openTestDB(t)
+	ctx := context.Background()
+	repo := postgres.NewBudgetRepo(db)
+	householdID := insertTestHousehold(t, db)
+	groceries := insertTestCategory(t, db, householdID, "Groceries")
+	foreign := insertTestCategory(t, db, insertTestHousehold(t, db), "Someone else's category")
+	july := month2026(time.July)
+
+	err := repo.Merge(ctx, usecase.BudgetMerge{
+		HouseholdID: householdID,
+		Month:       july,
+		SetCaps: []domain.BudgetLine{
+			{CategoryID: groceries, Cap: moneyOf(80000)},
+			{CategoryID: foreign, Cap: moneyOf(10000)},
+		},
+	})
+	if !errors.Is(err, domain.ErrBudgetCategoryUnknown) {
+		t.Fatalf("err = %v, want domain.ErrBudgetCategoryUnknown", err)
+	}
+	if _, err := repo.Get(ctx, householdID, july); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("Get after the refused Merge: err = %v, want domain.ErrNotFound (nothing written)", err)
+	}
+}
+
+// TestTwoMergesAtOnceKeepBothCaps: two owners saving different caps at the
+// same moment both keep theirs.
+//
+// Starting two goroutines together does not make them overlap: they can run
+// one after the other by luck, and a read-then-replace would pass. So a
+// third transaction holds the month's row until Postgres itself reports both
+// merges waiting. Anything a merge read before it had the row is stale by
+// the time it is let go, which is exactly the mistake this test exists for.
+func TestTwoMergesAtOnceKeepBothCaps(t *testing.T) {
+	db := openTestDB(t)
+	repo := postgres.NewBudgetRepo(db)
+	july := month2026(time.July)
+
+	t.Run("the month has a budget", func(t *testing.T) {
+		householdID := insertTestHousehold(t, db)
+		rent := insertTestCategory(t, db, householdID, "Rent")
+		groceries := insertTestCategory(t, db, householdID, "Groceries")
+		transport := insertTestCategory(t, db, householdID, "Transport")
+		if _, err := repo.Upsert(context.Background(), domain.Budget{
+			HouseholdID: householdID,
+			Month:       july,
+			Lines:       []domain.BudgetLine{{CategoryID: rent, Cap: moneyOf(200000)}},
+		}); err != nil {
+			t.Fatalf("seed budget: %v", err)
+		}
+
+		mergeTwoCapsWhileHeld(t, db, repo, householdID, july, groceries, transport,
+			`SELECT id FROM budgets WHERE household_id = $1 AND month = $2 FOR UPDATE`)
+
+		assertCaps(t, "after both merges", mustGetBudget(t, repo, householdID, july).Lines,
+			map[string]int64{rent: 200000, groceries: 80000, transport: 30000})
+	})
+
+	// With no row there is nothing to SELECT FOR UPDATE. An insert that is
+	// rolled back holds both merges just as well, and leaves the month as
+	// empty as they found it.
+	t.Run("the month has no budget yet", func(t *testing.T) {
+		householdID := insertTestHousehold(t, db)
+		groceries := insertTestCategory(t, db, householdID, "Groceries")
+		transport := insertTestCategory(t, db, householdID, "Transport")
+
+		mergeTwoCapsWhileHeld(t, db, repo, householdID, july, groceries, transport,
+			`INSERT INTO budgets (household_id, month) VALUES ($1, $2)`)
+
+		assertCaps(t, "after both merges", mustGetBudget(t, repo, householdID, july).Lines,
+			map[string]int64{groceries: 80000, transport: 30000})
+	})
+}
+
+// mergeTwoCapsWhileHeld runs hold (which takes the household id and month) in
+// a transaction of its own, starts one merge per category, waits until both
+// are blocked on a lock, then rolls the holding transaction back and waits
+// for both merges to finish.
+func mergeTwoCapsWhileHeld(t *testing.T, db *postgres.DB, repo *postgres.BudgetRepo,
+	householdID string, month time.Time, groceries, transport, hold string) {
+	t.Helper()
+	ctx := context.Background()
+
+	holder, err := db.Pool().Begin(ctx)
+	if err != nil {
+		t.Fatalf("begin the holding transaction: %v", err)
+	}
+	defer func() {
+		if err := holder.Rollback(ctx); err != nil && !errors.Is(err, pgx.ErrTxClosed) {
+			t.Errorf("roll back the holding transaction: %v", err)
+		}
+	}()
+	if _, err := holder.Exec(ctx, hold, householdID, month); err != nil {
+		t.Fatalf("hold the month: %v", err)
+	}
+
+	merges := []domain.BudgetLine{
+		{CategoryID: groceries, Cap: moneyOf(80000)},
+		{CategoryID: transport, Cap: moneyOf(30000)},
+	}
+	done := make(chan error, len(merges))
+	for _, line := range merges {
+		go func() {
+			done <- repo.Merge(ctx, usecase.BudgetMerge{
+				HouseholdID: householdID,
+				Month:       month,
+				SetCaps:     []domain.BudgetLine{line},
+			})
+		}()
+	}
+
+	waitForBlockedQueries(t, db, len(merges))
+	if err := holder.Rollback(ctx); err != nil {
+		t.Fatalf("release the month: %v", err)
+	}
+	for range merges {
+		if err := <-done; err != nil {
+			t.Fatalf("Merge: %v", err)
+		}
+	}
+}
+
+// waitForBlockedQueries returns once exactly want queries are waiting on a
+// lock. It gives up before RequestStatementTimeout, which would cancel the
+// waiting queries themselves. The count needs no filter by table: each test
+// has a Postgres of its own.
+func waitForBlockedQueries(t *testing.T, db *postgres.DB, want int) {
+	t.Helper()
+	deadline := time.Now().Add(postgres.RequestStatementTimeout - time.Second)
+	for {
+		var blocked int
+		if err := db.Pool().QueryRow(context.Background(),
+			`SELECT count(*) FROM pg_stat_activity
+			 WHERE datname = current_database() AND wait_event_type = 'Lock'`).Scan(&blocked); err != nil {
+			t.Fatalf("read pg_stat_activity: %v", err)
+		}
+		if blocked == want {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%d queries are waiting on a lock, want %d: the merges never overlapped", blocked, want)
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }

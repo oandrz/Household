@@ -3,6 +3,7 @@ package httpadapter_test
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -106,15 +107,15 @@ func (env *testEnv) mustPutBudget(t *testing.T, session, csrf *http.Cookie, path
 }
 
 // TestBudgetRoutesRequireMoneyAndOwner applies
-// TestTransactionRoutesRequireMoneyAndOwner's shape to the three budget
-// routes: reads and the write sit behind CapMoney AND requireOwner, same as
+// TestTransactionRoutesRequireMoneyAndOwner's shape to the budget
+// routes: reads and writes sit behind CapMoney AND requireOwner, same as
 // transactions and categories -- a half-redacted Budget screen would be as
 // broken as a half-redacted ledger (router.go's txn-group comment).
 //
 // wantOwner pins the exact status an owner receives, not merely "not
 // 401/403": a route wired with a nil deps.Budgets would pass both guards
-// and panic into a 500, which a looser check would miss. PUT's owner case
-// is a bare, bodyless PUT that fails to decode -- 400 INVALID_BODY --
+// and panic into a 500, which a looser check would miss. PUT's and PATCH's
+// owner cases are bare, bodyless requests that fail to decode -- 400 INVALID_BODY --
 // proof the guards passed without needing a valid payload (the round-trip
 // tests below cover that).
 func TestBudgetRoutesRequireMoneyAndOwner(t *testing.T) {
@@ -128,6 +129,7 @@ func TestBudgetRoutesRequireMoneyAndOwner(t *testing.T) {
 		{http.MethodGet, month, http.StatusOK},
 		{http.MethodGet, "/api/v1/budgets/history", http.StatusOK},
 		{http.MethodPut, month, http.StatusBadRequest},
+		{http.MethodPatch, month, http.StatusBadRequest},
 		// A bare POST fails at the same decodeJSONBody step the bare PUT above
 		// does, proving the guards passed and the route is wired -- no real
 		// goalId or closed month needed (the dedicated rollover tests below
@@ -164,8 +166,8 @@ func TestBudgetRoutesRequireMoneyAndOwner(t *testing.T) {
 }
 
 // TestBudgetWriteRouteRequiresCSRF mirrors
-// TestTransactionWriteRoutesRequireCSRF for both mutating budget routes --
-// PUT and POST .../rollover, which joins PUT's CSRF group (router.go). No
+// TestTransactionWriteRoutesRequireCSRF for the mutating budget routes --
+// PUT, PATCH and POST .../rollover, one CSRF group in router.go. No
 // token, and a token that doesn't match the cookie, must both refuse with
 // CSRF_INVALID specifically, not merely the 403 that requireOwner above it
 // would also produce.
@@ -176,6 +178,7 @@ func TestBudgetWriteRouteRequiresCSRF(t *testing.T) {
 
 	routes := []struct{ method, path string }{
 		{http.MethodPut, path},
+		{http.MethodPatch, path},
 		{http.MethodPost, path + "/rollover"},
 	}
 
@@ -202,8 +205,8 @@ func TestBudgetWriteRouteRequiresCSRF(t *testing.T) {
 // TestBudgetMalformedMonthIs400 pins the INVALID_MONTH/400 shape --
 // deliberately different from the 422 the transactions month filter answers
 // for the same case (transaction_handlers.go's parseTransactionFilter). GET,
-// PUT and POST .../rollover all parse {month} through the same
-// parseBudgetMonth helper, so all three must answer identically; it runs
+// PUT, PATCH and POST .../rollover all parse {month} through the same
+// parseBudgetMonth helper, so all must answer identically; it runs
 // before decodeJSONBody, so the rollover case needs no valid goalId here.
 func TestBudgetMalformedMonthIs400(t *testing.T) {
 	env := newTestEnv(t)
@@ -213,6 +216,10 @@ func TestBudgetMalformedMonthIs400(t *testing.T) {
 	assertErrorResponse(t, rec, http.StatusBadRequest, "INVALID_MONTH")
 
 	rec = env.authed(t, http.MethodPut, "/api/v1/budgets/2026-7", map[string]any{"lines": []any{}}, session, csrf)
+	assertErrorResponse(t, rec, http.StatusBadRequest, "INVALID_MONTH")
+
+	rec = env.authed(t, http.MethodPatch, "/api/v1/budgets/2026-7",
+		map[string]any{"clearExpectedIncome": true}, session, csrf)
 	assertErrorResponse(t, rec, http.StatusBadRequest, "INVALID_MONTH")
 
 	rec = env.authed(t, http.MethodPost, "/api/v1/budgets/2026-7/rollover",
@@ -1241,5 +1248,91 @@ func TestReadingABudgetMonthStoresNothing(t *testing.T) {
 		if got := countBudgets(); got != before {
 			t.Fatalf("%s: budgets rows = %d, want %d: a read must store nothing", c.name, got, before)
 		}
+	}
+}
+
+// TestBudgetPatchAnswersTheMonthWithOnlyTheNamedCapChanged: PATCH answers
+// with the same body GET gives, holding the new cap and everything the
+// request did not name.
+func TestBudgetPatchAnswersTheMonthWithOnlyTheNamedCapChanged(t *testing.T) {
+	env := newTestEnv(t)
+	session, csrf := env.signIn(t, env.ownerEmail, env.ownerPassword)
+	path := monthPath(time.Now().UTC())
+	categoryIDs := env.expenseCategoryIDs(t, session)
+	groceries, transport := categoryIDs[0], categoryIDs[1]
+	env.mustPutBudget(t, session, csrf, path, map[string]any{
+		"expectedIncomeMinor": 650_000,
+		"lines": []map[string]any{
+			{"categoryId": groceries, "capMinor": 80_000},
+			{"categoryId": transport, "capMinor": 30_000},
+		},
+	})
+
+	// patch sends one change, and checks its answer is what a GET says too.
+	patch := func(body map[string]any) (caps map[string]int64, incomeMinor *int64) {
+		t.Helper()
+		rec := env.authed(t, http.MethodPatch, path, body, session, csrf)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("PATCH %v: status = %d, body = %s", body, rec.Code, rec.Body.String())
+		}
+		if get := env.authedGet(t, path, session); get.Body.String() != rec.Body.String() {
+			t.Fatalf("PATCH %v answered\n%s\nbut GET says\n%s", body, rec.Body.String(), get.Body.String())
+		}
+		got := decodeBudgetBody(t, rec)
+		caps = map[string]int64{}
+		for _, line := range got.Budget.Lines {
+			caps[line.CategoryID] = line.CapMinor
+		}
+		return caps, got.Budget.ExpectedIncomeMinor
+	}
+
+	caps, income := patch(map[string]any{
+		"caps": []map[string]any{{"categoryId": groceries, "capMinor": 90_000}},
+	})
+	if want := map[string]int64{groceries: 90_000, transport: 30_000}; !maps.Equal(caps, want) {
+		t.Fatalf("caps after setting one = %v, want %v", caps, want)
+	}
+	if income == nil || *income != 650_000 {
+		t.Fatalf("expectedIncomeMinor = %v, want the 650000 the request never named", income)
+	}
+
+	caps, income = patch(map[string]any{"clearCaps": []string{transport}, "clearExpectedIncome": true})
+	if want := map[string]int64{groceries: 90_000}; !maps.Equal(caps, want) {
+		t.Fatalf("caps after clearing one = %v, want %v", caps, want)
+	}
+	if income != nil {
+		t.Fatalf("expectedIncomeMinor = %d, want null after clearing it", *income)
+	}
+
+	rec := env.authed(t, http.MethodPatch, path, map[string]any{}, session, csrf)
+	assertErrorResponse(t, rec, http.StatusUnprocessableEntity, "INVALID_BUDGET_CHANGE")
+}
+
+// TestBudgetPatchKeepsTheRolloverRecord: changing a cap in a month already
+// rolled over must not touch the record of what was moved.
+func TestBudgetPatchKeepsTheRolloverRecord(t *testing.T) {
+	env := newTestEnv(t)
+	session, csrf := env.signIn(t, env.ownerEmail, env.ownerPassword)
+	path, moved := env.mustBudgetClosedMonth(t, session, csrf, 200_000)
+	categoryID, _ := env.firstExpenseCategory(t, session)
+	goal := env.mustCreateGoal(t, session, csrf, map[string]any{
+		"name": "Rollover target", "targetMinor": 1_000_000, "plannedMonthlyMinor": 50_000,
+	})
+	rec := env.authed(t, http.MethodPost, path+"/rollover", map[string]any{"goalId": goal.Goal.ID}, session, csrf)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("rollover: status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+
+	rec = env.authed(t, http.MethodPatch, path, map[string]any{
+		"caps": []map[string]any{{"categoryId": categoryID, "capMinor": 120_000}},
+	}, session, csrf)
+
+	assertRolloverFieldsSet(t, rec, goal.Goal.ID)
+	got := decodeBudgetMonthRollover(t, rec)
+	if got.RemainingMinor != 120_000 {
+		t.Fatalf("remainingMinor = %d, want 120000: the cap did not change", got.RemainingMinor)
+	}
+	if got.RolloverAmountMinor == nil || *got.RolloverAmountMinor != moved {
+		t.Fatalf("rolloverAmountMinor = %v, want the %d that was moved", got.RolloverAmountMinor, moved)
 	}
 }

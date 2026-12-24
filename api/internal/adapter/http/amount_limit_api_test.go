@@ -149,6 +149,12 @@ func TestEveryAmountFieldOnTheWireRefusesAFigurePastTheCeiling(t *testing.T) {
 			"expectedIncomeMinor": tooLarge,
 			"lines":               []map[string]any{{"categoryId": categoryID, "capMinor": 1000}},
 		}},
+		{"budget cap on its own", http.MethodPatch, budgetPath, map[string]any{
+			"caps": []map[string]any{{"categoryId": categoryID, "capMinor": tooLarge}},
+		}},
+		{"budget expected income on its own", http.MethodPatch, budgetPath, map[string]any{
+			"expectedIncomeMinor": tooLarge,
+		}},
 		{"goal target", http.MethodPost, "/api/v1/goals", map[string]any{
 			"name": "Too far", "targetMinor": tooLarge, "plannedMonthlyMinor": 100_000,
 		}},

@@ -48,7 +48,9 @@ func decodeJSONBody(w http.ResponseWriter, r *http.Request, dest any) bool {
 //   - PUT /budgets/{month} always carries the household's entire category
 //     list as budget lines (full-replace, never a patch -- see
 //     BudgetRepository.Upsert's own doc comment), and that list has no
-//     length cap. Caller: budget_handlers.go's maxBudgetRequestBodyBytes.
+//     length cap. PATCH /budgets/{month} may name every category too, when a
+//     whole month's caps are copied. Caller: budget_handlers.go's
+//     maxBudgetRequestBodyBytes.
 //   - POST /budget-presets, PUT and PATCH /budget-presets/{id} carry a saved
 //     budget, whose lines are the same unbounded list. Caller:
 //     budget_preset_handlers.go, reusing maxBudgetRequestBodyBytes.
@@ -730,6 +732,12 @@ var domainErrorResponses = []domainErrorResponse{
 		status:    http.StatusUnprocessableEntity,
 		code:      "NEGATIVE_BUDGET_INCOME",
 		message:   "Expected income cannot be negative.",
+	},
+	{
+		sentinels: []error{domain.ErrBudgetChangeInvalid},
+		status:    http.StatusUnprocessableEntity,
+		code:      "INVALID_BUDGET_CHANGE",
+		message:   "That change could not be read. Reload the page and try again.",
 	},
 	{
 		sentinels: []error{domain.ErrBudgetCategoryUnknown},

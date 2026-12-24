@@ -113,6 +113,17 @@ type BudgetLineInput struct {
 	CapMinor   int64
 }
 
+// BudgetMergeInput is what Merge receives: the change to one month, naming
+// only what changes. A nil ExpectedIncomeMinor means "leave the income
+// alone", so removing it is ClearExpectedIncome's job. Like BudgetLineInput
+// it carries no currency.
+type BudgetMergeInput struct {
+	ExpectedIncomeMinor *int64
+	ClearExpectedIncome bool
+	Caps                []BudgetLineInput
+	ClearCaps           []string // category ids
+}
+
 // BudgetDeps gathers every port BudgetService needs, mirroring
 // TransactionDeps. Members is MembershipRepository.List, the same one the
 // member handlers use for names -- a second, narrower port would ask
@@ -530,9 +541,79 @@ func (s *BudgetService) Save(ctx context.Context, householdID string, month time
 	return s.d.Budgets.Upsert(ctx, budget)
 }
 
+// Merge changes only what in names and answers with the whole month as it
+// now stands. It is how one cap is saved on its own; Save replaces the month.
+//
+// Amounts follow Save's rules. A change that names nothing, or both sets and
+// clears the income, is domain.ErrBudgetChangeInvalid. A category named more
+// than once, whether set twice, cleared twice or both, is
+// domain.ErrBudgetLineDuplicate: there is no telling which was meant.
+func (s *BudgetService) Merge(ctx context.Context, householdID string, month time.Time, in BudgetMergeInput, today time.Time) (BudgetMonthView, error) {
+	if !domain.BudgetMonthAllowed(month, today) {
+		return BudgetMonthView{}, domain.ErrBudgetMonthOutOfRange
+	}
+	if err := validateBudgetMerge(in); err != nil {
+		return BudgetMonthView{}, err
+	}
+
+	household, err := s.d.Households.Get(ctx, householdID)
+	if err != nil {
+		return BudgetMonthView{}, err
+	}
+	merge := BudgetMerge{
+		HouseholdID: householdID,
+		Month:       month,
+		ClearIncome: in.ClearExpectedIncome,
+		ClearCaps:   in.ClearCaps,
+	}
+	if in.ExpectedIncomeMinor != nil {
+		income, err := domain.NewMoney(*in.ExpectedIncomeMinor, household.PrimaryCurrency)
+		if err != nil {
+			return BudgetMonthView{}, err
+		}
+		merge.SetIncome = &income
+	}
+	merge.SetCaps, err = buildBudgetLines(in.Caps, household.PrimaryCurrency)
+	if err != nil {
+		return BudgetMonthView{}, err
+	}
+
+	if err := s.d.Budgets.Merge(ctx, merge); err != nil {
+		return BudgetMonthView{}, err
+	}
+	return s.Month(ctx, householdID, month, today)
+}
+
+// validateBudgetMerge refuses a change that says nothing or contradicts
+// itself, then holds its amounts to the same rules as a whole budget's.
+func validateBudgetMerge(in BudgetMergeInput) error {
+	setsIncome := in.ExpectedIncomeMinor != nil
+	if !setsIncome && !in.ClearExpectedIncome && len(in.Caps) == 0 && len(in.ClearCaps) == 0 {
+		return domain.ErrBudgetChangeInvalid
+	}
+	if setsIncome && in.ClearExpectedIncome {
+		return domain.ErrBudgetChangeInvalid
+	}
+	if err := validateBudgetAmounts(in.ExpectedIncomeMinor, in.Caps); err != nil {
+		return err
+	}
+
+	named := make(map[string]bool, len(in.Caps)+len(in.ClearCaps))
+	for _, line := range in.Caps {
+		named[line.CategoryID] = true
+	}
+	for _, id := range in.ClearCaps {
+		if named[id] {
+			return domain.ErrBudgetLineDuplicate
+		}
+		named[id] = true
+	}
+	return nil
+}
+
 // validateBudgetAmounts refuses an income or cap a budget cannot hold, before
-// any repository is called. It is shared by a month's budget and a saved
-// budget so the two cannot disagree about what a valid amount is.
+// any repository is called. It is shared by a month's budget, a change to one
+// and a saved budget, so they cannot disagree about what a valid amount is.
 func validateBudgetAmounts(expectedIncomeMinor *int64, lines []BudgetLineInput) error {
 	if expectedIncomeMinor != nil && *expectedIncomeMinor < 0 {
 		return domain.ErrBudgetIncomeNegative

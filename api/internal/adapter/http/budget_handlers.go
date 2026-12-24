@@ -11,7 +11,7 @@ import (
 	"github.com/andreasoentoro/hearth/api/internal/usecase"
 )
 
-// maxBudgetRequestBodyBytes replaces maxRequestBodyBytes for PUT
+// maxBudgetRequestBodyBytes replaces maxRequestBodyBytes for PUT and PATCH
 // /budgets/{month} and the saved-budget writes: each can carry a line for
 // every category the household has, a list that is unbounded elsewhere in
 // this codebase (see decodeJSONBodyLimit in errors.go). 16 KiB holds several
@@ -30,9 +30,9 @@ const (
 	maxHistoryMonths     = 24
 )
 
-// budgetLineDTO is both the wire shape of one PUT line and one GET line --
-// {categoryId, capMinor} reads and writes identically, so one type serves
-// both directions rather than two structs that would drift apart.
+// budgetLineDTO is the wire shape of one PUT line, one PATCH cap and one GET
+// line -- {categoryId, capMinor} reads and writes identically, so one type
+// serves every direction rather than several structs that would drift apart.
 type budgetLineDTO struct {
 	CategoryID string `json:"categoryId"`
 	CapMinor   int64  `json:"capMinor"`
@@ -143,6 +143,16 @@ type saveBudgetRequest struct {
 	Lines               []budgetLineDTO `json:"lines"`
 }
 
+// mergeBudgetRequest is PATCH's body. It names only what changes: a field
+// left out, or null, leaves that part of the month alone. That is why
+// removing something has a field of its own -- null could not mean both.
+type mergeBudgetRequest struct {
+	ExpectedIncomeMinor *int64          `json:"expectedIncomeMinor"`
+	ClearExpectedIncome bool            `json:"clearExpectedIncome"`
+	Caps                []budgetLineDTO `json:"caps"`
+	ClearCaps           []string        `json:"clearCaps"`
+}
+
 // rolloverBudgetRequest is POST .../rollover's whole body: which goal
 // receives the month's unspent money. Every refusal (month open, nothing
 // unspent, archived/wrong-currency goal, already rolled over) is
@@ -208,6 +218,41 @@ func handlePutBudgetMonth(deps Deps) http.HandlerFunc {
 			return
 		}
 		WriteJSON(w, http.StatusOK, putBudgetResponse{Budget: toBudgetDTO(budget)})
+	}
+}
+
+// handlePatchBudgetMonth changes only what the request names and answers with
+// the same body as GET, so the page can redraw from the reply: one new cap
+// moves the totals as well as its own row.
+func handlePatchBudgetMonth(deps Deps) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		scope, _ := RequestScope(r)
+		month, ok := parseBudgetMonth(w, r)
+		if !ok {
+			return
+		}
+
+		var req mergeBudgetRequest
+		if !decodeJSONBodyLimit(w, r, &req, maxBudgetRequestBodyBytes) {
+			return
+		}
+
+		caps := make([]usecase.BudgetLineInput, 0, len(req.Caps))
+		for _, c := range req.Caps {
+			caps = append(caps, usecase.BudgetLineInput{CategoryID: c.CategoryID, CapMinor: c.CapMinor})
+		}
+
+		view, err := deps.Budgets.Merge(r.Context(), scope.HouseholdID, month, usecase.BudgetMergeInput{
+			ExpectedIncomeMinor: req.ExpectedIncomeMinor,
+			ClearExpectedIncome: req.ClearExpectedIncome,
+			Caps:                caps,
+			ClearCaps:           req.ClearCaps,
+		}, scope.Today)
+		if err != nil {
+			MapDomainError(w, r, err)
+			return
+		}
+		WriteJSON(w, http.StatusOK, toBudgetMonthResponse(view))
 	}
 }
 
