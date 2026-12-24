@@ -78,6 +78,7 @@ Pet food            [ Set cap ]    S$62        –           ⋯
 Uncategorised       –              S$45        –           Sort these
 + New category
 Archived categories (2)
+Income categories (1)
 ```
 
 Phone (below `sm`): two lines per category, so the name is never squeezed.
@@ -96,10 +97,14 @@ Spending by person, the insight card, the rollover card and the History dialog s
 - Nothing is sent while typing, and nothing is sent when the number did not change.
 - **Blank means "not budgeted". 0 means "spend nothing here"**, so any spending shows as over.
 - A refused save keeps what was typed, marks the field, and puts the message under it. The
-  three messages from the December fixes (not a number, below zero, above the ceiling) are
-  reused word for word.
+  December messages for "below zero" and "above the ceiling" are reused. "Not a number" ends
+  differently, because blank no longer means 0: `Enter a cap for "Groceries" as a number, or
+  leave it blank for no cap.` The parser that turns blank into 0 changes with it.
 - Saves run one at a time, in order. A reply never overwrites a field the person is typing in.
-- Changing the month saves the open field into the month it was typed in.
+- Changing the month saves the open field into the month it was typed in. If that save is
+  refused, the page stays on the month and shows why.
+- Leaving the page any other way while a number is unsaved or refused asks first: "Your cap for
+  Groceries isn't saved." **Stay** or **Leave without saving**.
 
 Expected income works the same way. With no income, "Left to budget" is hidden. When caps add
 up to more than income, it reads "S$200 over your income".
@@ -112,6 +117,9 @@ up to more than income, it reads "S$200 over your income".
 - Archiving needs no confirm, because **Archived categories** at the end of the list restores
   it. A cap already set for that category stays in the months that have it, marked
   "(archived)", and is not copied to later months.
+- **Income categories** sit in their own closed section below the archived ones, with the same
+  Rename, Archive and Restore. They have no caps. Without this, a mistyped income category
+  could never be fixed.
 - An archived category is listed in a month only if it has a cap or spending there. Today
   every archived category is listed forever.
 
@@ -129,6 +137,10 @@ Category  [ pet f            ]
 - Typing filters the list. "No category" stays available where it is today.
 - **Create** appears only when no category has that name, ignoring capitals.
 - If an archived category has the name, the option is **Restore "Pet food"** instead.
+- One name belongs to one category, income and expense together, as the database already
+  requires. Typing "Gifts" on an Income transaction when it is an expense category says
+  "'Gifts' is already an expense category. Choose another name." It offers neither Create nor
+  Restore.
 - The new category is real straight away, even if the transaction is then cancelled.
 - On an Income transaction it creates an income category. Bills and expenses create an
   expense category.
@@ -168,7 +180,10 @@ it says "All sorted". A refused save stays on its row with the reason.
 
 - **Use** shows the template's income and caps first, then **Use for January 2027**. If the
   month already has caps, it says "This replaces January's 9 caps."
-- 50 / 30 / 20 asks for income in that preview when the month has none.
+- **Income is never erased by a template that has none.** Family of four has no income, so the
+  month keeps its own. A template with a different income says so in the preview: "Expected
+  income changes from S$8,000 to S$9,500."
+- 50 / 30 / 20 uses the month's income, and asks for it in the preview when there is none.
 - Categories the household lacks, or has archived, are listed in the preview with **Add** or
   **Restore**. They are never added silently.
 - **Save January as a template…** asks for a name. A name already in use asks "Replace
@@ -203,8 +218,18 @@ month later. **Copy October** then offers the latest month that does have usable
 **The copy is a real copy.** Once January exists, changing December does not change January.
 
 **"Copied from December"** shows until the first change to that month's caps or income. **Start
-empty instead** shows with it, and only then, so it can never throw away an edit. It stores a
-budget with no caps, which is how the month remembers not to copy again.
+empty instead** shows with it, and only then, so it can never throw away an edit. It clears
+income as well as caps, works on a future month's preview too, and stores a budget with
+nothing in it, which is how the month remembers not to copy again.
+
+**Copy October** follows the same copying rules and saves through the existing `PUT`.
+
+**After a change of primary currency** the copy carries the same numbers, now read in the new
+currency. That is already true of the current month's caps the moment the currency changes
+(migration `00006` accepts it), so the owner meets it there first. The currency setting says
+nothing about it today, so it gains a line: "Budget caps keep their numbers. Check them after
+changing currency." Tracking a currency per budget was considered and rejected: `00006` warns
+against it, and it would not fix the current month.
 
 **Two requests at once** produce one copy: the row is inserted with `ON CONFLICT DO NOTHING` on
 `(household_id, month)`, and its caps in the same transaction.
@@ -254,8 +279,10 @@ cleared by the first change. Nothing else changes, so the previous build still r
 - `BudgetService.Suggestions`, separate from `Month`, because Overview, the digest and Retros
   all call `Month` and none of them needs it.
 - `CategoryService.Create` takes a kind. Create and Rename refuse a name that matches another
-  category ignoring capitals, because `/spend` matches names that way and two matches make it
-  refuse. Existing duplicates are left alone. Two requests in the same instant could still
+  category ignoring capitals. The database already refuses an exact match across all of a
+  household's categories, archived and income included; this extends that rule to "pet food"
+  and "Pet food", which look the same in a list and make `/spend` refuse when both are live.
+  Changing only the capitals of a category's own name is allowed. Existing duplicates are left alone. Two requests in the same instant could still
   create one; the database's exact-name rule is unchanged.
 
 ### How a suggestion is worked out
@@ -301,6 +328,7 @@ All stay behind the same money + owner guards, with CSRF on writes.
 | Retros money check-in | Same data. Checked, with a test for a month with no caps |
 | Telegram `/spend` | New categories work at once, because it reads names each time |
 | Bills and Transactions | The new `CategoryPicker` |
+| Settings, primary currency | One line warning that caps keep their numbers |
 | `hearthctl` | `PUT` still works. `docs/CLI.md` gains one `PATCH` example |
 
 ---
@@ -343,6 +371,11 @@ code is left behind.
    now. Those rows already show as over today.
 7. After deploy, the first time an owner opens Hearth, the current month is copied from their
    latest budget if it has none.
+8. A template with no income keeps the month's income.
+9. Income categories are managed from a closed section on Budget, because no other screen
+   lists them.
+10. After a currency change, caps keep their numbers, with a new warning in Settings.
+11. Leaving the page with an unsaved number asks first.
 
 ## Left to the builder
 
@@ -361,6 +394,7 @@ File layout, component names, exact spacing, and the order of commits. No new de
   - a category is created from Budget, a transaction and a bill, then used by `/spend`;
   - a month is opened after a skipped month;
   - uncategorised spending is sorted until the row disappears;
+  - a bad number is typed, then the month arrow, Back and a sidebar link are each tried;
   - a template is saved, used and deleted, and History is unchanged.
 - The persona test is run again on the new page, and what it finds is fixed or recorded.
 - `FEATURE_TRACKER`, `LEARNING`, `SYSTEM_DESIGN`, `GUIDE`, `CLI` and `CONTEXT.md` (Cap,
