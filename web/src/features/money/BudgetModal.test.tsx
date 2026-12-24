@@ -40,7 +40,7 @@ function budgetFixture(overrides: Partial<BudgetMonthResponse> = {}): BudgetMont
     month: MONTH,
     budget: { expectedIncomeMinor: 500000, lines: [{ categoryId: "cat-1", capMinor: 80000 }] },
     categories: [
-      { categoryId: "cat-1", name: "Groceries", archived: false, capMinor: 80000, spentMinor: 0, over: false },
+      { categoryId: "cat-1", name: "Groceries", archived: false, capMinor: 80000, hasCap: true, spentMinor: 0, over: false },
     ],
     budgetedMinor: 80000,
     spentMinor: 0,
@@ -53,6 +53,7 @@ function budgetFixture(overrides: Partial<BudgetMonthResponse> = {}): BudgetMont
     byPerson: [],
     excludedNoRate: 0,
     overCount: 0,
+    copyableMonth: null,
     uncategorisedSpentMinor: 0,
     rolledOverAt: null,
     rolloverGoalId: null,

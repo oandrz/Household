@@ -53,6 +53,7 @@ function budgetFixture(overrides: Partial<BudgetMonthResponse> = {}): BudgetMont
         name: "Groceries",
         archived: false,
         capMinor: 80000,
+        hasCap: true,
         spentMinor: 64000,
         over: false,
       },
@@ -61,6 +62,7 @@ function budgetFixture(overrides: Partial<BudgetMonthResponse> = {}): BudgetMont
         name: "Dining out",
         archived: false,
         capMinor: 45000,
+        hasCap: true,
         spentMinor: 46500,
         over: true,
       },
@@ -69,6 +71,7 @@ function budgetFixture(overrides: Partial<BudgetMonthResponse> = {}): BudgetMont
         name: "Old hobby",
         archived: true,
         capMinor: 10000,
+        hasCap: true,
         spentMinor: 5000,
         over: false,
       },
@@ -87,6 +90,7 @@ function budgetFixture(overrides: Partial<BudgetMonthResponse> = {}): BudgetMont
     ],
     excludedNoRate: 0,
     overCount: 1,
+    copyableMonth: null,
     uncategorisedSpentMinor: 0,
     rolledOverAt: null,
     rolloverGoalId: null,
@@ -183,6 +187,7 @@ describe("BudgetPage", () => {
     renderPage(
       budgetFixture({
         overCount: 2,
+        copyableMonth: null,
         categories: [
           budgetFixture().categories[0],
           { ...budgetFixture().categories[1], over: true },
@@ -288,9 +293,9 @@ describe("BudgetPage", () => {
     renderPage(
       budgetFixture({
         categories: [
-          { categoryId: "cat-1", name: "Groceries", archived: false, capMinor: 320000, spentMinor: 300000, over: false },
-          { categoryId: "cat-2", name: "Dining out", archived: false, capMinor: 180000, spentMinor: 200000, over: true },
-          { categoryId: "cat-3", name: "Old hobby", archived: true, capMinor: 0, spentMinor: 19350, over: false },
+          { categoryId: "cat-1", name: "Groceries", archived: false, capMinor: 320000, hasCap: true, spentMinor: 300000, over: false },
+          { categoryId: "cat-2", name: "Dining out", archived: false, capMinor: 180000, hasCap: true, spentMinor: 200000, over: true },
+          { categoryId: "cat-3", name: "Old hobby", archived: true, capMinor: 0, hasCap: false, spentMinor: 19350, over: false },
         ],
         uncategorisedSpentMinor: 100,
         spentMinor: 519450,

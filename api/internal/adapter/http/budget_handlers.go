@@ -51,8 +51,11 @@ type budgetCategoryDTO struct {
 	Name       string `json:"name"`
 	Archived   bool   `json:"archived"`
 	CapMinor   int64  `json:"capMinor"`
-	SpentMinor int64  `json:"spentMinor"`
-	Over       bool   `json:"over"`
+	// HasCap tells a cap of 0 ("spend nothing") from no cap at all; both
+	// have capMinor 0.
+	HasCap     bool  `json:"hasCap"`
+	SpentMinor int64 `json:"spentMinor"`
+	Over       bool  `json:"over"`
 }
 
 type budgetPersonDTO struct {
@@ -88,6 +91,10 @@ type budgetMonthResponse struct {
 	// transactions, only the "N transactions excluded" note the design wants.
 	ExcludedNoRate int `json:"excludedNoRate"`
 	OverCount      int `json:"overCount"`
+
+	// CopyableMonth is "YYYY-MM" of an earlier month whose caps could be
+	// copied here, or null. It is an offer only: the GET stores nothing.
+	CopyableMonth *string `json:"copyableMonth"`
 
 	// UncategorisedSpentMinor is the expense spend saved with no category:
 	// the categories' spentMinor plus this equals spentMinor. 0 when there
@@ -312,6 +319,10 @@ func toBudgetMonthResponse(view usecase.BudgetMonthView) budgetMonthResponse {
 		dto := toBudgetDTO(*view.Budget)
 		out.Budget = &dto
 	}
+	if view.CopyableMonth != nil {
+		month := view.CopyableMonth.Format(monthLayout)
+		out.CopyableMonth = &month
+	}
 	if view.RolloverGoalID != "" {
 		id := view.RolloverGoalID
 		out.RolloverGoalID = &id
@@ -322,6 +333,7 @@ func toBudgetMonthResponse(view usecase.BudgetMonthView) budgetMonthResponse {
 			Name:       c.CategoryName,
 			Archived:   c.Archived,
 			CapMinor:   c.Cap.Amount,
+			HasCap:     c.HasCap,
 			SpentMinor: c.Spent.Amount,
 			Over:       c.Over,
 		})

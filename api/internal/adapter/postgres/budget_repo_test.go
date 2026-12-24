@@ -653,3 +653,45 @@ func TestRollOverToGoalPartialIndexMapsToErrRolloverAlreadyDone(t *testing.T) {
 		t.Fatalf("rollover contribution count = %d, want still exactly 1 (the original; no new row from the failed insert)", count)
 	}
 }
+
+// TestLatestWithCapsBeforeSkipsArchivedAndEmptyMonths: a month only counts
+// when it holds a cap on a live category. A month whose only cap is on an
+// archived category, a month with no lines, and another household's month
+// are all passed over.
+func TestLatestWithCapsBeforeSkipsArchivedAndEmptyMonths(t *testing.T) {
+	db := openTestDB(t)
+	ctx := context.Background()
+	repo := postgres.NewBudgetRepo(db)
+	householdID := insertTestHousehold(t, db)
+	otherHouseholdID := insertTestHousehold(t, db)
+	groceries := insertTestCategory(t, db, householdID, "Groceries")
+	retired := insertTestCategory(t, db, householdID, "Retired")
+	otherCategory := insertTestCategory(t, db, otherHouseholdID, "Groceries")
+
+	upsert := func(hh string, m time.Month, lines ...domain.BudgetLine) {
+		t.Helper()
+		if _, err := repo.Upsert(ctx, domain.Budget{HouseholdID: hh, Month: month2026(m), Lines: lines}); err != nil {
+			t.Fatalf("Upsert %s: %v", m, err)
+		}
+	}
+	upsert(householdID, time.April, domain.BudgetLine{CategoryID: groceries, Cap: moneyOf(50000)})
+	upsert(householdID, time.May, domain.BudgetLine{CategoryID: retired, Cap: moneyOf(20000)})
+	upsert(householdID, time.June)
+	upsert(otherHouseholdID, time.June, domain.BudgetLine{CategoryID: otherCategory, Cap: moneyOf(1)})
+	if _, err := db.Pool().Exec(ctx, `UPDATE categories SET archived_at = now() WHERE id = $1`, retired); err != nil {
+		t.Fatalf("archive category: %v", err)
+	}
+
+	got, err := repo.LatestWithCapsBefore(ctx, householdID, month2026(time.July))
+	if err != nil {
+		t.Fatalf("LatestWithCapsBefore July: %v", err)
+	}
+	if !got.Equal(month2026(time.April)) {
+		t.Fatalf("got %v, want April: May holds only an archived category's cap, June has no lines", got)
+	}
+
+	_, err = repo.LatestWithCapsBefore(ctx, householdID, month2026(time.April))
+	if !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("before April: err = %v, want domain.ErrNotFound", err)
+	}
+}

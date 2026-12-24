@@ -20,8 +20,12 @@ type BudgetCategoryView struct {
 	CategoryName string
 	Archived     bool
 	Cap          domain.Money
-	Spent        domain.Money
-	Over         bool
+	// HasCap is true when the month has a line for this category. A line of
+	// 0 means "spend nothing" and has HasCap true; no line has HasCap false.
+	// Cap alone cannot tell them apart, since both read 0.
+	HasCap bool
+	Spent  domain.Money
+	Over   bool
 }
 
 // BudgetPersonView is one row of "Spending by person".
@@ -59,6 +63,12 @@ type BudgetMonthView struct {
 	ByPerson       []BudgetPersonView
 	ExcludedNoRate []ExcludedTransaction
 	OverCount      int
+
+	// CopyableMonth is the latest earlier month whose caps could be copied
+	// into this one. It is only ever offered, never applied: reading a month
+	// stores nothing. nil when this month already has caps, or no earlier
+	// month has any.
+	CopyableMonth *time.Time
 
 	// UncategorisedSpent is the expense spend saved with no category. It has
 	// no cap and is not part of Budgeted. Zero, in the primary currency,
@@ -216,6 +226,17 @@ func (s *BudgetService) Month(ctx context.Context, householdID string, month, to
 		dailyPace, dailyPaceOK = 0, false
 	}
 
+	var copyableMonth *time.Time
+	if budget == nil || len(budget.Lines) == 0 {
+		latest, err := s.d.Budgets.LatestWithCapsBefore(ctx, householdID, month)
+		switch {
+		case err == nil:
+			copyableMonth = &latest
+		case !errors.Is(err, domain.ErrNotFound):
+			return BudgetMonthView{}, err
+		}
+	}
+
 	// A never-budgeted month has no stamp to report either -- nil/"" is
 	// budget == nil's own answer, not a separate case to handle.
 	var rolledOverAt *time.Time
@@ -244,6 +265,7 @@ func (s *BudgetService) Month(ctx context.Context, householdID string, month, to
 		ByPerson:            byPerson,
 		ExcludedNoRate:      tally.excluded,
 		OverCount:           overCount,
+		CopyableMonth:       copyableMonth,
 		RolledOverAt:        rolledOverAt,
 		RolloverGoalID:      rolloverGoalID,
 		RolloverAmountMinor: rolloverAmountMinor,
@@ -428,6 +450,7 @@ func buildCategoryViews(categories []domain.Category, caps, spentByCategory map[
 			CategoryName: cat.Name,
 			Archived:     cat.IsArchived(),
 			Cap:          capMoney,
+			HasCap:       hasCap,
 			Spent:        catSpent,
 			Over:         over,
 		})
@@ -651,6 +674,11 @@ func (s *BudgetService) History(ctx context.Context, householdID string, month, 
 	current := startOfMonth(today)
 	out := make([]BudgetHistoryMonth, 0, len(budgets))
 	for _, b := range budgets {
+		// A month holding only an expected income was never budgeted, so it
+		// has no place in the history of budgets.
+		if len(b.Lines) == 0 {
+			continue
+		}
 		view, err := s.Month(ctx, householdID, b.Month, today)
 		if err != nil {
 			return nil, err

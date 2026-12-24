@@ -283,6 +283,12 @@ type BudgetRepository interface {
 	// plus the viewed month if budgeted — newest first, months without a
 	// budget row simply absent, never zero-filled.
 	History(ctx context.Context, householdID string, month time.Time, months int) ([]domain.Budget, error)
+	// LatestWithCapsBefore returns the first day of the latest month before
+	// `month` that holds at least one cap line on a non-archived category.
+	// A month with only an expected income, or whose caps are all on
+	// archived categories, has nothing worth copying and is skipped.
+	// domain.ErrNotFound when there is no such month.
+	LatestWithCapsBefore(ctx context.Context, householdID string, month time.Time) (time.Time, error)
 	// RollOverToGoal writes a budget month's unspent money into a goal as one
 	// contribution and stamps the month, in ONE transaction. The stamp is set
 	// by a conditional UPDATE (... AND rolled_over_at IS NULL), so a second

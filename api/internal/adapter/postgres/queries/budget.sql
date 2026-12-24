@@ -82,6 +82,21 @@ SELECT budget_id, category_id, cap_minor FROM budget_lines
 WHERE budget_id = ANY(sqlc.arg(budget_ids)::uuid[])
 ORDER BY budget_id, category_id;
 
+-- LatestBudgetMonthWithCapsBefore finds the month "Copy from" can offer: the
+-- latest month before the one asked about that holds a cap on a category
+-- still in use. The join to categories is what skips a month whose only caps
+-- are on archived categories -- copying those would write lines the owner
+-- can no longer see. A month with only an expected income has no lines and
+-- is absent from the join.
+-- name: LatestBudgetMonthWithCapsBefore :one
+SELECT b.month
+FROM budgets b
+JOIN budget_lines l ON l.budget_id = b.id
+JOIN categories c ON c.id = l.category_id AND c.archived_at IS NULL
+WHERE b.household_id = $1 AND b.month < $2
+ORDER BY b.month DESC
+LIMIT 1;
+
 -- StampBudgetRollover sets a budget month's rollover stamp, but only if not
 -- already stamped: "AND rolled_over_at IS NULL" is what stops two
 -- concurrent rollovers for the same month both succeeding -- whichever

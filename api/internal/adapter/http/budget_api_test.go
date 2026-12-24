@@ -1,6 +1,7 @@
 package httpadapter_test
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -1181,4 +1182,64 @@ func TestCategoryRenameUnknownIDIsNotFound(t *testing.T) {
 	rec := env.authed(t, http.MethodPatch, "/api/v1/categories/"+zeroUUID,
 		map[string]any{"name": "Anything"}, session, csrf)
 	assertErrorResponse(t, rec, http.StatusNotFound, "NOT_FOUND")
+}
+
+// TestReadingABudgetMonthStoresNothing: opening a month, past, current or
+// future, never writes a budget. The owner copies caps by pressing a button,
+// so the read only names the month that could be copied.
+func TestReadingABudgetMonthStoresNothing(t *testing.T) {
+	env := newTestEnv(t)
+	session, csrf := env.signIn(t, env.ownerEmail, env.ownerPassword)
+	categoryID, _ := env.firstExpenseCategory(t, session)
+
+	thisMonth := time.Date(time.Now().UTC().Year(), time.Now().UTC().Month(), 1, 0, 0, 0, 0, time.UTC)
+	budgeted := thisMonth.AddDate(0, -1, 0)
+	env.mustPutBudget(t, session, csrf, monthPath(budgeted), map[string]any{
+		"lines": []map[string]any{{"categoryId": categoryID, "capMinor": 80_000}},
+	})
+
+	countBudgets := func() int {
+		t.Helper()
+		var n int
+		if err := env.db.Pool().QueryRow(context.Background(), `SELECT count(*) FROM budgets`).Scan(&n); err != nil {
+			t.Fatalf("count budgets: %v", err)
+		}
+		return n
+	}
+	before := countBudgets()
+
+	cases := []struct {
+		name       string
+		month      time.Time
+		wantCopyOf string // "" = null
+	}{
+		{"current month", thisMonth, budgeted.Format("2006-01")},
+		{"next month", thisMonth.AddDate(0, 1, 0), budgeted.Format("2006-01")},
+		{"past unbudgeted month", budgeted.AddDate(0, -3, 0), ""},
+	}
+	for _, c := range cases {
+		rec := env.authedGet(t, monthPath(c.month), session)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s: status = %d, body = %s", c.name, rec.Code, rec.Body.String())
+		}
+		var body struct {
+			Budget        any     `json:"budget"`
+			CopyableMonth *string `json:"copyableMonth"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+			t.Fatalf("%s: decode: %v", c.name, err)
+		}
+		if body.Budget != nil {
+			t.Fatalf("%s: budget = %v, want null", c.name, body.Budget)
+		}
+		switch {
+		case c.wantCopyOf == "" && body.CopyableMonth != nil:
+			t.Fatalf("%s: copyableMonth = %q, want null", c.name, *body.CopyableMonth)
+		case c.wantCopyOf != "" && (body.CopyableMonth == nil || *body.CopyableMonth != c.wantCopyOf):
+			t.Fatalf("%s: copyableMonth = %v, want %q", c.name, body.CopyableMonth, c.wantCopyOf)
+		}
+		if got := countBudgets(); got != before {
+			t.Fatalf("%s: budgets rows = %d, want %d: a read must store nothing", c.name, got, before)
+		}
+	}
 }

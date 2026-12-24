@@ -105,6 +105,7 @@ const NO_BUDGET: BudgetMonthResponse = {
   byPerson: [],
   excludedNoRate: 0,
   overCount: 0,
+  copyableMonth: null,
   uncategorisedSpentMinor: 0,
   rolledOverAt: null,
   rolloverGoalId: null,

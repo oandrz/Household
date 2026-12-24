@@ -170,6 +170,19 @@ func (r *BudgetRepo) History(ctx context.Context, householdID string, month time
 	return out, nil
 }
 
+// LatestWithCapsBefore reports the latest earlier month with a cap on a live
+// category; see LatestBudgetMonthWithCapsBefore for what counts.
+func (r *BudgetRepo) LatestWithCapsBefore(ctx context.Context, householdID string, month time.Time) (time.Time, error) {
+	found, err := r.q.LatestBudgetMonthWithCapsBefore(ctx, sqlcgen.LatestBudgetMonthWithCapsBeforeParams{
+		HouseholdID: uuid(householdID),
+		Month:       dateOnly(startOfMonth(month)),
+	})
+	if err != nil {
+		return time.Time{}, translate(err, "latest budget month with caps")
+	}
+	return startOfMonth(found.Time), nil
+}
+
 // RollOverToGoal writes a budget month's unspent money into a goal as one
 // contribution and stamps the month, in ONE transaction: both statements or
 // neither (usecase.BudgetRepository's own doc comment).

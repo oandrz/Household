@@ -2418,6 +2418,10 @@ type fakeBudgetRepo struct {
 	// than pre-validating. nil means "accept anything," the default.
 	knownCategoryIDs map[string]bool
 
+	// archivedCategoryIDs are the categories LatestWithCapsBefore ignores,
+	// as the real query ignores lines on archived categories.
+	archivedCategoryIDs map[string]bool
+
 	// rolledOver holds, per household-month key, the goal id a month's
 	// unspent money was rolled into. domain.Budget also carries
 	// RolledOverAt/RolloverGoalID, so this map is not the only place that
@@ -2533,6 +2537,25 @@ func (r *fakeBudgetRepo) History(_ context.Context, householdID string, month ti
 		}
 	}
 	return out, nil
+}
+
+// LatestWithCapsBefore walks back from the month before `month` to the
+// earliest month a budget could exist, returning the first holding a line on
+// a category that is not archived.
+func (r *fakeBudgetRepo) LatestWithCapsBefore(_ context.Context, householdID string, month time.Time) (time.Time, error) {
+	viewed := time.Date(month.Year(), month.Month(), 1, 0, 0, 0, 0, time.UTC)
+	for m := viewed.AddDate(0, -1, 0); m.Year() >= 2000; m = m.AddDate(0, -1, 0) {
+		b, ok := r.budgets[budgetKey(householdID, m)]
+		if !ok {
+			continue
+		}
+		for _, line := range b.Lines {
+			if !r.archivedCategoryIDs[line.CategoryID] {
+				return m, nil
+			}
+		}
+	}
+	return time.Time{}, domain.ErrNotFound
 }
 
 // RollOverToGoal mirrors the real one-transaction write: stamp the month

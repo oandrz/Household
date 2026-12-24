@@ -60,6 +60,9 @@ const budgetCategoryLineSchema = z.object({
   name: z.string(),
   archived: z.boolean(),
   capMinor: z.number(),
+  // hasCap tells a cap of 0 ("spend nothing") from no cap at all; both
+  // arrive with capMinor 0.
+  hasCap: z.boolean(),
   spentMinor: z.number(),
   over: z.boolean(),
 });
@@ -96,6 +99,9 @@ export const budgetMonthResponseSchema = z.object({
   byPerson: z.array(budgetPersonSchema),
   excludedNoRate: z.number(),
   overCount: z.number(),
+  // "YYYY-MM" of an earlier month whose caps could be copied into this one,
+  // or null. An offer only: reading a month stores nothing.
+  copyableMonth: z.string().nullable(),
   // Expense spend saved with no category. The categories' spentMinor plus
   // this equals spentMinor; it has no cap and is not part of budgetedMinor.
   uncategorisedSpentMinor: z.number().int(),

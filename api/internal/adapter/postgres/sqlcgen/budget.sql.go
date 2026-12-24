@@ -148,6 +148,34 @@ func (q *Queries) InsertBudgetLine(ctx context.Context, arg InsertBudgetLinePara
 	return err
 }
 
+const latestBudgetMonthWithCapsBefore = `-- name: LatestBudgetMonthWithCapsBefore :one
+SELECT b.month
+FROM budgets b
+JOIN budget_lines l ON l.budget_id = b.id
+JOIN categories c ON c.id = l.category_id AND c.archived_at IS NULL
+WHERE b.household_id = $1 AND b.month < $2
+ORDER BY b.month DESC
+LIMIT 1
+`
+
+type LatestBudgetMonthWithCapsBeforeParams struct {
+	HouseholdID pgtype.UUID
+	Month       pgtype.Date
+}
+
+// LatestBudgetMonthWithCapsBefore finds the month "Copy from" can offer: the
+// latest month before the one asked about that holds a cap on a category
+// still in use. The join to categories is what skips a month whose only caps
+// are on archived categories -- copying those would write lines the owner
+// can no longer see. A month with only an expected income has no lines and
+// is absent from the join.
+func (q *Queries) LatestBudgetMonthWithCapsBefore(ctx context.Context, arg LatestBudgetMonthWithCapsBeforeParams) (pgtype.Date, error) {
+	row := q.db.QueryRow(ctx, latestBudgetMonthWithCapsBefore, arg.HouseholdID, arg.Month)
+	var month pgtype.Date
+	err := row.Scan(&month)
+	return month, err
+}
+
 const listBudgetLines = `-- name: ListBudgetLines :many
 SELECT category_id, cap_minor FROM budget_lines WHERE budget_id = $1 ORDER BY category_id
 `

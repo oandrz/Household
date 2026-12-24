@@ -1045,3 +1045,103 @@ func TestRollOverRefusesAMonthBeforeTheWindow(t *testing.T) {
 		t.Fatalf("err = %v, want ErrBudgetMonthOutOfRange", err)
 	}
 }
+
+// TestBudgetMonthTellsNoCapFromACapOfZero: a line of 0 means "spend nothing"
+// and a missing line means "not budgeted". Both show Cap 0, so HasCap is the
+// only thing that tells them apart, and only the first can be over.
+func TestBudgetMonthTellsNoCapFromACapOfZero(t *testing.T) {
+	f := newBudgetFixture(t)
+	ctx := context.Background()
+	july := julyMonth()
+
+	if _, err := f.svc.Save(ctx, "house-1", july, nil, []usecase.BudgetLineInput{
+		{CategoryID: "cat-groceries", CapMinor: 0},
+	}, budgetSaveToday); err != nil {
+		t.Fatalf("save: %v", err)
+	}
+	f.addExpense("tx-groceries", "cat-groceries", "", july.AddDate(0, 0, 5), 500, "SGD")
+	f.addExpense("tx-dining", "cat-dining", "", july.AddDate(0, 0, 6), 500, "SGD")
+
+	got, err := f.svc.Month(ctx, "house-1", july, july.AddDate(0, 0, 17))
+	if err != nil {
+		t.Fatalf("month: %v", err)
+	}
+
+	groceries, _ := findCategory(got.Categories, "cat-groceries")
+	if !groceries.HasCap || !groceries.Over {
+		t.Fatalf("groceries = %+v, want HasCap and Over: a cap of 0 with spend is over", groceries)
+	}
+	dining, _ := findCategory(got.Categories, "cat-dining")
+	if dining.HasCap || dining.Over {
+		t.Fatalf("dining = %+v, want neither HasCap nor Over: it has no line", dining)
+	}
+}
+
+// TestBudgetMonthOffersTheLatestMonthWithCaps: an unbudgeted month names the
+// latest earlier month that holds a cap, skipping a month with income only.
+// Once the month has a line of its own there is nothing to offer.
+func TestBudgetMonthOffersTheLatestMonthWithCaps(t *testing.T) {
+	f := newBudgetFixture(t)
+	ctx := context.Background()
+	may := time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC)
+	june := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
+	july := julyMonth()
+	income := int64(300000)
+
+	if _, err := f.svc.Save(ctx, "house-1", may, nil, []usecase.BudgetLineInput{
+		{CategoryID: "cat-groceries", CapMinor: 10000},
+	}, budgetSaveToday); err != nil {
+		t.Fatalf("save may: %v", err)
+	}
+	if _, err := f.svc.Save(ctx, "house-1", june, &income, nil, budgetSaveToday); err != nil {
+		t.Fatalf("save june: %v", err)
+	}
+
+	got, err := f.svc.Month(ctx, "house-1", july, july.AddDate(0, 0, 17))
+	if err != nil {
+		t.Fatalf("month: %v", err)
+	}
+	if got.CopyableMonth == nil || !got.CopyableMonth.Equal(may) {
+		t.Fatalf("CopyableMonth = %v, want May (June has income but no caps)", got.CopyableMonth)
+	}
+
+	if _, err := f.svc.Save(ctx, "house-1", july, nil, []usecase.BudgetLineInput{
+		{CategoryID: "cat-groceries", CapMinor: 12000},
+	}, budgetSaveToday); err != nil {
+		t.Fatalf("save july: %v", err)
+	}
+	got, err = f.svc.Month(ctx, "house-1", july, july.AddDate(0, 0, 17))
+	if err != nil {
+		t.Fatalf("month after save: %v", err)
+	}
+	if got.CopyableMonth != nil {
+		t.Fatalf("CopyableMonth = %v, want nil once the month has a cap", got.CopyableMonth)
+	}
+}
+
+// TestBudgetHistoryLeavesOutMonthsWithNoCaps: a month with only an expected
+// income was never budgeted in the sense History reports.
+func TestBudgetHistoryLeavesOutMonthsWithNoCaps(t *testing.T) {
+	f := newBudgetFixture(t)
+	ctx := context.Background()
+	june := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
+	july := julyMonth()
+	income := int64(300000)
+
+	if _, err := f.svc.Save(ctx, "house-1", june, &income, nil, budgetSaveToday); err != nil {
+		t.Fatalf("save june: %v", err)
+	}
+	if _, err := f.svc.Save(ctx, "house-1", july, nil, []usecase.BudgetLineInput{
+		{CategoryID: "cat-groceries", CapMinor: 10000},
+	}, budgetSaveToday); err != nil {
+		t.Fatalf("save july: %v", err)
+	}
+
+	got, err := f.svc.History(ctx, "house-1", july, july.AddDate(0, 0, 17), 3)
+	if err != nil {
+		t.Fatalf("history: %v", err)
+	}
+	if len(got) != 1 || !got[0].Month.Equal(july) {
+		t.Fatalf("history = %+v, want July only", got)
+	}
+}
