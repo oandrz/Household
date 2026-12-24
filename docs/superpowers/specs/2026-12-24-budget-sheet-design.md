@@ -1,6 +1,6 @@
 # Budget as a sheet — design
 
-2026-12-24. Status: **waiting for the product owner's approval.** Nothing is built yet.
+2026-12-24. Status: **approved by the product owner on 2026-12-24.**
 
 ## Why
 
@@ -239,12 +239,13 @@ their numbers. Check them after changing currency."
 
 ### How a suggestion is worked out
 
-- Take the three full months before the household's current month. Skip any before the
-  household's first transaction.
+- Take the three full months before the household's current month. Skip any with no
+  transactions at all: a month nobody logged says nothing about what is usual.
 - For each category, add up expenses exactly as Budget's Spent does (converted, and leaving out
   amounts with no rate), and divide by the number of months counted.
 - Round up to a whole dollar (whole unit of the primary currency).
-- No suggestion when the result is zero or less, when no full month exists, or for a past month.
+- No suggestion when the result is zero or less, when none of the three months counts, or for a past
+  month.
 
 ### Routes
 
@@ -277,7 +278,7 @@ All stay behind the same money + owner guards, with CSRF on writes.
 | Overview setup checklist | Its budget step is done when the month has at least one cap, not when a row exists |
 | Daily digest | No change. A month with no caps gets no budget warnings, as today |
 | Goals rollover | No change |
-| History | No change. A month appears once it has a budget |
+| History | A month appears once it has a cap. Today a month with only an income would read "S$0 budgeted, S$500 over", and typing an income first is now easy to do |
 | Retros money check-in | Same data. Checked, with a test for a month with no caps |
 | Telegram `/spend` | New categories work at once, because it reads names each time |
 | Bills and Transactions | The new `CategoryPicker` |
