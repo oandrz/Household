@@ -76,6 +76,11 @@ export function currencyLabel(code: string, symbol?: string): string {
 export const PRIMARY_CURRENCY_LOCKED_NOTICE =
   "Can't be changed while you hold investments. Every holding records what it cost in this currency.";
 
+// Said beside the currency field, to an owner who can change it: a cap is a bare
+// number, so switching currency relabels it without converting it.
+export const CURRENCY_CHANGE_BUDGET_WARNING =
+  "Budget caps keep their numbers. Check them after changing currency.";
+
 // telegramPollInterval is TanStack Query's refetchInterval rule for the
 // pending-link status query, pulled out as its own named, directly-testable
 // function: "waiting" and "pending" are the only statuses that can still

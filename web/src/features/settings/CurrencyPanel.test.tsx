@@ -161,6 +161,43 @@ describe("CurrencyPanel", () => {
     expect(screen.queryByText(/hold investments/)).not.toBeInTheDocument();
   });
 
+  it("warns an owner who can change the currency that budget caps keep their numbers, and reads it with the field", async () => {
+    stubFetchRoutes({
+      [`GET ${ME_URL}`]: { status: 200, body: meFixture("owner") },
+      [`GET ${HOUSEHOLD_URL}`]: { status: 200, body: householdFixture({ primaryCurrencyLocked: false }) },
+      [`GET ${CURRENCIES_URL}`]: { status: 200, body: currenciesFixture() },
+    });
+    renderPanel();
+
+    const field = await screen.findByLabelText("Primary currency");
+    const warning = screen.getByText("Budget caps keep their numbers. Check them after changing currency.");
+    expect(field).toHaveAccessibleDescription(warning.textContent!);
+  });
+
+  it("shows the budget warning to nobody who cannot change the currency", async () => {
+    stubFetchRoutes({
+      [`GET ${ME_URL}`]: { status: 200, body: meFixture("limited") },
+      [`GET ${HOUSEHOLD_URL}`]: { status: 200, body: householdFixture({ primaryCurrencyLocked: false }) },
+      [`GET ${CURRENCIES_URL}`]: { status: 200, body: currenciesFixture() },
+    });
+    renderPanel();
+
+    await screen.findByText("SGD (S$)");
+    expect(screen.queryByText(/Budget caps keep their numbers/)).not.toBeInTheDocument();
+  });
+
+  it("shows an owner no budget warning while the currency cannot be changed", async () => {
+    stubFetchRoutes({
+      [`GET ${ME_URL}`]: { status: 200, body: meFixture("owner") },
+      [`GET ${HOUSEHOLD_URL}`]: { status: 200, body: householdFixture({ primaryCurrencyLocked: true }) },
+      [`GET ${CURRENCIES_URL}`]: { status: 200, body: currenciesFixture() },
+    });
+    renderPanel();
+
+    await screen.findByText("SGD (S$)");
+    expect(screen.queryByText(/Budget caps keep their numbers/)).not.toBeInTheDocument();
+  });
+
   it("keeps the field for an owner whose household holds no investments", async () => {
     stubFetchRoutes({
       [`GET ${ME_URL}`]: { status: 200, body: meFixture("owner") },

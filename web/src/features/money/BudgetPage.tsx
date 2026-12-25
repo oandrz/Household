@@ -27,6 +27,7 @@ import { StartMonthBar } from "./StartMonthBar";
 import { TemplatesModal } from "./TemplatesModal";
 import { UnsavedAmountsProvider } from "./UnsavedAmounts";
 import { useBudget } from "./useBudget";
+import { monthHasCaps } from "./monthHasCaps";
 import { useBudgetHistory } from "./useBudgetHistory";
 import { useBudgetSuggestions } from "./useBudgetSuggestions";
 import { useFocusWhenShown } from "./useFocusWhenShown";
@@ -123,7 +124,7 @@ function BudgetScreen({ month, onMonthChange }: BudgetPageProps) {
   const symbol = currencies.data?.currencies.find((c) => c.code === data.currency)?.symbol;
   // Not `data.budget !== null`: an income typed on its own, or caps that were
   // cleared again, leave a budget behind that has no caps in it.
-  const hasCaps = data.categories.some((line) => line.hasCap);
+  const hasCaps = monthHasCaps(data);
   // A month with caps has nothing to start. What was started just before it got
   // its first one stays, to say why it failed and to be tried again.
   const startedCopyOf = started?.way.kind === "copy" ? started.way.sourceMonth : null;

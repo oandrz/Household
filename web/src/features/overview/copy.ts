@@ -27,9 +27,10 @@ export const OVERVIEW_COPY = {
   netWorthChangeNote: "this month",
 
   budgetHeading: "This month",
-  // The never-budgeted state. The wording matches BudgetPage's own empty
-  // state, which is the screen this card links to.
-  budgetNone: "No budget set yet",
+  // Covers both a month with no budget row and one whose row holds no caps
+  // (only an income typed, or every cap cleared): from here they are the same
+  // thing, and the Budget page this links to treats them alike.
+  budgetNoCaps: "No caps set yet",
   budgetSetUp: "Set a budget",
   budgetOf: (spent: string, budgeted: string) => `${spent} of ${budgeted}`,
 

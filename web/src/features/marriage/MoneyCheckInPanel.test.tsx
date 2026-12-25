@@ -156,6 +156,23 @@ describe("MoneyCheckInPanel", () => {
     expect(budgetLine).toHaveTextContent(/No caps set/i);
   });
 
+  // A row with nothing in it at all (no income, no lines), and one with only an
+  // income: neither has caps, and neither may be told it has no budget.
+  it.each([
+    ["an empty budget row", { expectedIncomeMinor: null, lines: [] }],
+    ["an income and no caps", { expectedIncomeMinor: 500000, lines: [] }],
+  ])("says no caps are set yet for %s", async (_name, budget) => {
+    renderPanel({
+      budget: budgetFixture({ budget, categories: [], percentOk: false, percentUsed: 0, budgetedMinor: 0, dailyPaceOk: false }),
+      goals: goalsFixture({ onTrackCount: 0, datedCount: 0 }),
+    });
+
+    const budgetLine = await screen.findByTestId("checkin-budget");
+    expect(budgetLine).toHaveTextContent(/No caps set/i);
+    expect(budgetLine).not.toHaveTextContent(/No budget set/i);
+    expect(budgetLine).not.toHaveTextContent("0%");
+  });
+
   // GoalsPage.tsx's own formulas-table rule (datedCount === 0 hides "N of M
   // on track" rather than rendering "0 of 0") applies here too -- a
   // household with no live goals at all yet gets an honest "nothing to check

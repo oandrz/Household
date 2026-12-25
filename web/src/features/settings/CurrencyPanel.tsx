@@ -13,7 +13,7 @@ import { apiErrorMessage } from "../../api/errorMessage";
 import { useCurrencies, useMe } from "../auth/useAuth";
 import { ToggleSwitch } from "../../components/ToggleSwitch";
 import { TOGGLE_LABEL_CLASS } from "../../components/fieldClasses";
-import { currencyLabel, PRIMARY_CURRENCY_LOCKED_NOTICE } from "./copy";
+import { CURRENCY_CHANGE_BUDGET_WARNING, currencyLabel, PRIMARY_CURRENCY_LOCKED_NOTICE } from "./copy";
 import { TimeZoneRow } from "./TimeZoneRow";
 import { useHousehold, useUpdateHousehold } from "./useHousehold";
 
@@ -136,6 +136,7 @@ export function CurrencyPanel() {
                       setCurrencyInput(event.target.value.toUpperCase().slice(0, 3));
                     }}
                     maxLength={3}
+                    aria-describedby="primary-currency-budget-warning"
                     // min-h-11/lg:min-h-0: py-2.5 alone measured short of the
                     // 44px floor at this text size -- TransactionFilters.tsx's
                     // own SELECT_CLASS comment has the measured numbers.
@@ -155,6 +156,11 @@ export function CurrencyPanel() {
                 </span>
               )}
             </div>
+            {canEditCurrency && (
+              <p id="primary-currency-budget-warning" className="text-[11.5px] leading-snug text-muted">
+                {CURRENCY_CHANGE_BUDGET_WARNING}
+              </p>
+            )}
             {isOwner && currencyLocked && (
               <p className="text-[11.5px] leading-snug text-muted">{PRIMARY_CURRENCY_LOCKED_NOTICE}</p>
             )}

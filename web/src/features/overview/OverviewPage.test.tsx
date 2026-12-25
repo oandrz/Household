@@ -126,8 +126,10 @@ function budgetBody(overrides: Record<string, unknown> = {}) {
   return {
     currency: "SGD",
     month: MONTH,
-    budget: { expectedIncomeMinor: null, lines: [] },
-    categories: [],
+    budget: { expectedIncomeMinor: null, lines: [{ categoryId: "cat-food", capMinor: 200000 }] },
+    categories: [
+      { categoryId: "cat-food", name: "Food", archived: false, capMinor: 200000, hasCap: true, spentMinor: 124000, over: false },
+    ],
     budgetedMinor: 200000,
     spentMinor: 124000,
     remainingMinor: 76000,
@@ -580,7 +582,7 @@ describe("OverviewPage", () => {
       "GET /api/v1/accounts": { status: 200, body: { accounts: [], summary: summaryBody(0) } },
       [`GET /api/v1/budgets/${MONTH}`]: {
         status: 200,
-        body: budgetBody({ budget: null, budgetedMinor: 0, spentMinor: 0, percentUsed: 0 }),
+        body: budgetBody({ budget: null, categories: [], budgetedMinor: 0, spentMinor: 0, percentUsed: 0 }),
       },
       "GET /api/v1/goals": { status: 200, body: goalsBody() },
       "GET /api/v1/bills": { status: 200, body: billsBody() },
@@ -592,13 +594,87 @@ describe("OverviewPage", () => {
     expect(link).toHaveAttribute("href", "/money/budget");
   });
 
+  // Someone typed only an income, or cleared every cap: the row is there, the
+  // caps are not. The Budget page calls that "no caps", so this card must too
+  // rather than print 0% of S$0.00.
+  it.each([
+    ["only an income", { expectedIncomeMinor: 500000, lines: [] }],
+    ["nothing in it", { expectedIncomeMinor: null, lines: [] }],
+  ])("says no caps are set, and links to Budget, when the month's budget row has %s", async (_name, budget) => {
+    renderOverview({
+      "GET /api/v1/auth/me": { status: 200, body: meBody() },
+      "GET /api/v1/accounts": { status: 200, body: { accounts: [], summary: summaryBody(0) } },
+      [`GET /api/v1/budgets/${MONTH}`]: {
+        status: 200,
+        body: budgetBody({ budget, categories: [], budgetedMinor: 0, spentMinor: 0, percentUsed: 0, percentOk: false }),
+      },
+      "GET /api/v1/goals": { status: 200, body: goalsBody() },
+      "GET /api/v1/bills": { status: 200, body: billsBody() },
+      "GET /api/v1/retros": { status: 200, body: retrosBody() },
+      [`GET /api/v1/marriage/vision?year=${YEAR}`]: { status: 200, body: { vision: visionBody() } },
+    });
+
+    expect(await screen.findByText("No caps set yet")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Set a budget" })).toHaveAttribute("href", "/money/budget");
+    expect(screen.queryByText(/% used/)).not.toBeInTheDocument();
+  });
+
+  it("counts a cap of 0 as a cap, so the card shows the month rather than asking for one", async () => {
+    renderOverview({
+      "GET /api/v1/auth/me": { status: 200, body: meBody() },
+      "GET /api/v1/accounts": { status: 200, body: { accounts: [], summary: summaryBody(0) } },
+      [`GET /api/v1/budgets/${MONTH}`]: {
+        status: 200,
+        body: budgetBody({
+          categories: [
+            { categoryId: "cat-food", name: "Food", archived: false, capMinor: 0, hasCap: true, spentMinor: 0, over: false },
+          ],
+        }),
+      },
+      "GET /api/v1/goals": { status: 200, body: goalsBody() },
+      "GET /api/v1/bills": { status: 200, body: billsBody() },
+      "GET /api/v1/retros": { status: 200, body: retrosBody() },
+      [`GET /api/v1/marriage/vision?year=${YEAR}`]: { status: 200, body: { vision: visionBody() } },
+    });
+
+    expect(await screen.findByText("62% used")).toBeInTheDocument();
+    expect(screen.queryByText("No caps set yet")).not.toBeInTheDocument();
+  });
+
+  it("does not tick the budget step for a month whose budget has no caps", async () => {
+    renderOverview({
+      "GET /api/v1/auth/me": { status: 200, body: meBody() },
+      "GET /api/v1/accounts": { status: 200, body: { accounts: [], summary: summaryBody(0) } },
+      [`GET /api/v1/budgets/${MONTH}`]: {
+        status: 200,
+        body: budgetBody({
+          budget: { expectedIncomeMinor: 500000, lines: [] },
+          categories: [],
+          budgetedMinor: 0,
+          spentMinor: 0,
+          percentUsed: 0,
+          percentOk: false,
+        }),
+      },
+      "GET /api/v1/goals": { status: 200, body: goalsBody() },
+      "GET /api/v1/bills": { status: 200, body: billsBody() },
+      "GET /api/v1/retros": { status: 200, body: retrosBody() },
+      [`GET /api/v1/marriage/vision?year=${YEAR}`]: { status: 200, body: { vision: visionBody() } },
+    });
+
+    expect(await screen.findByText("Finish setting up")).toBeInTheDocument();
+    expect(screen.getByText("1 of 4 done")).toBeInTheDocument();
+    const [, budgetStep] = screen.getAllByRole("link", { name: "Set up" });
+    expect(budgetStep).toHaveAttribute("href", "/money/budget");
+  });
+
   it("shows a fresh household what is left to set up", async () => {
     renderOverview({
       "GET /api/v1/auth/me": { status: 200, body: meBody() },
       "GET /api/v1/accounts": { status: 200, body: { accounts: [], summary: summaryBody(0) } },
       [`GET /api/v1/budgets/${MONTH}`]: {
         status: 200,
-        body: budgetBody({ budget: null, budgetedMinor: 0, spentMinor: 0, percentUsed: 0 }),
+        body: budgetBody({ budget: null, categories: [], budgetedMinor: 0, spentMinor: 0, percentUsed: 0 }),
       },
       "GET /api/v1/goals": { status: 200, body: goalsBody() },
       "GET /api/v1/bills": { status: 200, body: billsBody() },
