@@ -1107,6 +1107,19 @@ func TestBudgetMonthTellsNoCapFromACapOfZero(t *testing.T) {
 	}
 }
 
+// TestBudgetMonthReportsAFailedLookForAMonthToCopy: only "there is none" may
+// be answered as a month with nothing to copy. A broken read is an error.
+func TestBudgetMonthReportsAFailedLookForAMonthToCopy(t *testing.T) {
+	f := newBudgetFixture(t)
+	broken := errors.New("connection reset")
+	f.budgets.latestWithCapsErr = broken
+
+	july := julyMonth()
+	if _, err := f.svc.Month(context.Background(), "house-1", july, july.AddDate(0, 0, 17)); !errors.Is(err, broken) {
+		t.Fatalf("Month: err = %v, want the failed read's own error", err)
+	}
+}
+
 // TestBudgetMonthOffersTheLatestMonthWithCaps: an unbudgeted month names the
 // latest earlier month that holds a cap, skipping a month with income only.
 // Once the month has a line of its own there is nothing to offer.

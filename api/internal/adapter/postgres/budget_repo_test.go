@@ -752,15 +752,23 @@ func TestBudgetMergeKeepsWhatItDoesNotName(t *testing.T) {
 	assertCaps(t, step, got.Lines, map[string]int64{groceries: 90000})
 	assertIncome(t, step, got.ExpectedIncome, 650000)
 
+	// 0 means "spend nothing here". It is a cap, so it needs a line of its own.
+	step = "set a transport cap of 0"
+	got = merge(step, usecase.BudgetMerge{
+		SetCaps: []domain.BudgetLine{{CategoryID: transport, Cap: moneyOf(0)}},
+	})
+	assertCaps(t, step, got.Lines, map[string]int64{groceries: 90000, transport: 0})
+	assertIncome(t, step, got.ExpectedIncome, 650000)
+
 	step = "clear the income"
 	got = merge(step, usecase.BudgetMerge{ClearIncome: true})
-	assertCaps(t, step, got.Lines, map[string]int64{groceries: 90000})
+	assertCaps(t, step, got.Lines, map[string]int64{groceries: 90000, transport: 0})
 	assertIncome(t, step, got.ExpectedIncome, -1)
 
 	step = "set the income"
 	newIncome := moneyOf(700000)
 	got = merge(step, usecase.BudgetMerge{SetIncome: &newIncome})
-	assertCaps(t, step, got.Lines, map[string]int64{groceries: 90000})
+	assertCaps(t, step, got.Lines, map[string]int64{groceries: 90000, transport: 0})
 	assertIncome(t, step, got.ExpectedIncome, 700000)
 }
 

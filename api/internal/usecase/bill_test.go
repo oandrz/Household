@@ -1207,8 +1207,8 @@ func TestUpdateValidatesTheCategory(t *testing.T) {
 }
 
 // TestBillKeepsItsArchivedCategoryWhenEdited: archiving a category must not
-// lock the bills that already use it. Only CHOOSING an archived category is
-// refused.
+// lock the bills that already use it. Choosing an archived category, or
+// keeping one that is not for expenses, is still refused.
 func TestBillKeepsItsArchivedCategoryWhenEdited(t *testing.T) {
 	ctx := context.Background()
 	today := day("2026-08-09")
@@ -1246,6 +1246,19 @@ func TestBillKeepsItsArchivedCategoryWhenEdited(t *testing.T) {
 		_, svc := setup()
 		other := "cat-dining"
 		_, err := svc.Update(ctx, "h1", "bill-1", usecase.BillPatch{CategoryID: &other}, today)
+		if !errors.Is(err, domain.ErrCategoryKindMismatch) {
+			t.Fatalf("err = %v, want domain.ErrCategoryKindMismatch", err)
+		}
+	})
+
+	t.Run("resending an income category the bill already has is refused", func(t *testing.T) {
+		stored := bill("SP utilities", "2026-08-08", 14230)
+		stored.Bill.CategoryID = "cat-salary"
+		repo := &fakeBillRepo{}
+		repo.add(stored)
+		svc := newBillService(t, repo, withArchivedCategory("cat-salary"))
+		same := "cat-salary"
+		_, err := svc.Update(ctx, "h1", "bill-1", usecase.BillPatch{CategoryID: &same}, today)
 		if !errors.Is(err, domain.ErrCategoryKindMismatch) {
 			t.Fatalf("err = %v, want domain.ErrCategoryKindMismatch", err)
 		}
