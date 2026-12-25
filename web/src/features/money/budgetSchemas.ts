@@ -105,6 +105,9 @@ export const budgetMonthResponseSchema = z.object({
   // Expense spend saved with no category. The categories' spentMinor plus
   // this equals spentMinor; it has no cap and is not part of budgetedMinor.
   uncategorisedSpentMinor: z.number().int(),
+  // How many expenses that is, and those with no exchange rate as well: they
+  // add nothing to the amount above, but still need a category.
+  uncategorisedCount: z.number().int(),
   // Task 9's rollover stamp: nullable, not optional -- both are Go pointer
   // fields with no `omitempty` (budget_handlers.go's own comment), so they
   // always serialise, `null` until POST .../rollover succeeds for this

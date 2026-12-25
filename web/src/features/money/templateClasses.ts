@@ -1,5 +1,5 @@
-// Class strings shared by the Templates dialog's files. In a plain .ts file
-// because eslint's react-refresh rule refuses a non-component export from a
+// Class strings for the buttons of the Templates dialog, and of everything else
+// in Budget that has the same ones. In a plain .ts file because eslint's react-refresh rule refuses a non-component export from a
 // component file.
 
 const BUTTON =

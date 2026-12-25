@@ -75,6 +75,12 @@ type BudgetMonthView struct {
 	// when there is none.
 	UncategorisedSpent domain.Money
 
+	// UncategorisedCount is how many of the month's expenses have no
+	// category. A count beside the amount, because the amount cannot say
+	// that none are left: an expense with no exchange rate adds nothing to
+	// it, yet still needs a category, so it is counted here.
+	UncategorisedCount int
+
 	// RolledOverAt and RolloverGoalID mirror domain.Budget's own rollover
 	// stamp, read out to the top level so callers need not reach through
 	// the nilable Budget pointer above -- nil/"" says "never budgeted" as
@@ -265,6 +271,7 @@ func (s *BudgetService) Month(ctx context.Context, householdID string, month, to
 		Budget:              budget,
 		Categories:          categoryViews,
 		UncategorisedSpent:  tally.uncategorised,
+		UncategorisedCount:  tally.uncategorisedCount,
 		Budgeted:            budgeted,
 		Spent:               tally.spent,
 		Remaining:           remaining,
@@ -310,7 +317,9 @@ type spendTally struct {
 	spent         domain.Money
 	byCategory    map[string]domain.Money
 	uncategorised domain.Money
-	byPerson      map[string]domain.Money
+	// Also counts what is in excluded: see BudgetMonthView.UncategorisedCount.
+	uncategorisedCount int
+	byPerson           map[string]domain.Money
 	// personOrder keeps ByPerson deterministic: real members in
 	// first-appearance order (MonthTotals' own stable order), with "" always
 	// appended last after tallySpend's loop -- ranging over byPerson
@@ -340,6 +349,11 @@ func (s *BudgetService) tallySpend(ctx context.Context, views []TransactionView,
 		// income transaction added there must never move Spent.
 		if t.Kind != domain.TransactionExpense {
 			continue
+		}
+		// Before the rate is looked up: an expense that cannot be converted
+		// is left out of every sum below, but it still needs a category.
+		if t.CategoryID == "" {
+			tally.uncategorisedCount++
 		}
 
 		inPrimary, hasRate, err := conv.TryConvert(ctx, t.Amount)

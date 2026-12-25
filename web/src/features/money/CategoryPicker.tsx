@@ -23,6 +23,9 @@ type CategoryPickerProps = {
   noneLabel?: string;
   // true while the form saves the choice, which cannot be changed until then.
   isSaving?: boolean;
+  // The id of something else on the form that is about this field, such as why
+  // it was not saved. Read out with the field, after its own message.
+  describedById?: string;
   // true while creating or restoring. The form must not be saved meanwhile:
   // it would go without the category the person just asked for.
   onBusyChange?(busy: boolean): void;
@@ -45,7 +48,16 @@ function clashMessage(action: PickerAction): string | null {
   return action?.kind === "clash" ? COPY.nameClash(action.category.name, action.category.kind) : null;
 }
 
-function CategoryCombobox({ id, kind, value, onChange, noneLabel, isSaving = false, onBusyChange }: CategoryPickerProps) {
+function CategoryCombobox({
+  id,
+  kind,
+  value,
+  onChange,
+  noneLabel,
+  isSaving = false,
+  describedById,
+  onBusyChange,
+}: CategoryPickerProps) {
   const roster = useAllCategories();
   const writes = useCategoryWrites();
 
@@ -348,7 +360,7 @@ function CategoryCombobox({ id, kind, value, onChange, noneLabel, isSaving = fal
         aria-expanded={isListShown}
         aria-controls={isListShown ? listId : undefined}
         aria-activedescendant={activeRowId}
-        aria-describedby={message ? messageId : undefined}
+        aria-describedby={[message && messageId, describedById].filter(Boolean).join(" ") || undefined}
         aria-busy={isLocked || undefined}
         // readOnly rather than disabled, which would throw focus out of the
         // field while the category is being created or the choice saved.

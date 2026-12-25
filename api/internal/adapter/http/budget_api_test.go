@@ -355,6 +355,52 @@ func TestBudgetMonthReportsUncategorisedSpend(t *testing.T) {
 	}
 }
 
+// TestBudgetMonthCountsAnUncategorisedExpenseWithNoRate: the test env's rate
+// provider knows SGD and IDR only, so a USD expense adds nothing to
+// uncategorisedSpentMinor. uncategorisedCount is how the screen still learns
+// of it, from both routes that answer with the whole month.
+func TestBudgetMonthCountsAnUncategorisedExpenseWithNoRate(t *testing.T) {
+	env := newTestEnv(t)
+	session, csrf := env.signIn(t, env.ownerEmail, env.ownerPassword)
+	today := time.Now().UTC()
+
+	check := func(when string, rec *httptest.ResponseRecorder, wantCount int) {
+		t.Helper()
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s: status = %d, want 200 (body = %s)", when, rec.Code, rec.Body.String())
+		}
+		var body struct {
+			UncategorisedCount      *int  `json:"uncategorisedCount"`
+			UncategorisedSpentMinor int64 `json:"uncategorisedSpentMinor"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+			t.Fatalf("%s: decode: %v (body = %s)", when, err, rec.Body.String())
+		}
+		if body.UncategorisedCount == nil {
+			t.Fatalf("%s: uncategorisedCount missing from the body: %s", when, rec.Body.String())
+		}
+		if *body.UncategorisedCount != wantCount || body.UncategorisedSpentMinor != 0 {
+			t.Fatalf("%s: uncategorisedCount = %d, uncategorisedSpentMinor = %d; want %d and 0",
+				when, *body.UncategorisedCount, body.UncategorisedSpentMinor, wantCount)
+		}
+	}
+
+	check("before", env.authedGet(t, monthPath(today), session), 0)
+
+	usdAccount := env.mustCreateAccountWithCurrency(t, session, csrf, "USD")
+	rec := env.authed(t, http.MethodPost, "/api/v1/transactions", map[string]any{
+		"kind": "expense", "occurredOn": today.Format("2006-01-02"), "description": "Hotel",
+		"fromAccountId": usdAccount, "amountMinor": 12050,
+	}, session, csrf)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create expense: status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+
+	check("GET", env.authedGet(t, monthPath(today), session), 1)
+	check("PATCH", env.authed(t, http.MethodPatch, monthPath(today),
+		map[string]any{"expectedIncomeMinor": 500_000}, session, csrf), 1)
+}
+
 // budgetBody is the shared decode shape for both GET and PUT budget
 // responses -- toBudgetDTO in budget_handlers.go produces the same
 // "budget": {...} shape from either endpoint, so one struct reads both.

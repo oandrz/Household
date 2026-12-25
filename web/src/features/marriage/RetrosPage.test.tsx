@@ -68,6 +68,7 @@ const NO_BUDGET_FOR = (month: string) => ({
   excludedNoRate: 0,
   overCount: 0,
   copyableMonth: null,
+  uncategorisedCount: 0,
   uncategorisedSpentMinor: 0,
   rolledOverAt: null,
   rolloverGoalId: null,

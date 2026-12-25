@@ -58,7 +58,7 @@ export function BudgetSheet({ data, symbol, suggestions, merge }: BudgetSheetPro
     if (!isInMonth(line)) focusWhenShown(ARCHIVED_TOGGLE_ID, categoryRowId(line.categoryId));
   }
 
-  const hasUncategorised = data.uncategorisedSpentMinor > 0;
+  const hasUncategorised = data.uncategorisedCount > 0;
   // The month being sorted, not just "open": the browser's Back works while the
   // dialog is up. It closes on another month, and coming back must not open it.
   const [sortingMonth, setSortingMonth] = useState<string | null>(null);

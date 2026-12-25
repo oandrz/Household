@@ -43,6 +43,7 @@ function july(categories: Line[], overrides: Partial<BudgetMonthResponse> = {}):
     excludedNoRate: 0,
     overCount: 0,
     copyableMonth: null,
+    uncategorisedCount: 0,
     uncategorisedSpentMinor: 0,
     rolledOverAt: null,
     rolloverGoalId: null,
@@ -168,6 +169,7 @@ describe("a row", () => {
   it("adds up to Spent together with the others and Uncategorised", async () => {
     await renderSheet(
       july([GROCERIES, DINING, PETS, line("cat-gym", "Old gym", { archived: true, spentMinor: 19350 })], {
+        uncategorisedCount: 1,
         uncategorisedSpentMinor: 100,
         spentMinor: 90650,
       }),
@@ -178,10 +180,18 @@ describe("a row", () => {
   });
 
   it("shows Uncategorised spending with no cap, and only a way to sort it", async () => {
-    await renderSheet([july([GROCERIES], { uncategorisedSpentMinor: 100 })]);
+    await renderSheet([july([GROCERIES], { uncategorisedCount: 1, uncategorisedSpentMinor: 100 })]);
     expect(within(row("Uncategorised")).getByTestId("budget-category-spent")).toHaveTextContent("S$1.00");
     expect(within(row("Uncategorised")).queryByRole("textbox")).not.toBeInTheDocument();
     expect(within(row("Uncategorised")).getByRole("button")).toHaveTextContent("Sort these");
+  });
+
+  // An expense with no exchange rate adds nothing to Spent, and still needs a
+  // category.
+  it("shows Uncategorised with nothing spent when none of it could be converted", async () => {
+    await renderSheet(july([GROCERIES], { uncategorisedCount: 1 }));
+    expect(within(row("Uncategorised")).getByTestId("budget-category-spent")).toHaveTextContent("S$0.00");
+    expect(within(row("Uncategorised")).getByRole("button", { name: "Sort these" })).toBeInTheDocument();
   });
 
   it("has no Uncategorised row when everything has a category", async () => {
@@ -216,7 +226,7 @@ describe("Sort these", () => {
       nextCursor: null,
       summary: { currency: "SGD", month: "2026-07", count: 1, spentMinor: 100, excludedNoRate: [] },
     });
-  const BEFORE = july([GROCERIES], { uncategorisedSpentMinor: 100 });
+  const BEFORE = july([GROCERIES], { uncategorisedCount: 1, uncategorisedSpentMinor: 100 });
   const AFTER = july([{ ...GROCERIES, spentMinor: 31100 }]);
   const ROUTES = {
     "GET /api/v1/currencies": ok({ currencies: [] }),
@@ -264,6 +274,16 @@ describe("Sort these", () => {
     await act(async () => release());
     await waitFor(() => expect(sortButton()).not.toBeInTheDocument());
     await waitFor(() => expect(button("+ New category")).toHaveFocus());
+  });
+
+  it("stays when what is left could not be converted", async () => {
+    await renderSheet([BEFORE, { ...AFTER, uncategorisedCount: 1 }], ROUTES);
+    open();
+    await sortCoffee();
+    await waitFor(() => expect(spentOn("Groceries")).toHaveTextContent("S$311.00"));
+    expect(spentOn("Uncategorised")).toHaveTextContent("S$0.00");
+    fireEvent.click(button("Close"));
+    await waitFor(() => expect(button("Sort these")).toHaveFocus());
   });
 
   // Safari does not give focus to a button that is pressed.

@@ -41,8 +41,8 @@ export function SortUncategorisedModal({ month, onClose }: { month: string; onCl
 
   return (
     <Modal open onClose={onClose} title={COPY.title(monthLabel(month))} closeButtonRef={focus.closeButton}>
-      {/* Always there, because a screen reader only reads out a change to a
-          status it already knows. */}
+      {/* Always there, as in each row, because a screen reader only reads out
+          a change to a status it already knows. */}
       <p role="status" className="text-[13px] text-muted">
         {statusText(status)}
       </p>
@@ -59,7 +59,7 @@ export function SortUncategorisedModal({ month, onClose }: { month: string; onCl
                   key={row.expense.id}
                   row={row}
                   onPick={(categoryId) => void sorting.pick(row.expense.id, categoryId)}
-                  onRefresh={sorting.refresh}
+                  onRefresh={() => void sorting.refreshFrom(row.expense.id)}
                   onFocus={() => focus.handleRowFocus(row.expense.id)}
                 />
               ))}
@@ -90,7 +90,7 @@ export function SortUncategorisedModal({ month, onClose }: { month: string; onCl
 }
 
 function ExpenseRow({
-  row: { expense, choice },
+  row: { expense, choice, refresh },
   onPick,
   onRefresh,
   onFocus,
@@ -106,7 +106,9 @@ function ExpenseRow({
   const amount = formatMoney(amountMinor, currency, symbol);
   const date = monthDayLabel(expense.occurredOn);
   const fieldId = sortFieldId(expense.id);
+  const reasonId = `${fieldId}-refused`;
   const isSaving = choice?.kind === "saving";
+  const progress = isSaving ? COPY.saving : refresh === "running" ? COPY.refreshing : null;
 
   return (
     // relative, so the hidden label stays inside its own row.
@@ -127,20 +129,22 @@ function ExpenseRow({
       <label htmlFor={fieldId} className="sr-only">
         {COPY.categoryFor(expense.description, date, amount)}
       </label>
-      <CategoryPicker
-        id={fieldId}
-        kind="expense"
-        value={isSaving ? choice.categoryId : ""}
-        onChange={onPick}
-        isSaving={isSaving}
-      />
-      {isSaving && (
-        <p role="status" className="text-xs text-muted">
-          {COPY.saving}
+      {/* One box, so that a status with nothing to say leaves no gap. */}
+      <div>
+        <CategoryPicker
+          id={fieldId}
+          kind="expense"
+          value={isSaving ? choice.categoryId : ""}
+          onChange={onPick}
+          isSaving={isSaving}
+          describedById={choice?.kind === "refused" ? reasonId : undefined}
+        />
+        <p role="status" className={`text-xs text-muted ${progress ? "mt-1.5" : ""}`}>
+          {progress}
         </p>
-      )}
+      </div>
       {choice?.kind === "refused" && (
-        <p role="alert" className="break-words text-xs leading-snug text-danger">
+        <p id={reasonId} role="alert" className="break-words text-xs leading-snug text-danger">
           {choice.reason}
         </p>
       )}
@@ -148,6 +152,11 @@ function ExpenseRow({
         <button type="button" onClick={onRefresh} className={`${TEMPLATE_BUTTON_CLASS} self-start`}>
           {COPY.refreshList}
         </button>
+      )}
+      {refresh === "failed" && (
+        <p role="alert" className="text-xs text-danger">
+          {COPY.refreshError}
+        </p>
       )}
     </li>
   );

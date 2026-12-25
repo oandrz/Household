@@ -387,6 +387,36 @@ func TestBudgetMonthCategoryRowsPlusUncategorisedEqualSpent(t *testing.T) {
 	}
 }
 
+// TestBudgetMonthCountsUncategorisedExpensesWithNoRate: an expense that cannot
+// be converted adds nothing to UncategorisedSpent, but it still needs a
+// category, and the count is all that tells the screen it is there.
+func TestBudgetMonthCountsUncategorisedExpensesWithNoRate(t *testing.T) {
+	f := newBudgetFixture(t)
+	july := julyMonth()
+
+	f.addExpense("tx-rate", "", "", july.AddDate(0, 0, 3), 100, "SGD")
+	// USD: the FX double only knows SGD<->IDR, so these have no rate.
+	f.addExpense("tx-no-rate", "", "", july.AddDate(0, 0, 4), 3999, "USD")
+	f.addExpense("tx-no-rate-categorised", "cat-groceries", "", july.AddDate(0, 0, 5), 3999, "USD")
+	f.addExpense("tx-categorised", "cat-groceries", "", july.AddDate(0, 0, 6), 500, "SGD")
+	f.transactions.transactions = append(f.transactions.transactions, domain.Transaction{
+		ID: "tx-income", HouseholdID: "house-1", Kind: domain.TransactionIncome,
+		OccurredOn: july.AddDate(0, 0, 7), Description: "Refund", ToAccountID: "acc-1",
+		Amount: domain.Money{Amount: 700, Currency: "SGD"},
+	})
+
+	got, err := f.svc.Month(context.Background(), "house-1", july, july.AddDate(0, 0, 17))
+	if err != nil {
+		t.Fatalf("month: %v", err)
+	}
+	if got.UncategorisedCount != 2 {
+		t.Fatalf("uncategorisedCount = %d, want 2: the one with a rate and the one without", got.UncategorisedCount)
+	}
+	if got.UncategorisedSpent.Amount != 100 {
+		t.Fatalf("uncategorisedSpent = %d, want 100: no rate, no figure", got.UncategorisedSpent.Amount)
+	}
+}
+
 // TestBudgetMonthArchivedCategorySpendStillHasARow: spend in a category
 // archived since, with no cap line this month, still lands in that
 // category's own row -- never in the uncategorised figure, and never

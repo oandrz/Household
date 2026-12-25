@@ -173,6 +173,8 @@ export const BUDGET_COPY = {
     saveError: "Something went wrong. Please try again.",
     noLongerThere: "This expense is no longer there. It may have been deleted on another device.",
     refreshList: "Refresh the list",
+    refreshing: "Refreshing…",
+    refreshError: "Couldn't refresh the list. Please try again.",
   },
 
   // The ways to start a month that has no caps yet.

@@ -101,6 +101,11 @@ type budgetMonthResponse struct {
 	// is none, never omitted.
 	UncategorisedSpentMinor int64 `json:"uncategorisedSpentMinor"`
 
+	// UncategorisedCount is how many expenses have no category, including
+	// those with no exchange rate, which uncategorisedSpentMinor cannot
+	// show. The Budget screen offers to sort them while it is above 0.
+	UncategorisedCount int `json:"uncategorisedCount"`
+
 	// RolledOverAt and RolloverGoalID tell the Budget screen a month was
 	// already rolled over, without a second request: both nil until POST
 	// .../rollover succeeds, then populated together -- never one without
@@ -395,6 +400,7 @@ func toBudgetMonthResponse(view usecase.BudgetMonthView) budgetMonthResponse {
 		RolloverAmountMinor: view.RolloverAmountMinor,
 
 		UncategorisedSpentMinor: view.UncategorisedSpent.Amount,
+		UncategorisedCount:      view.UncategorisedCount,
 	}
 	if view.Budget != nil {
 		dto := toBudgetDTO(*view.Budget)

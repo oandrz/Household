@@ -236,9 +236,13 @@ describe("picking a category", () => {
     const release = server.hold("PATCH /api/v1/transactions/tx-coffee");
     openDialog();
     await listed("Coffee", "Bread");
+    // There before it has anything to say: a screen reader only reads out a
+    // change to a status it already knows.
+    const status = within(row("Coffee")).getByRole("status");
+    expect(status).toBeEmptyDOMElement();
     pick("Coffee", "Groceries");
 
-    expect(row("Coffee")).toHaveTextContent("Saving…");
+    expect(status).toHaveTextContent("Saving…");
     expect(picker("Coffee")).toHaveValue("Groceries");
     expect(picker("Coffee")).toHaveAttribute("readonly");
     fireEvent.click(picker("Coffee"));
@@ -279,6 +283,9 @@ describe("picking a category", () => {
     pick("Coffee", "Groceries");
     expect(await within(row("Coffee")).findByRole("alert")).toHaveTextContent("That category is archived.");
     expect(picker("Coffee")).toHaveValue("");
+    // Read out again to anyone who comes back to the field.
+    expect(picker("Coffee")).toHaveAccessibleDescription("That category is archived.");
+    expect(picker("Bread")).not.toHaveAttribute("aria-describedby");
 
     pick("Bread", "Groceries");
     await listed("Coffee");
@@ -301,6 +308,65 @@ describe("picking a category", () => {
     fireEvent.click(button("Refresh the list"));
     await listed("Bread");
     expect(picker("Bread")).toHaveFocus();
+  });
+
+  it("says that the list is being refreshed, and when that fails", async () => {
+    const server = startServer(named("Coffee", "Bread"));
+    openDialog();
+    await listed("Coffee", "Bread");
+    server.remove("Coffee");
+    server.refuse("PATCH /api/v1/transactions/tx-coffee", 404, "That could not be found.");
+    pick("Coffee", "Groceries");
+    await within(row("Coffee")).findByRole("alert");
+
+    server.refuse("GET /api/v1/transactions?", 500, "Broken.");
+    const release = server.hold("GET /api/v1/transactions?");
+    const readsBefore = server.sent.length;
+    fireEvent.click(button("Refresh the list"));
+    expect(within(row("Coffee")).getByRole("status")).toHaveTextContent("Refreshing…");
+    fireEvent.click(button("Refresh the list"));
+    await release();
+    expect(await screen.findByText("Couldn't refresh the list. Please try again.")).toHaveAttribute("role", "alert");
+    expect(within(row("Coffee")).getByRole("status")).toBeEmptyDOMElement();
+    expect(server.sent.length - readsBefore).toBe(1);
+
+    server.accept("GET /api/v1/transactions?");
+    fireEvent.click(button("Refresh the list"));
+    expect(screen.queryByText("Couldn't refresh the list. Please try again.")).not.toBeInTheDocument();
+    await listed("Bread");
+  });
+
+  // A read that was already out can be from before the expense was deleted.
+  it("refreshes with a read of its own when another one is out", async () => {
+    const server = startServer(named("Coffee", "Bread", "Milk"), 2);
+    openDialog();
+    await listed("Coffee", "Bread");
+    server.refuse("PATCH /api/v1/transactions/tx-coffee", 404, "That could not be found.");
+    pick("Coffee", "Groceries");
+    await within(row("Coffee")).findByRole("alert");
+    const release = server.hold("cursor=");
+    fireEvent.click(button("Load more"));
+    server.remove("Coffee");
+    fireEvent.click(button("Refresh the list"));
+    await release();
+    await listed("Bread", "Milk");
+  });
+
+  it("does not let Load more drop a refresh that is under way", async () => {
+    const server = startServer(named("Coffee", "Bread", "Milk", "Rice"), 2);
+    openDialog();
+    await listed("Coffee", "Bread");
+    server.remove("Coffee");
+    server.refuse("PATCH /api/v1/transactions/tx-coffee", 404, "That could not be found.");
+    pick("Coffee", "Groceries");
+    await within(row("Coffee")).findByRole("alert");
+    const release = server.hold("GET /api/v1/transactions?");
+    fireEvent.click(button("Refresh the list"));
+    fireEvent.click(button("Loading…"));
+    await release();
+    await listed("Bread", "Milk");
+    fireEvent.click(button("Load more"));
+    await listed("Bread", "Milk", "Rice");
   });
 
   it("creates a category from a row, then saves the row with it", async () => {

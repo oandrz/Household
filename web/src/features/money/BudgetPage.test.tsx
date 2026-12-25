@@ -79,6 +79,7 @@ function budgetFixture(overrides: Partial<BudgetMonthResponse> = {}): BudgetMont
     excludedNoRate: 0,
     overCount: 1,
     copyableMonth: null,
+    uncategorisedCount: 0,
     uncategorisedSpentMinor: 0,
     rolledOverAt: null,
     rolloverGoalId: null,
