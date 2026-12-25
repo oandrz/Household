@@ -197,6 +197,9 @@ RETURNING id;
 -- query per combination -- thirty-two hand-written variants would drift,
 -- and a concatenated string would be an injection surface.
 --
+-- uncategorised is a plain boolean, not a narg: false means "no filter",
+-- so there is no NULL to confuse with an unreadable id.
+--
 -- The account filter matches EITHER side: a transfer belongs in the ledger
 -- of both accounts it touches.
 --
@@ -227,6 +230,7 @@ WHERE t.household_id = $1
        OR t.from_account_id = sqlc.narg('account_id')::uuid
        OR t.to_account_id   = sqlc.narg('account_id')::uuid)
   AND (sqlc.narg('category_id')::uuid IS NULL OR t.category_id = sqlc.narg('category_id')::uuid)
+  AND (NOT sqlc.arg('uncategorised')::boolean OR t.category_id IS NULL)
   AND (sqlc.narg('paid_by')::uuid IS NULL OR t.paid_by_membership_id = sqlc.narg('paid_by')::uuid)
   AND (sqlc.narg('month_start')::date IS NULL
        OR (t.occurred_on >= sqlc.narg('month_start')::date

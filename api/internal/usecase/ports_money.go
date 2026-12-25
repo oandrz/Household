@@ -153,6 +153,12 @@ type TransactionView struct {
 // from_account_id would hide money arriving in the selected account, half
 // of what the caller is looking for.
 //
+// Uncategorised keeps only transactions with no category, which is how a
+// caller finds spending that still needs filing. It is a separate flag
+// because CategoryID's "" already means "no filtering"; the two are not
+// meant to be combined, and combining them matches nothing. Pair it with
+// Kind: "expense", since a transfer never has a category.
+//
 // Paging is keyset, not offset: CursorDate and CursorID are the previous
 // page's last row, and the query asks for rows ordered after that pair.
 // Offset paging shifts every later row when a transaction is added
@@ -161,6 +167,7 @@ type TransactionFilter struct {
 	Kind               string
 	AccountID          string
 	CategoryID         string
+	Uncategorised      bool
 	PaidByMembershipID string
 	// Month is any instant inside the calendar month to list. Zero means
 	// every month, but the HTTP adapter never sends zero by default: an
