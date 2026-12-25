@@ -394,6 +394,24 @@ describe("TransactionModal", () => {
     expect(onSubmit.mock.calls[0][0].categoryId).toBe("cat-pets");
   });
 
+  it("holds back the press of Save that would drop a typed category name", async () => {
+    const { onSubmit, onClose } = renderModal();
+    fireEvent.change(screen.getByLabelText(/description/i), { target: { value: "Kibble" } });
+    fireEvent.change(screen.getByLabelText("Amount"), { target: { value: "20.00" } });
+    fireEvent.click(screen.getByLabelText(/category/i));
+    await screen.findByRole("option", { name: "Groceries" });
+    fireEvent.change(screen.getByLabelText(/category/i), { target: { value: "pet foo" } });
+
+    fireEvent.click(screen.getByRole("button", { name: /save transaction/i }));
+    expect(screen.getByRole("alert")).toHaveTextContent('"pet foo" was not saved as a category.');
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: /save transaction/i }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(onSubmit.mock.calls[0][0].categoryId).toBeNull();
+  });
+
   it("does not pick an expense category that finishes being created after switching to Income", async () => {
     const pets = { id: "cat-pets", name: "Pet food", kind: "expense" as const, archived: false };
     renderModal();

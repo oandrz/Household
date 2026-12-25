@@ -301,6 +301,24 @@ describe("BillModal", () => {
     expect(patchBody).not.toHaveProperty("categoryId");
   });
 
+  it("holds back the press of Save that would drop a typed category name", async () => {
+    const bill = billFixture();
+    const { fetchMock, onSaved } = renderModal(
+      { mode: "edit", bill },
+      { [`PATCH /api/v1/bills/${bill.id}`]: { status: 200, body: { bill } } },
+    );
+    fireEvent.click(await screen.findByLabelText("Category"));
+    await screen.findByRole("option", { name: "Utilities" });
+    fireEvent.change(screen.getByLabelText("Category"), { target: { value: "pet foo" } });
+
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(screen.getByRole("alert")).toHaveTextContent('"pet foo" was not saved as a category.');
+    expect(mutatingCalls(fetchMock)).toEqual([]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+  });
+
   it("still names the bill's category after it has been archived", async () => {
     renderModal({ mode: "edit", bill: billFixture({ categoryId: "cat-3", categoryName: "Old phone" }) });
 

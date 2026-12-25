@@ -177,6 +177,7 @@ export const BUDGET_COPY = {
     archivedName: (name: string) => `${name} (archived)`,
     nameClash: (name: string, kind: "expense" | "income") =>
       `"${name}" is already an ${kind} category. Choose another name.`,
+    notSaved: (text: string) => `"${text}" was not saved as a category. Open the list to pick it or create it.`,
     loadError: "Couldn't load your categories.",
     saveError: "Something went wrong. Please try again.",
   },

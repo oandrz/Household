@@ -5,6 +5,7 @@
 // arrow keys move an "active" row that aria-activedescendant names, and Enter
 // picks it.
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { apiErrorMessage } from "../../api/errorMessage";
 import { MAX_NAME_LENGTH } from "../../api/textLimits";
 import { FIELD_CONTROL_CLASS } from "../../components/fieldClasses";
@@ -52,15 +53,17 @@ function CategoryCombobox({ id, kind, value, onChange, noneLabel, onBusyChange }
   // The row the arrow keys moved to. Held by key, not position, so a list
   // that reloads while open cannot put Enter on a different category.
   const [movedToKey, setMovedToKey] = useState<string | null>(null);
-  const [writeError, setWriteError] = useState<string | null>(null);
+  // Why the last attempt did not pick a category: the server refused it, or
+  // the field was left with a name that is not one.
+  const [notice, setNotice] = useState<string | null>(null);
   const [isBusy, setIsBusy] = useState(false);
 
   // A ref beside isBusy because a second Enter can arrive before React has
   // re-rendered with the state the first one set.
   const isWriting = useRef(false);
   const isMounted = useRef(true);
-  // True from a mouse press outside the field until its release.
-  const isPressingElsewhere = useRef(false);
+  // What a mouse press outside the field landed on, until its release.
+  const pressedElsewhere = useRef<EventTarget | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
 
@@ -68,19 +71,26 @@ function CategoryCombobox({ id, kind, value, onChange, noneLabel, onBusyChange }
   const typed = draft ?? "";
   const { options, action } = matchCategories(roster.data ?? [], kind, typed);
   const rows = isOpen && roster.data ? buildRows() : [];
-  const activeRow =
-    rows.find((row) => row.key === movedToKey) ?? rows.find((row) => row.key === options[0]?.id) ?? rows[0];
+  const activeRow = rows.find((row) => row.key === movedToKey) ?? startingRow();
   const isListShown = rows.length > 0;
 
   const selected = roster.data?.find((c) => c.id === value);
   const selectedName = selected ? (selected.archived ? COPY.archivedName(selected.name) : selected.name) : "";
   const loadError = roster.isError ? COPY.loadError : null;
-  const message = writeError ?? loadError ?? (isOpen ? clashMessage(action) : null);
+  const message = notice ?? loadError ?? (isOpen ? clashMessage(action) : null);
 
   const listId = `${id}-list`;
   const messageId = `${id}-message`;
   const rowId = (row: Row) => `${id}-option-${row.key}`;
   const activeRowId = activeRow ? rowId(activeRow) : undefined;
+
+  // With nothing typed, the row of the current choice, so that opening the
+  // list and pressing Enter changes nothing. An archived choice has no row,
+  // and then no row is active. Once something is typed, the first match.
+  function startingRow(): Row | undefined {
+    if (typed.trim() === "") return rows.find((row) => row.key === (value || "none"));
+    return rows[0];
+  }
 
   function buildRows(): Row[] {
     const found = options.map((c) => ({ key: c.id, label: c.name, pick: () => choose(c.id) }));
@@ -105,10 +115,10 @@ function CategoryCombobox({ id, kind, value, onChange, noneLabel, onBusyChange }
   function open(text: string) {
     // A press can outlive the list it started on, and its release then goes
     // unseen.
-    isPressingElsewhere.current = false;
+    pressedElsewhere.current = null;
     setDraft(text);
     setMovedToKey(null);
-    setWriteError(null);
+    setNotice(null);
   }
 
   function close() {
@@ -126,13 +136,13 @@ function CategoryCombobox({ id, kind, value, onChange, noneLabel, onBusyChange }
     if (isWriting.current) return;
     isWriting.current = true;
     setIsBusy(true);
-    setWriteError(null);
+    setNotice(null);
     onBusyChange?.(true);
     try {
       const categoryId = await write();
       if (isMounted.current) choose(categoryId);
     } catch (err) {
-      setWriteError(apiErrorMessage(err, COPY.saveError));
+      setNotice(apiErrorMessage(err, COPY.saveError));
     } finally {
       isWriting.current = false;
       setIsBusy(false);
@@ -141,9 +151,10 @@ function CategoryCombobox({ id, kind, value, onChange, noneLabel, onBusyChange }
   }
 
   function moveActive(step: 1 | -1) {
-    if (!activeRow) return;
-    const next = rows.indexOf(activeRow) + step;
-    setMovedToKey(rows[(next + rows.length) % rows.length].key);
+    if (rows.length === 0) return;
+    // From no active row, down goes to the first row and up to the last.
+    const from = activeRow ? rows.indexOf(activeRow) : step === 1 ? -1 : 0;
+    setMovedToKey(rows[(from + step + rows.length) % rows.length].key);
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
@@ -156,10 +167,14 @@ function CategoryCombobox({ id, kind, value, onChange, noneLabel, onBusyChange }
       if (isWriting.current) return;
       if (isOpen) moveActive(event.key === "ArrowDown" ? 1 : -1);
       else open("");
-    } else if (event.key === "Enter" && (isOpen || isWriting.current)) {
-      // Without this the browser would submit the form around the field.
+    } else if (event.key === "Enter" && (isOpen || isWriting.current || event.repeat)) {
+      // Without this the browser would submit the form around the field. A
+      // held Enter repeats, and its first press may have closed the list, so
+      // a repeat is refused even then.
       event.preventDefault();
-      activeRow?.pick();
+      if (event.repeat) return;
+      if (activeRow) activeRow.pick();
+      else if (typed.trim() === "") close();
     } else if (event.key === "Escape" && isOpen) {
       // Refusing the key is what stops the browser cancelling the dialog.
       event.preventDefault();
@@ -168,13 +183,27 @@ function CategoryCombobox({ id, kind, value, onChange, noneLabel, onBusyChange }
     }
   }
 
-  // Text that is exactly a category's name is a choice; anything else is
-  // dropped, and the field shows what is really chosen.
-  function leaveField() {
-    const wanted = typed.trim().toLowerCase();
-    const named = options.find((c) => c.name.toLowerCase() === wanted);
-    if (named) choose(named.id);
-    else close();
+  // Text that is exactly a category's name is a choice. Anything else is
+  // dropped and the field shows what is really chosen, so say so. Answers
+  // whether a typed name was dropped.
+  function leaveField(): boolean {
+    const text = typed.trim();
+    const named = options.find((c) => c.name.toLowerCase() === text.toLowerCase());
+    if (named) {
+      choose(named.id);
+      return false;
+    }
+    close();
+    // While a create or restore is running, the typed name is on its way in.
+    if (text === "" || isWriting.current) return false;
+    setNotice(COPY.notSaved(text));
+    return true;
+  }
+
+  // The submit button of the form around this field that `target` is on.
+  function saveButtonAt(target: EventTarget | null): HTMLButtonElement | null {
+    const button = target instanceof Element ? target.closest("button") : null;
+    return button?.type === "submit" && button.form === inputRef.current?.form ? button : null;
   }
 
   useEffect(() => {
@@ -204,23 +233,42 @@ function CategoryCombobox({ id, kind, value, onChange, noneLabel, onBusyChange }
   // and drop the release on the backdrop, which closes the form unsaved. So
   // the field is only left once the press is released. A <select> is the
   // exception: its menu can swallow the release, and the list would stay.
+  //
+  // On Save itself the field is left later still, at the click: that is the
+  // one event a mouse, a finger and a screen reader all send, and refusing it
+  // stops the form from saving without a name the person typed. flushSync,
+  // so that when the text did name a category, the form saves that one.
+  //
   // No dependency list: leaveField needs this render's text and options.
   useEffect(() => {
     if (!isOpen) return;
     function handlePress(event: MouseEvent) {
       const onSelect = event.target instanceof Element && event.target.closest("select") !== null;
-      isPressingElsewhere.current = event.button === 0 && event.target !== inputRef.current && !onSelect;
+      const isElsewhere = event.button === 0 && event.target !== inputRef.current && !onSelect;
+      pressedElsewhere.current = isElsewhere ? event.target : null;
     }
-    function handleRelease() {
-      if (!isPressingElsewhere.current) return;
-      isPressingElsewhere.current = false;
-      if (document.activeElement !== inputRef.current) leaveField();
+    function handleRelease(event: MouseEvent) {
+      const pressed = pressedElsewhere.current;
+      if (!pressed) return;
+      pressedElsewhere.current = null;
+      const save = saveButtonAt(pressed);
+      const clickFollows = save !== null && save === saveButtonAt(event.target);
+      if (!clickFollows && document.activeElement !== inputRef.current) leaveField();
+    }
+    function handleClick(event: MouseEvent) {
+      if (!saveButtonAt(event.target)) return;
+      if (flushSync(leaveField)) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
     }
     document.addEventListener("mousedown", handlePress, { capture: true });
     document.addEventListener("mouseup", handleRelease, { capture: true });
+    document.addEventListener("click", handleClick, { capture: true });
     return () => {
       document.removeEventListener("mousedown", handlePress, { capture: true });
       document.removeEventListener("mouseup", handleRelease, { capture: true });
+      document.removeEventListener("click", handleClick, { capture: true });
     };
   });
 
@@ -228,10 +276,16 @@ function CategoryCombobox({ id, kind, value, onChange, noneLabel, onBusyChange }
   // opens out of sight. First bring in the list, then the active row in it.
   // Optional calls: jsdom has no scrollIntoView.
   useEffect(() => {
-    if (!activeRowId) return;
+    if (!isListShown) return;
     listRef.current?.scrollIntoView?.({ block: "nearest" });
-    document.getElementById(activeRowId)?.scrollIntoView?.({ block: "nearest" });
-  }, [activeRowId]);
+    if (activeRowId) document.getElementById(activeRowId)?.scrollIntoView?.({ block: "nearest" });
+  }, [isListShown, activeRowId]);
+
+  // On a small screen Save can be a scroll away from this field, and a press
+  // that is held back must show why.
+  useEffect(() => {
+    if (notice) document.getElementById(messageId)?.scrollIntoView?.({ block: "nearest" });
+  }, [notice, messageId]);
 
   return (
     <div className="flex flex-col gap-1.5">
@@ -259,7 +313,7 @@ function CategoryCombobox({ id, kind, value, onChange, noneLabel, onBusyChange }
         }}
         onKeyDown={handleKeyDown}
         onBlur={() => {
-          if (!isPressingElsewhere.current) leaveField();
+          if (!pressedElsewhere.current) leaveField();
         }}
         className={FIELD_CONTROL_CLASS}
       />

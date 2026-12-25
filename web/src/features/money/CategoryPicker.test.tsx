@@ -33,25 +33,34 @@ function renderPicker({
   const onChange = vi.fn();
   const onBusyChange = vi.fn();
   const onClose = vi.fn();
+  const onSubmit = vi.fn();
   const fetchMock = stubFetchRoutes({ [ROSTER_ROUTE]: roster(ALL), ...routes });
 
   function Form() {
     const [value, setValue] = useState(initialValue);
     return (
       <Modal open onClose={onClose} title="A form">
-        <label htmlFor="picker">Category</label>
-        <CategoryPicker
-          id="picker"
-          kind={kind}
-          value={value}
-          onChange={(id) => {
-            onChange(id);
-            setValue(id);
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            onSubmit(value);
           }}
-          noneLabel="No category"
-          onBusyChange={onBusyChange}
-        />
-        <button type="button">Elsewhere</button>
+        >
+          <label htmlFor="picker">Category</label>
+          <CategoryPicker
+            id="picker"
+            kind={kind}
+            value={value}
+            onChange={(id) => {
+              onChange(id);
+              setValue(id);
+            }}
+            noneLabel="No category"
+            onBusyChange={onBusyChange}
+          />
+          <button type="button">Elsewhere</button>
+          <button type="submit">Save</button>
+        </form>
       </Modal>
     );
   }
@@ -62,7 +71,7 @@ function renderPicker({
       <Form />
     </QueryClientProvider>,
   );
-  return { ...view, onChange, onBusyChange, onClose, fetchMock };
+  return { ...view, onChange, onBusyChange, onClose, onSubmit, fetchMock };
 }
 
 function field() {
@@ -99,6 +108,19 @@ function requests(fetchMock: ReturnType<typeof stubFetchRoutes>, method: string)
 function pressEscape() {
   const reachedTheBrowser = fireEvent.keyDown(field(), { key: "Escape" });
   if (reachedTheBrowser) sendCancel();
+}
+
+// A mouse press as a browser delivers it: pressing moves focus, and the click
+// only comes after the release.
+function press(button: HTMLElement) {
+  fireEvent.mouseDown(button);
+  act(() => button.focus());
+  fireEvent.mouseUp(button);
+  fireEvent.click(button);
+}
+
+function notSaved(text: string) {
+  return `"${text}" was not saved as a category. Open the list to pick it or create it.`;
 }
 
 function sendCancel() {
@@ -140,6 +162,7 @@ describe("CategoryPicker", () => {
     await openList();
 
     fireEvent.keyDown(field(), { key: "ArrowDown" });
+    fireEvent.keyDown(field(), { key: "ArrowDown" });
     expect(activeOption()).toBe("Rent");
     const reachedTheBrowser = fireEvent.keyDown(field(), { key: "Enter" });
 
@@ -154,14 +177,67 @@ describe("CategoryPicker", () => {
     renderPicker();
     fireEvent.keyDown(field(), { key: "ArrowDown" });
     await screen.findByRole("listbox");
-    expect(activeOption()).toBe("Groceries");
-
-    fireEvent.keyDown(field(), { key: "ArrowUp" });
     expect(activeOption()).toBe("No category");
+
     fireEvent.keyDown(field(), { key: "ArrowUp" });
     expect(activeOption()).toBe("Gifts");
     fireEvent.keyDown(field(), { key: "ArrowDown" });
     expect(activeOption()).toBe("No category");
+  });
+
+  it.each([
+    ["the chosen category", "cat-rent", "Rent"],
+    ["no category when none is chosen", "", "No category"],
+  ])("opens on %s, so Enter straight away changes nothing", async (_case, value, name) => {
+    const { onChange } = renderPicker({ value });
+    await openList();
+    expect(activeOption()).toBe(name);
+
+    fireEvent.keyDown(field(), { key: "Enter" });
+
+    expect(field()).toHaveAttribute("aria-expanded", "false");
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("opens on no row when the chosen category is archived, and Enter just closes the list", async () => {
+    const { onChange } = renderPicker({ value: "cat-pet" });
+    await openList();
+    expect(field()).not.toHaveAttribute("aria-activedescendant");
+
+    expect(fireEvent.keyDown(field(), { key: "Enter" })).toBe(false);
+
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+    expect(field()).toHaveValue("Pet food (archived)");
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["ArrowDown", "No category"],
+    ["ArrowUp", "Gifts"],
+  ])("starts %s from the end of the list when no row is active", async (key, name) => {
+    renderPicker({ value: "cat-pet" });
+    await openList();
+
+    fireEvent.keyDown(field(), { key });
+
+    expect(activeOption()).toBe(name);
+  });
+
+  // The browser submits the form on each repeat of a held Enter, and the
+  // first one may just have closed the list.
+  it("never lets a held Enter reach the form, or pick twice", async () => {
+    const { onChange } = renderPicker();
+    await openList();
+    type("gro");
+
+    fireEvent.keyDown(field(), { key: "Enter" });
+    expect(onChange).toHaveBeenCalledExactlyOnceWith("cat-groceries");
+    expect(fireEvent.keyDown(field(), { key: "Enter", repeat: true })).toBe(false);
+    expect(fireEvent.keyDown(field(), { key: "Enter" })).toBe(true);
+
+    type("rent");
+    expect(fireEvent.keyDown(field(), { key: "Enter", repeat: true })).toBe(false);
+    expect(onChange).toHaveBeenCalledTimes(1);
   });
 
   it("leaves Enter to the form while the list is closed", async () => {
@@ -303,7 +379,7 @@ describe("CategoryPicker", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it("puts the chosen name back when the field is left with text that matches nothing", async () => {
+  it("puts the chosen name back, and says so, when the field is left with text that matches nothing", async () => {
     const { onChange } = renderPicker({ value: "cat-rent" });
     await openList();
     type("something else");
@@ -313,6 +389,70 @@ describe("CategoryPicker", () => {
     expect(field()).toHaveValue("Rent");
     expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
     expect(onChange).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert")).toHaveTextContent(notSaved("something else"));
+    expect(field()).toHaveAccessibleDescription(notSaved("something else"));
+
+    fireEvent.click(field());
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("does not submit on the press of Save that left a typed name behind, only on the next", async () => {
+    const { onSubmit } = renderPicker({ value: "cat-rent" });
+    await openList();
+    type("pet foo");
+
+    press(screen.getByRole("button", { name: "Save" }));
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert")).toHaveTextContent(notSaved("pet foo"));
+    expect(field()).toHaveValue("Rent");
+
+    press(screen.getByRole("button", { name: "Save" }));
+    expect(onSubmit).toHaveBeenCalledExactlyOnceWith("cat-rent");
+  });
+
+  // A screen reader can press Save with no mouse and no change of focus.
+  it("does the same when Save is activated without a mouse press", async () => {
+    const { onSubmit } = renderPicker();
+    await openList();
+    type("pet foo");
+
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert")).toHaveTextContent(notSaved("pet foo"));
+  });
+
+  it.each([
+    ["the chosen category when nothing was typed", "", "cat-rent"],
+    ["a category whose whole name was typed", "groceries", "cat-groceries"],
+  ])("submits on the first press of Save with %s", async (_case, text, saved) => {
+    const { onSubmit } = renderPicker({ value: "cat-rent" });
+    await openList();
+    if (text) type(text);
+
+    press(screen.getByRole("button", { name: "Save" }));
+
+    expect(onSubmit).toHaveBeenCalledExactlyOnceWith(saved);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("does not say a name was dropped while it is being created", async () => {
+    const { onChange } = renderPicker({
+      routes: {
+        [ROSTER_ROUTE]: [roster(ALL), roster([...ALL, TOYS])],
+        "POST /api/v1/categories": { status: 201, body: { category: TOYS } },
+      },
+    });
+    await openList();
+    type("Toys");
+    fireEvent.keyDown(field(), { key: "Enter" });
+
+    act(() => screen.getByRole("button", { name: "Elsewhere" }).focus());
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+
+    await waitFor(() => expect(onChange).toHaveBeenCalledExactlyOnceWith("cat-toys"));
+    expect(field()).toHaveValue("Toys");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("picks a category whose whole name was typed when the field is left", async () => {
