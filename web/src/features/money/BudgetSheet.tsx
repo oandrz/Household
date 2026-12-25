@@ -27,10 +27,12 @@ function isInMonth(line: CategoryLine): boolean {
 type BudgetSheetProps = {
   data: BudgetMonthResponse;
   symbol?: string;
+  // Category id to what is usually spent on it, in minor units.
+  suggestions: ReadonlyMap<string, number>;
   merge(body: MergeBudgetBody): Promise<void>;
 };
 
-export function BudgetSheet({ data, symbol, merge }: BudgetSheetProps) {
+export function BudgetSheet({ data, symbol, suggestions, merge }: BudgetSheetProps) {
   // The month lists expense categories only, so the income ones, and whether a
   // new name is taken, come from the household's whole list.
   const roster = useAllCategories();
@@ -63,6 +65,7 @@ export function BudgetSheet({ data, symbol, merge }: BudgetSheetProps) {
             month={data.month}
             currency={data.currency}
             symbol={symbol}
+            usualMinor={suggestions.get(line.categoryId)}
             merge={async (body) => {
               await merge(body);
               if (body.clearCaps) followToArchived({ ...line, hasCap: false });

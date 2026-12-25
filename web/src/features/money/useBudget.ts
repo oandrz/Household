@@ -17,6 +17,7 @@ import { z } from "zod";
 import { apiFetch, fetchAndParse } from "../../api/client";
 import { copyMonthBody } from "./copyMonth";
 import { goalsQueryKey } from "./useGoals";
+import { usualSpendingBody } from "./usualSpending";
 import {
   budgetMonthResponseSchema,
   categorySchema,
@@ -51,6 +52,9 @@ const MONTH_WRITE_OPTIONS = {
   // once and is reported like any other refusal.
   networkMode: "always",
 } as const;
+
+// `readBody` answers null when there is nothing left to fill in.
+type MonthFill = { month: string; readBody(): Promise<MergeBudgetBody | null> };
 
 // The month travels with the write. Read from the hook instead, a write still
 // waiting its turn when the page moved to another month would go into that one.
@@ -166,18 +170,19 @@ export function useBudget(month: string, options: { enabled?: boolean } = {}) {
     onSuccess: (saved, { month: savedMonth }) => showSaved(savedMonth, saved),
   });
 
-  // Reads both months once its turn in the queue has come, not before joining
-  // it. Read earlier, a cap saved meanwhile would be missing from what it
-  // copies into, and the copy would write over it. It must not call `merge`
-  // from in here: that would wait for a turn that comes after this one.
-  const copyMutation = useMutation({
+  // Fills in a month that has no caps, with whatever `readBody` answers.
+  //
+  // readBody must read the month afresh. It is called once its turn in the
+  // queue has come, not before joining it: read earlier, a cap saved meanwhile
+  // would be missing, and this would write over it. It must not call `merge`:
+  // that would wait for a turn that comes after this one.
+  const fillMutation = useMutation({
     ...MONTH_WRITE_OPTIONS,
-    mutationFn: async ({ month: intoMonth, sourceMonth }: { month: string; sourceMonth: string }) => {
-      const [source, target] = await Promise.all([fetchMonth(sourceMonth), fetchMonth(intoMonth)]);
-      const body = copyMonthBody(source, target);
+    mutationFn: async ({ month: intoMonth, readBody }: MonthFill) => {
+      const body = await readBody();
       return body && patchMonth(intoMonth, body);
     },
-    // Nothing to copy can mean the month was filled in on another device.
+    // Nothing to fill in can mean it was done on another device.
     onSuccess: (saved, { month: intoMonth }) =>
       saved ? showSaved(intoMonth, saved) : void refreshMonths(),
   });
@@ -239,8 +244,18 @@ export function useBudget(month: string, options: { enabled?: boolean } = {}) {
     },
     // Fills this month from an earlier one, once, because someone asked for it.
     // Answers false, having changed nothing, when there is nothing to copy.
-    copyFrom: async (sourceMonth: string): Promise<boolean> =>
-      (await copyMutation.mutateAsync({ month, sourceMonth })) !== null,
+    copyFrom: async (sourceMonth: string): Promise<boolean> => {
+      const readBody = async () => {
+        const [source, target] = await Promise.all([fetchMonth(sourceMonth), fetchMonth(month)]);
+        return copyMonthBody(source, target);
+      };
+      return (await fillMutation.mutateAsync({ month, readBody })) !== null;
+    },
+    // The same, from what is usually spent: useBudgetSuggestions' answer.
+    fillFromUsual: async (suggestions: ReadonlyMap<string, number>): Promise<boolean> => {
+      const readBody = async () => usualSpendingBody(suggestions, await fetchMonth(month));
+      return (await fillMutation.mutateAsync({ month, readBody })) !== null;
+    },
     rollOver: async (goalId: string) => {
       await rollOverMutation.mutateAsync(goalId);
     },

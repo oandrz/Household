@@ -123,6 +123,8 @@ function renderPage(
     "GET /api/v1/currencies": CURRENCIES,
     [`GET ${ROSTER_URL}`]: NO_CATEGORIES,
     "GET /api/v1/budgets/2026-07": { status: 200, body: response },
+    // What is usually spent is in BudgetSuggestedCaps.test.tsx.
+    "GET /api/v1/budgets/2026-07/suggestions": { status: 200, body: { suggestions: [] } },
     "GET /api/v1/goals": GOALS_EMPTY,
     "GET /api/v1/budget-presets": NO_SAVED_BUDGETS,
     ...extraRoutes,
@@ -669,6 +671,21 @@ describe("BudgetPage on a month with no caps", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("May has no caps left to copy.");
   });
 
+  it("stops offering the month once the server has none to offer, and still says why", async () => {
+    const archivedSince = { ...MAY, categories: [line("cat-3", "Old hobby", 10000, true)] };
+    renderNoCaps(noCaps(), {
+      [`GET ${MAY_URL}`]: { status: 200, body: archivedSince },
+      [`GET ${MONTH_URL}`]: [
+        { status: 200, body: noCaps() },
+        { status: 200, body: noCaps() },
+        { status: 200, body: noCaps({ copyableMonth: null }) },
+      ],
+    });
+    fireEvent.click(await copyMay());
+    await waitFor(() => expect(screen.queryByRole("button", { name: /^Copy/ })).not.toBeInTheDocument());
+    expect(screen.getByRole("alert")).toHaveTextContent("May has no caps left to copy.");
+  });
+
   it("names the year of a month to copy that is a year or more back", async () => {
     renderNoCaps(noCaps({ copyableMonth: "2025-07" }));
     expect(await screen.findByRole("button", { name: "Copy July 2025" })).toBeInTheDocument();
@@ -884,6 +901,19 @@ describe("BudgetPage history modal and month picker", () => {
   // Same pin as the unit-level test in BudgetHistoryModal.test.tsx, at the
   // integration level this time -- Export CSV is in the design's mockup but
   // deferred (Task 15's own brief, "same reason as Task 12's rollover pin").
+  // What is on the page is held still during a press, but every write goes to
+  // the month the page is on.
+  it("never shows one month's figures while the page is on another, even during a press", async () => {
+    renderPage(budgetFixture(), {
+      "GET /api/v1/budgets/2026-08": { status: 200, body: budgetFixture({ month: "2026-08", budgetedMinor: 99900 }) },
+    });
+    const next = await screen.findByRole("button", { name: "Next month" });
+    fireEvent.mouseDown(next);
+    fireEvent.click(next);
+    expect(await screen.findByText("August 2026")).toBeInTheDocument();
+    expect(screen.getByTestId("budget-stat-budgeted")).toHaveTextContent("S$999.00");
+  });
+
   it("never renders an Export CSV control", async () => {
     renderPage(budgetFixture(), { [HISTORY_ROUTE]: HISTORY_RESPONSE });
 

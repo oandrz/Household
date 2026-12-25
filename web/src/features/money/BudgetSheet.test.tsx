@@ -58,9 +58,12 @@ const refused = (status: number, message: string): RouteResponse => ({
   body: { error: { code: "REFUSED", message } },
 });
 
+// What is usually spent is in BudgetSuggestedCaps.test.tsx.
+const NO_SUGGESTIONS = new Map<string, number>();
+
 function SheetForJuly() {
   const { data, merge } = useBudget("2026-07");
-  return data ? <BudgetSheet data={data} symbol="S$" merge={merge} /> : null;
+  return data ? <BudgetSheet data={data} symbol="S$" suggestions={NO_SUGGESTIONS} merge={merge} /> : null;
 }
 
 // `months` is what each read of July answers, in order; the last one repeats.

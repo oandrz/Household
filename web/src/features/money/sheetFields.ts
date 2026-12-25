@@ -2,7 +2,7 @@
 // The person's place in the sheet often has to follow a category: to the next
 // cap on Enter, to a new row, to where an archived one went.
 
-export const COPY_MONTH_BUTTON_ID = "budget-copy-month";
+export const START_MONTH_BAR_ID = "budget-start-month";
 
 export function capFieldId(categoryId: string): string {
   return `budget-cap-${categoryId}`;

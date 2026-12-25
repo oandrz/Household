@@ -552,7 +552,8 @@ describe("the real route tree", () => {
 
     // 23:00 UTC on 30 September: 16:00 that day in Los Angeles, where the
     // browser is, and 07:00 on 1 October in Singapore, where the household is.
-    // No budget is registered: which one is asked for is the whole test.
+    // No budget is registered: which month is asked for is the whole test. The
+    // page asks for more than one thing about it.
     async function monthsAskedFor(path: string) {
       process.env.TZ = "America/Los_Angeles";
       vi.useFakeTimers({ toFake: ["Date"] });
@@ -560,19 +561,18 @@ describe("the real route tree", () => {
       const fetchMock = stubFetchRoutes({ "GET /api/v1/auth/me": { status: 200, body: meFixture() } });
       renderApp(path);
       await screen.findByTestId("budget-load-error");
-      return fetchMock.mock.calls
-        .map(([input]) => String(input))
-        .filter((url) => url.startsWith("/api/v1/budgets/"));
+      const months = fetchMock.mock.calls.flatMap(([input]) => /^\/api\/v1\/budgets\/([^/]+)/.exec(String(input))?.[1] ?? []);
+      return [...new Set(months)];
     }
 
     it("opens the month in the address", async () => {
-      expect(await monthsAskedFor("/money/budget?month=2026-05")).toEqual(["/api/v1/budgets/2026-05"]);
+      expect(await monthsAskedFor("/money/budget?month=2026-05")).toEqual(["2026-05"]);
     });
 
     it.each(["", "?month=nonsense", "?month=2026-5", "?month=2026-13"])(
       "opens the household's current month for %j, whatever zone the browser is in",
       async (search) => {
-        expect(await monthsAskedFor(`/money/budget${search}`)).toEqual(["/api/v1/budgets/2026-10"]);
+        expect(await monthsAskedFor(`/money/budget${search}`)).toEqual(["2026-10"]);
       },
     );
   });

@@ -22,15 +22,18 @@ import { BUDGET_COPY } from "./budgetCopy";
 import type { BudgetMonthResponse } from "./budgetSchemas";
 import { formatMoney } from "./formatMoney";
 import { LeaveUnsavedDialog } from "./LeaveUnsavedDialog";
-import { COPY_MONTH_BUTTON_ID } from "./sheetFields";
+import { START_MONTH_BAR_ID } from "./sheetFields";
 import { StartMonthBar } from "./StartMonthBar";
 import { TemplatesModal } from "./TemplatesModal";
 import { UnsavedAmountsProvider } from "./UnsavedAmounts";
 import { useBudget } from "./useBudget";
 import { useBudgetHistory } from "./useBudgetHistory";
-import { useCopyMonth } from "./useCopyMonth";
+import { useBudgetSuggestions } from "./useBudgetSuggestions";
 import { useFocusWhenShown } from "./useFocusWhenShown";
 import { useLeaveGuard } from "./useLeaveGuard";
+import { useStartMonth } from "./useStartMonth";
+import { useSteadyWhilePressed } from "./useSteadyWhilePressed";
+import { usualSpendingBody } from "./usualSpending";
 
 const CATEGORIES_HEADING_ID = "budget-categories-heading";
 
@@ -67,6 +70,11 @@ export function BudgetPage(props: BudgetPageProps) {
 
 function BudgetScreen({ month, onMonthChange }: BudgetPageProps) {
   const budget = useBudget(month);
+  // A cap saved by pressing something else can be answered before the button is
+  // let go. The first one swaps the line above the list for the cards, which
+  // would take away what is being pressed.
+  const steadyData = useSteadyWhilePressed(budget.data);
+  const suggestions = useBudgetSuggestions(month);
   const currencies = useCurrencies();
   const guard = useLeaveGuard();
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -74,11 +82,11 @@ function BudgetScreen({ month, onMonthChange }: BudgetPageProps) {
   const history = useBudgetHistory(historyOpen);
   const [templatesOpen, setTemplatesOpen] = useState(false);
   const focusWhenShown = useFocusWhenShown();
-  const copyMonth = useCopyMonth({
+  const startMonth = useStartMonth({
     month,
-    copyFrom: budget.copyFrom,
-    onCopied: () => focusWhenShown(CATEGORIES_HEADING_ID, COPY_MONTH_BUTTON_ID),
-    onAmountRefused: (fieldId) => focusWhenShown(fieldId, COPY_MONTH_BUTTON_ID),
+    fill: (way) => (way.kind === "copy" ? budget.copyFrom(way.sourceMonth) : budget.fillFromUsual(suggestions)),
+    onFilled: () => focusWhenShown(CATEGORIES_HEADING_ID, START_MONTH_BAR_ID),
+    onAmountRefused: (fieldId) => focusWhenShown(fieldId, START_MONTH_BAR_ID),
   });
 
   if (budget.loading) {
@@ -99,7 +107,11 @@ function BudgetScreen({ month, onMonthChange }: BudgetPageProps) {
   // Only when there is no month to show. A month already on screen also reads
   // itself again in the background, and replacing the page because one of
   // those reads failed would throw away an amount someone is typing.
-  if (!budget.data) {
+  //
+  // Never another month's figures, even for as long as a press: every write on
+  // this page goes to `month`.
+  const data = steadyData?.month === month ? steadyData : budget.data;
+  if (!data) {
     return (
       <p role="alert" data-testid="budget-load-error" className="p-9 text-xs text-danger">
         {BUDGET_COPY.loadError}
@@ -107,12 +119,18 @@ function BudgetScreen({ month, onMonthChange }: BudgetPageProps) {
     );
   }
 
-  const data = budget.data;
-  const copy = copyMonth.current;
+  const started = startMonth.current;
   const symbol = currencies.data?.currencies.find((c) => c.code === data.currency)?.symbol;
   // Not `data.budget !== null`: an income typed on its own, or caps that were
   // cleared again, leave a budget behind that has no caps in it.
   const hasCaps = data.categories.some((line) => line.hasCap);
+  // A month with caps has nothing to start. What was started just before it got
+  // its first one stays, to say why it failed and to be tried again.
+  const startedCopyOf = started?.way.kind === "copy" ? started.way.sourceMonth : null;
+  const copyableMonth = hasCaps ? startedCopyOf : data.copyableMonth;
+  const hasUsualSpending = hasCaps
+    ? started?.way.kind === "usualSpending"
+    : usualSpendingBody(suggestions, data) !== null;
   // daysLeft is 0 only for a month that has ended.
   const monthClosed = data.daysLeft === 0;
   const overSentence = overCategorySentence(data.overCount, data.categories);
@@ -134,15 +152,14 @@ function BudgetScreen({ month, onMonthChange }: BudgetPageProps) {
       {/* Only these two depend on whether there are caps. Put the list below
           inside either and the first cap saved would replace it, while the
           person is still typing down it. */}
-      {(!hasCaps || copy !== null) && (
+      {(!hasCaps || started !== null) && (
         <StartMonthBar
           month={data.month}
-          // Once the month has a cap the server offers no month to copy, and
-          // a copy that failed has to be tried again from the same one.
-          copyableMonth={data.copyableMonth ?? copy?.sourceMonth ?? null}
-          isCopying={copy?.isRunning ?? false}
-          problem={copy?.problem ?? null}
-          onCopy={copyMonth.start}
+          copyableMonth={copyableMonth}
+          hasUsualSpending={hasUsualSpending}
+          isRunning={started?.isRunning ?? false}
+          problem={started?.problem ?? null}
+          onStart={startMonth.start}
           onOpenTemplates={() => setTemplatesOpen(true)}
         />
       )}
@@ -163,11 +180,11 @@ function BudgetScreen({ month, onMonthChange }: BudgetPageProps) {
           too narrow for its five columns. */}
       <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[1.7fr_1fr]">
         <div className="min-w-0 rounded-xl border border-hairline bg-card p-4 sm:p-[22px]">
-          {/* Takes focus after a copy, whose button has gone by then. */}
+          {/* Takes focus once the month is filled in: the button has gone by then. */}
           <h2 id={CATEGORIES_HEADING_ID} tabIndex={-1} className="mb-3 text-sm font-semibold text-ink">
             {BUDGET_COPY.categories}
           </h2>
-          <BudgetSheet data={data} symbol={symbol} merge={budget.merge} />
+          <BudgetSheet data={data} symbol={symbol} suggestions={suggestions} merge={budget.merge} />
         </div>
 
         <div className="flex min-w-0 flex-col gap-4">

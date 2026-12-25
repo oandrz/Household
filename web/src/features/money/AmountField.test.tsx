@@ -358,15 +358,47 @@ describe("AmountField and new values from the server", () => {
   });
 });
 
-describe("AmountField hint", () => {
-  it("shows the hint only while the field is focused", () => {
-    render(page({ hint: "You usually spend about S$75.00." }));
-    expect(screen.queryByText(/usually spend/)).not.toBeInTheDocument();
+// Using one, by mouse and by keyboard, is in BudgetSuggestedCaps.test.tsx.
+describe("AmountField suggestion", () => {
+  const SENTENCE = "You usually spend about S$75.00.";
+  const offered = (isAlwaysShown: boolean) => ({ suggestion: { minor: 7500, sentence: SENTENCE, isAlwaysShown } });
+  const isShown = () => screen.queryByText(SENTENCE) !== null;
+
+  it("shows only while the field is being edited", () => {
+    render(page(offered(false)));
+    expect(isShown()).toBe(false);
     act(() => field().focus());
-    expect(field()).toHaveAccessibleDescription("You usually spend about S$75.00.");
+    expect(field()).toHaveAccessibleDescription(SENTENCE);
     act(() => field().blur());
-    expect(screen.queryByText(/usually spend/)).not.toBeInTheDocument();
+    expect(isShown()).toBe(false);
   });
+
+  it("always shows when told to", () => {
+    render(page(offered(true)));
+    expect(isShown()).toBe(true);
+  });
+
+  // The rows below would move from under the pointer, and the press would miss.
+  it.each(["mouseUp", "dragEnd", "contextMenu", "keyDown"] as const)(
+    "stays, and so does what is said below the field, until a press ends with %s",
+    async (end) => {
+      render(page(offered(false)));
+      type("abc");
+      fireEvent.mouseDown(document.body);
+      await leave();
+      expect(isShown()).toBe(true);
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+
+      await act(async () => {
+        fireEvent[end](document.body);
+        // Still there for the click, which comes straight after.
+        expect(isShown()).toBe(true);
+        await new Promise((resolve) => setTimeout(resolve));
+      });
+      expect(isShown()).toBe(false);
+      expect(screen.getByRole("alert")).toHaveTextContent("Problem: notANumber");
+    },
+  );
 });
 
 it("places its message as a cell of the grid it sits in, when told where", () => {

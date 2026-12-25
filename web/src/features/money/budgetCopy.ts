@@ -139,6 +139,9 @@ export const BUDGET_COPY = {
     capFor: (name: string) => `Cap for ${name}`,
     // What an empty cap field says, so that it reads as something to do.
     setCap: "Set cap",
+    // Offered as the cap, from what the last three months cost.
+    usuallySpend: (amount: string) => `You usually spend about ${amount}.`,
+    useIt: "Use it",
     newCategory: "+ New category",
     newCategoryName: "New category name",
     add: "Add",
@@ -159,7 +162,9 @@ export const BUDGET_COPY = {
     startWith: "Start with:",
     copy: (month: string) => `Copy ${month}`,
     nothingToCopy: (month: string) => `${month} has no caps left to copy.`,
-    copyError: "Something went wrong. Please try again.",
+    useUsualSpending: "Use my usual spending",
+    noUsualSpendingLeft: "No categories left to fill in from your usual spending.",
+    startError: "Something went wrong. Please try again.",
   },
 
   leaveUnsaved: {

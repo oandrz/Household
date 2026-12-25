@@ -124,6 +124,13 @@ export const budgetMonthResponseSchema = z.object({
 });
 export type BudgetMonthResponse = z.infer<typeof budgetMonthResponseSchema>;
 
+// Mirrors budgetSuggestionsResponse, GET /budgets/{month}/suggestions. A
+// category with nothing to offer is left out, and a past month offers nothing.
+export const budgetSuggestionsResponseSchema = z.object({
+  suggestions: z.array(budgetLineSchema),
+});
+export type BudgetSuggestionsResponse = z.infer<typeof budgetSuggestionsResponseSchema>;
+
 // putBudgetResponseSchema mirrors putBudgetResponse -- PUT's own reply.
 // useBudget's `save` parses PUT's response with this schema (pinning it
 // against wire drift) but still invalidates and refetches the month

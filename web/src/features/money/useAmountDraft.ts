@@ -3,7 +3,8 @@
 //
 // The rule everything here serves: what a person typed is only ever dropped
 // because it was saved, because it changed nothing, or because they pressed
-// Escape. A reply from the server never touches text edited since it was sent.
+// Escape or took a suggested amount instead. A reply from the server never
+// touches text edited since it was sent.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { apiErrorMessage } from "../../api/errorMessage";
 import { type ParsedAmount, parseBudgetAmount } from "./budgetAmount";
@@ -71,6 +72,14 @@ export function useAmountDraft({ id, label, valueMinor, currency, messageFor, on
   function revert() {
     const { sent, refused } = now.current;
     change({ draft: sent?.draft ?? refused, refused: null });
+  }
+
+  // Saves an amount that was picked instead of typed. It takes the place of the
+  // text and its message, and from there on is like any typed number: pressing
+  // twice sends it once, and a refusal shows under the field.
+  function pick(minor: number) {
+    edit(minorUnitsToInputValue(minor, currency));
+    void commit();
   }
 
   // Saves what is typed. Answers true once the server holds it, and false when
@@ -168,6 +177,7 @@ export function useAmountDraft({ id, label, valueMinor, currency, messageFor, on
     problem: shown.draft?.problem ?? null,
     edit,
     revert,
+    pick,
     commit,
     // For code in the same key press as commit(), before `problem` is redrawn.
     hasProblem: () => now.current.draft?.problem != null,

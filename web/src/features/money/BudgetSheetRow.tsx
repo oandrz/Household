@@ -30,15 +30,33 @@ type BudgetSheetRowProps = {
   month: string;
   currency: string;
   symbol?: string;
+  // What is usually spent on this category, if anything is.
+  usualMinor: number | undefined;
   merge(body: MergeBudgetBody): Promise<void>;
   // Enter was pressed on a cap that can be saved.
   onEnter(): void;
   onArchived(): void;
 };
 
-export function BudgetSheetRow({ line, month, currency, symbol, merge, onEnter, onArchived }: BudgetSheetRowProps) {
+export function BudgetSheetRow({
+  line,
+  month,
+  currency,
+  symbol,
+  usualMinor,
+  merge,
+  onEnter,
+  onArchived,
+}: BudgetSheetRowProps) {
   const { categoryId, name } = line;
   const money = (amountMinor: number) => formatMoney(amountMinor, currency, symbol);
+
+  // Nothing to use when it is the cap already.
+  const isUsualTheCap = line.hasCap && line.capMinor === usualMinor;
+  const suggestion =
+    usualMinor === undefined || line.archived || isUsualTheCap
+      ? null
+      : { minor: usualMinor, sentence: COPY.usuallySpend(money(usualMinor)), isAlwaysShown: !line.hasCap };
 
   function messageFor(problem: AmountProblem): string {
     switch (problem) {
@@ -62,6 +80,7 @@ export function BudgetSheetRow({ line, month, currency, symbol, merge, onEnter, 
         placeholder={COPY.setCap}
         valueMinor={line.hasCap ? line.capMinor : null}
         currency={currency}
+        suggestion={suggestion}
         messageFor={messageFor}
         onSave={(minor) =>
           merge(minor === null ? { clearCaps: [categoryId] } : { caps: [{ categoryId, capMinor: minor }] })
