@@ -5,7 +5,7 @@
 // again before the button is let go. The button has then moved from under the
 // pointer, and the press does nothing. A tap on a phone goes through the same
 // mouse events.
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 // Not every press ends in a mouseup: a drag, a right-click or a press on a
 // scrollbar may not. A key press is the last resort. Someone typing is not in
@@ -16,7 +16,9 @@ export function useSteadyWhilePressed<Shown>(shown: Shown): Shown {
   const latest = useRef(shown);
   const [held, setHeld] = useState<{ shown: Shown } | null>(null);
 
-  useEffect(() => {
+  // In a layout effect, so it changes together with the page. A press may come
+  // before other effects have run, and would bring back what was there before.
+  useLayoutEffect(() => {
     latest.current = shown;
   });
 

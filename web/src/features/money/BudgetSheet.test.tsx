@@ -141,6 +141,13 @@ describe("a row", () => {
     expect(over).toHaveClass("text-danger");
   });
 
+  // On a phone the two figures are one sentence, and it can break in two. The
+  // no-break space keeps the dot at the start of the second line.
+  it("never leaves the dot behind at the end of a line", async () => {
+    await renderSheet(july([GROCERIES]));
+    expect(row("Groceries").textContent).toContain("S$310.00 spent ·\u00a0S$490.00 left");
+  });
+
   it("fills the bar by how much of the cap is spent, and turns it red when over", async () => {
     await renderSheet(july([GROCERIES, DINING]));
     const bar = (name: string) => within(row(name)).getByTestId("budget-category-bar").firstElementChild;

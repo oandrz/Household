@@ -110,8 +110,10 @@ function Left({ line, money }: { line: CategoryLine; money: (amountMinor: number
   const leftMinor = line.capMinor - line.spentMinor;
   return (
     <>
+      {/* The line may break before the dot and never after it, so that a line
+          does not end in one. */}{" "}
       <span aria-hidden="true" className="text-muted sm:hidden">
-        {" · "}
+        {"·\u00a0"}
       </span>
       <span
         data-testid="budget-category-left"

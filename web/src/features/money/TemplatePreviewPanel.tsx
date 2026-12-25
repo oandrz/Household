@@ -118,6 +118,7 @@ function PreviewBody({
   const capsReplaced = month.categories.filter((category) => category.hasCap).length;
   const hasNoCaps = preview.lines.length === 0;
   const whyNoCaps = noCapsReason(choice, preview);
+  const incomeError = incomeProblem();
 
   useEffect(() => {
     isMounted.current = true;
@@ -164,21 +165,24 @@ function PreviewBody({
   return (
     <>
       {fromMonth.needsIncome ? (
-        <Field label={BUDGET_COPY.expectedIncome} htmlFor={INCOME_FIELD_ID} error={incomeProblem()}>
+        <Field label={BUDGET_COPY.expectedIncome} htmlFor={INCOME_FIELD_ID} error={incomeError}>
           <input
             id={INCOME_FIELD_ID}
             type="text"
             inputMode="decimal"
             autoComplete="off"
-            aria-describedby={INCOME_HINT_ID}
+            aria-describedby={incomeError ? undefined : INCOME_HINT_ID}
             readOnly={isSaving}
             value={typedIncome}
             onChange={(event) => setTypedIncome(event.target.value)}
             className={FIELD_CONTROL_CLASS}
           />
-          <p id={INCOME_HINT_ID} className="text-xs text-muted">
-            {BUDGET_COPY.fiftyThirtyTwentyPrompt}
-          </p>
+          {/* The error asks for an income as well, and says what kind. */}
+          {!incomeError && (
+            <p id={INCOME_HINT_ID} className="text-xs text-muted">
+              {BUDGET_COPY.fiftyThirtyTwentyPrompt}
+            </p>
+          )}
         </Field>
       ) : (
         preview.expectedIncomeMinor !== null && (

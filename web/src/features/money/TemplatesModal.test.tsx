@@ -538,13 +538,16 @@ describe("TemplatesModal: 50 / 30 / 20", () => {
     { typed: "-50", message: "Expected income can't be negative." },
     { typed: "99999999999999999", message: "The most income can be is S$1,000,000,000,000.00." },
     { typed: "0", message: "Enter an income above 0." },
-  ])("refuses $typed as an income and says why", async ({ typed, message }) => {
+  ])("refuses $typed as an income and says only why", async ({ typed, message }) => {
     renderDialog({ month: EMPTY_JULY });
 
     await openPreview("50 / 30 / 20");
+    const prompt = "Enter your expected income and we'll split it 50/30/20";
+    expect(screen.getByLabelText("Expected income")).toHaveAccessibleDescription(prompt);
     fireEvent.change(screen.getByLabelText("Expected income"), { target: { value: typed } });
 
     expect(screen.getByRole("alert")).toHaveTextContent(message);
+    expect(screen.queryByText(prompt)).not.toBeInTheDocument();
     expect(useForJuly()).toBeDisabled();
   });
 
