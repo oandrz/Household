@@ -3,7 +3,7 @@
 import type { BudgetPreset } from "./budgetPresetSchemas";
 import type { Category } from "./budgetSchemas";
 import { familyOfFourCaps, fiftyThirtyTwentyCaps } from "./budgetTemplates";
-import { comparable } from "./categoryMatch";
+import { comparable, matchCategories } from "./categoryMatch";
 
 export type TemplateChoice =
   | { kind: "familyOfFour" }
@@ -24,9 +24,12 @@ type TemplatePreview = {
   // Never part of `lines`: each waits for the person to press Add or Restore.
   toAdd: { name: string; capMinor: number }[];
   toRestore: { categoryId: string; name: string; capMinor: number }[];
+  // Names a category of the other kind already holds. The server allows one
+  // category per name, so these can only be explained, never added.
+  nameClashes: { name: string; kind: Category["kind"]; capMinor: number }[];
 };
 
-type CategorisedCaps = Pick<TemplatePreview, "lines" | "toAdd" | "toRestore">;
+type CategorisedCaps = Pick<TemplatePreview, "lines" | "toAdd" | "toRestore" | "nameClashes">;
 
 // `all` must include archived categories. Without them an archived category
 // looks like one that never existed, and would be offered as new.
@@ -65,17 +68,23 @@ function withIncome(
   };
 }
 
-// A built-in template knows names, compared the way the server compares them.
-// Only expense categories count, because a cap is for spending. An old
-// household can hold two categories whose names differ only in capitals, and
-// then a live one wins over an archived one.
+// A built-in template knows names. What can be done about each one is the
+// category picker's rule, so the two never disagree about a name.
 function matchByName(caps: { name: string; capMinor: number }[], all: Category[]): CategorisedCaps {
-  const sorted: CategorisedCaps = { lines: [], toAdd: [], toRestore: [] };
+  const sorted = noCaps();
   for (const cap of caps) {
-    const sameName = all.filter((c) => c.kind === "expense" && comparable(c.name) === comparable(cap.name));
-    const category = sameName.find((c) => !c.archived) ?? sameName[0];
-    if (category) placeCap(sorted, category, cap.capMinor);
-    else sorted.toAdd.push(cap);
+    const { options, action } = matchCategories(all, "expense", cap.name);
+    const live = options.find((c) => comparable(c.name) === comparable(cap.name));
+    if (live) {
+      placeCap(sorted, live, cap.capMinor);
+    } else if (action?.kind === "restore") {
+      placeCap(sorted, action.category, cap.capMinor);
+    } else if (action?.kind === "clash") {
+      const { name, kind } = action.category;
+      sorted.nameClashes.push({ name, kind, capMinor: cap.capMinor });
+    } else {
+      sorted.toAdd.push(cap);
+    }
   }
   return sorted;
 }
@@ -86,12 +95,16 @@ function matchByName(caps: { name: string; capMinor: number }[], all: Category[]
 // that is not in `all` has no name to show and nothing to restore, and is left
 // out.
 function matchById(caps: { categoryId: string; capMinor: number }[], all: Category[]): CategorisedCaps {
-  const sorted: CategorisedCaps = { lines: [], toAdd: [], toRestore: [] };
+  const sorted = noCaps();
   for (const category of all) {
     const cap = caps.find((c) => c.categoryId === category.id);
     if (cap) placeCap(sorted, category, cap.capMinor);
   }
   return sorted;
+}
+
+function noCaps(): CategorisedCaps {
+  return { lines: [], toAdd: [], toRestore: [], nameClashes: [] };
 }
 
 function placeCap(sorted: CategorisedCaps, category: Category, capMinor: number) {

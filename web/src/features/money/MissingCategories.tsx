@@ -1,12 +1,17 @@
 // The categories a template caps that the household cannot use yet, each with
-// a button that adds or restores it. Once that is done the category list
-// refreshes and the row moves to the template's caps by itself.
+// a button that adds or restores it, or a line saying why neither can be done.
+// Once a category is added the list refreshes, and its row moves to the
+// template's caps by itself.
 import { useState } from "react";
 import { apiErrorMessage } from "../../api/errorMessage";
 import { BUDGET_COPY } from "./budgetCopy";
 import { TEMPLATE_BUTTON_CLASS } from "./templateClasses";
 
-type MissingCategory = { name: string; capMinor: number; act: () => Promise<unknown> };
+type MissingCategory = { name: string; capMinor: number } & (
+  | { act: () => Promise<unknown> }
+  // Why there is no button.
+  | { unavailable: string }
+);
 
 export function MissingCategories({
   heading,
@@ -27,13 +32,13 @@ export function MissingCategories({
   // Only one button works at a time, so only the last attempt can have failed.
   const [failure, setFailure] = useState<{ name: string; message: string } | null>(null);
 
-  async function run(category: MissingCategory) {
+  async function run(name: string, act: () => Promise<unknown>) {
     setFailure(null);
     onBusyChange(true);
     try {
-      await category.act();
+      await act();
     } catch (err) {
-      setFailure({ name: category.name, message: apiErrorMessage(err, BUDGET_COPY.templates.somethingWentWrong) });
+      setFailure({ name, message: apiErrorMessage(err, BUDGET_COPY.templates.somethingWentWrong) });
     } finally {
       onBusyChange(false);
     }
@@ -51,16 +56,21 @@ export function MissingCategories({
                 <p>{category.name}</p>
                 <p className="tabular text-[11.5px]">{money(category.capMinor)}</p>
               </div>
-              <button
-                type="button"
-                aria-label={`${actionLabel} ${category.name}`}
-                disabled={disabled}
-                onClick={() => void run(category)}
-                className={`${TEMPLATE_BUTTON_CLASS} flex-none`}
-              >
-                {actionLabel}
-              </button>
+              {"act" in category && (
+                <button
+                  type="button"
+                  aria-label={`${actionLabel} ${category.name}`}
+                  disabled={disabled}
+                  onClick={() => void run(category.name, category.act)}
+                  className={`${TEMPLATE_BUTTON_CLASS} flex-none`}
+                >
+                  {actionLabel}
+                </button>
+              )}
             </div>
+            {"unavailable" in category && (
+              <p className="text-xs leading-snug text-muted">{category.unavailable}</p>
+            )}
             {failure?.name === category.name && (
               <p role="alert" className="text-xs leading-snug text-danger">
                 {failure.message}

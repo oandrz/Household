@@ -256,14 +256,18 @@ export const BUDGET_COPY = {
     useFor: (month: string) => `Use for ${month}`,
     incomeChanges: (from: string, to: string) => `Expected income changes from ${from} to ${to}.`,
     incomeNotANumber: "Enter income as a number.",
+    incomeZero: "Enter an income above 0.",
+    incomeTooSmall: "This income is too small to split.",
     replacesCaps: (monthName: string, count: number) =>
       `This replaces ${monthName}'s ${count} ${count === 1 ? "cap" : "caps"}.`,
     toAdd: "Not in your categories",
     add: "Add",
     toRestore: "Archived categories",
     restore: "Restore",
-    // Using a template with no caps would only empty the month.
-    noCaps: "Add or restore a category to use this template.",
+    // Using a template with no caps would only empty the month, so Use is
+    // disabled and one of these says why.
+    addOrRestoreFirst: "Add or restore a category to use this template.",
+    noUsableCaps: "This template has no caps you can use.",
   },
 
   // BudgetHistoryModal.tsx (Task 15) copy below.

@@ -148,13 +148,16 @@ describe("previewTemplate: a built-in template's categories", () => {
     expect(preview.toRestore).toEqual([]);
   });
 
-  // Caps are for spending. Adding it is then refused by the server, and the
-  // refusal says why.
-  it("never puts a cap on an income category that has the name", () => {
-    const preview = previewTemplate(FAMILY, [{ ...GROCERIES, kind: "income" }], null);
+  // Caps are for spending, and the server would refuse a second category of
+  // that name, so it can be neither used nor added.
+  it.each([false, true])("lists one whose name an income category holds under nameClashes (archived: %s)", (archived) => {
+    const income = { ...GROCERIES, kind: "income" as const, archived };
+    const preview = previewTemplate(FAMILY, [...without("Groceries"), income], null);
 
-    expect(preview.lines).toEqual([]);
-    expect(names(preview.toAdd)).toContain("Groceries");
+    expect(preview.nameClashes).toEqual([{ name: "Groceries", kind: "income", capMinor: 80000 }]);
+    expect(preview.toAdd).toEqual([]);
+    expect(preview.toRestore).toEqual([]);
+    expect(preview.lines).toHaveLength(9);
   });
 });
 

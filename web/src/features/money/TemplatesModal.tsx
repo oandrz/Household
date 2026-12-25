@@ -39,6 +39,9 @@ export function TemplatesModal({
     if (choice === null) pressedUse.current?.focus();
   }, [choice]);
 
+  // Don't ignore onClose while the preview is saving: Chrome only lets a page
+  // refuse some Escapes. The rest close the <dialog> itself, which would leave
+  // it hidden but still open here, and the Templates button doing nothing.
   return (
     <Modal open onClose={onClose} title={BUDGET_COPY.templates.title}>
       {/* break-words here covers every name in the dialog: an 80-character one

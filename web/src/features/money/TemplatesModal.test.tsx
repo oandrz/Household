@@ -11,6 +11,7 @@ import { stubFetchRoutes, type RouteResponse } from "../../test/fetchStub";
 import { TemplatesModal } from "./TemplatesModal";
 import type { BudgetPreset } from "./budgetPresetSchemas";
 import type { BudgetMonthResponse, Category } from "./budgetSchemas";
+import { formatMoney } from "./formatMoney";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -139,8 +140,8 @@ function renderDialog({
     [`GET ${ROSTER_URL}`]: roster(...ALL_BUILT_IN, PETS_ARCHIVED),
     ...routes,
   });
-  renderWithRouter(<TemplatesModal month={month} symbol="S$" onClose={onClose} />);
-  return { fetchMock, onClose };
+  const { queryClient } = renderWithRouter(<TemplatesModal month={month} symbol="S$" onClose={onClose} />);
+  return { fetchMock, onClose, queryClient };
 }
 
 // A route that records the body it was sent.
@@ -192,12 +193,20 @@ async function openPreview(name: string) {
   await waitFor(() => expect(screen.queryByText("Loading…")).not.toBeInTheDocument());
 }
 
+const backButton = () => screen.getByRole("button", { name: "Back to templates" });
 const useForJuly = () => screen.getByRole("button", { name: "Use for July 2026" });
 
 // "Groceries S$900.00" for each cap in the preview.
 function previewedCaps(): string[] {
   const list = screen.queryByRole("list", { name: "Caps" });
   return list ? within(list).getAllByRole("listitem").map((item) => item.textContent ?? "") : [];
+}
+
+// The caps of a PUT, written the way the preview writes them.
+function capsIn(body: unknown): string[] {
+  const { lines } = body as { lines: { categoryId: string; capMinor: number }[] };
+  const nameOf = (id: string) => [...ALL_BUILT_IN, PETS_ARCHIVED].find((c) => c.id === id)?.name;
+  return lines.map((line) => `${nameOf(line.categoryId)}${formatMoney(line.capMinor, "SGD", "S$")}`);
 }
 
 describe("TemplatesModal: the list", () => {
@@ -363,7 +372,7 @@ describe("TemplatesModal: using a template", () => {
     use.focus();
     fireEvent.click(use);
     expect(await screen.findByRole("heading", { name: "Normal month" })).toHaveFocus();
-    fireEvent.click(screen.getByRole("button", { name: "Back to templates" }));
+    fireEvent.click(backButton());
 
     expect(screen.queryByRole("button", { name: "Use for July 2026" })).not.toBeInTheDocument();
     expect(use).toHaveFocus();
@@ -382,6 +391,43 @@ describe("TemplatesModal: using a template", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("That month is too far ahead.");
     expect(useForJuly()).toBeEnabled();
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  // Leaving now would hide a refusal, or close the dialog under whatever the
+  // person had moved on to.
+  it("stays on the preview while the month is being saved, so a refusal is seen", async () => {
+    renderDialog();
+    await openPreview("Normal month");
+    const answer = holdWrites("/api/v1/budgets/2026-07", refusal(500, "INTERNAL", "Something broke."));
+
+    fireEvent.click(useForJuly());
+    expect(backButton()).toBeDisabled();
+
+    await answer();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Something broke.");
+    expect(backButton()).toBeEnabled();
+  });
+
+  it("sends what it shows after a refresh, not what it showed before", async () => {
+    const put = recording({ status: 200, body: { budget: { expectedIncomeMinor: 950000, lines: [] } } });
+    const { onClose, queryClient } = renderDialog({
+      routes: {
+        [`GET ${ROSTER_URL}`]: [
+          roster(GROCERIES, TRANSPORT, PETS_ARCHIVED),
+          roster(GROCERIES, { ...TRANSPORT, archived: true }, PETS_RESTORED),
+        ],
+        "PUT /api/v1/budgets/2026-07": put.route,
+      },
+    });
+    await openPreview("Normal month");
+    expect(previewedCaps()).toEqual(["GroceriesS$900.00", "TransportS$0.00"]);
+
+    await act(() => queryClient.invalidateQueries({ queryKey: ["categories"] }));
+    await waitFor(() => expect(previewedCaps()).toEqual(["GroceriesS$900.00", "Pet foodS$50.00"]));
+    fireEvent.click(useForJuly());
+
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(put.sent.map(capsIn)).toEqual([["GroceriesS$900.00", "Pet foodS$50.00"]]);
   });
 
   // Without the roster an archived category looks like one that never existed.
@@ -411,17 +457,33 @@ describe("TemplatesModal: 50 / 30 / 20", () => {
     });
 
     await openPreview("50 / 30 / 20");
-    expect(screen.getByText("Enter your expected income and we'll split it 50/30/20")).toBeInTheDocument();
+    expect(screen.getByLabelText("Expected income")).toHaveAccessibleDescription(
+      "Enter your expected income and we'll split it 50/30/20",
+    );
     expect(useForJuly()).toBeDisabled();
 
     fireEvent.change(screen.getByLabelText("Expected income"), { target: { value: "8,000" } });
-    expect(previewedCaps()).toHaveLength(10);
+    const shown = previewedCaps();
+    expect(shown).toHaveLength(10);
     fireEvent.click(useForJuly());
 
     await waitFor(() => expect(onClose).toHaveBeenCalled());
-    const [body] = put.sent as { expectedIncomeMinor: number; lines: { capMinor: number }[] }[];
-    expect(body.expectedIncomeMinor).toBe(800000);
-    expect(body.lines).toHaveLength(10);
+    expect(put.sent).toEqual([expect.objectContaining({ expectedIncomeMinor: 800000 })]);
+    expect(put.sent.map(capsIn)).toEqual([shown]);
+  });
+
+  it("holds the typed income still while it is being saved", async () => {
+    renderDialog({ month: EMPTY_JULY });
+    await openPreview("50 / 30 / 20");
+    const field = screen.getByLabelText("Expected income");
+    fireEvent.change(field, { target: { value: "8,000" } });
+    const answer = holdWrites("/api/v1/budgets/2026-07", refusal(500, "INTERNAL", "Something broke."));
+
+    fireEvent.click(useForJuly());
+    expect(field).toHaveAttribute("readonly");
+
+    await answer();
+    await waitFor(() => expect(field).not.toHaveAttribute("readonly"));
   });
 
   it("does not ask when the month has an income", async () => {
@@ -437,6 +499,7 @@ describe("TemplatesModal: 50 / 30 / 20", () => {
   it.each([
     { typed: "abc", message: "Enter income as a number." },
     { typed: "-50", message: "Expected income can't be negative." },
+    { typed: "0", message: "Enter an income above 0." },
   ])("refuses $typed as an income and says why", async ({ typed, message }) => {
     renderDialog({ month: EMPTY_JULY });
 
@@ -446,17 +509,34 @@ describe("TemplatesModal: 50 / 30 / 20", () => {
     expect(screen.getByRole("alert")).toHaveTextContent(message);
     expect(useForJuly()).toBeDisabled();
   });
+
+  // Every share rounds down to nothing, so no category could help.
+  it.each([
+    { where: "typed", month: EMPTY_JULY, typed: "0.01" },
+    { where: "the month's own", month: july({ budget: { expectedIncomeMinor: 1, lines: [] } }), typed: null },
+  ])("says an income is too small to split when it is $where", async ({ month, typed }) => {
+    renderDialog({ month });
+
+    await openPreview("50 / 30 / 20");
+    if (typed) fireEvent.change(screen.getByLabelText("Expected income"), { target: { value: typed } });
+
+    expect(screen.getByText("This income is too small to split.")).toBeInTheDocument();
+    expect(screen.queryByText(/^Add or restore a category/)).not.toBeInTheDocument();
+    expect(useForJuly()).toBeDisabled();
+  });
 });
 
 describe("TemplatesModal: categories the household lacks or archived", () => {
   const WITHOUT_DINING = ALL_BUILT_IN.filter((c) => c !== DINING);
 
-  it("Add creates the category and moves its line into the preview", async () => {
+  it("Add creates the category and moves its line into the preview, and Use then sends it", async () => {
     const post = recording({ status: 201, body: { category: DINING } });
-    const { fetchMock } = renderDialog({
+    const put = recording({ status: 200, body: { budget: { expectedIncomeMinor: 800000, lines: [] } } });
+    const { fetchMock, onClose } = renderDialog({
       routes: {
         [`GET ${ROSTER_URL}`]: [roster(...WITHOUT_DINING), roster(...ALL_BUILT_IN)],
         "POST /api/v1/categories": post.route,
+        "PUT /api/v1/budgets/2026-07": put.route,
       },
     });
 
@@ -469,6 +549,11 @@ describe("TemplatesModal: categories the household lacks or archived", () => {
     expect(screen.queryByRole("button", { name: "Add Dining out" })).not.toBeInTheDocument();
     expect(post.sent).toEqual([{ name: "Dining out", kind: "expense" }]);
     expect(writes(fetchMock)).toEqual(["POST /api/v1/categories"]);
+
+    const shown = previewedCaps();
+    fireEvent.click(useForJuly());
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(put.sent.map(capsIn)).toEqual([shown]);
   });
 
   it("Restore brings an archived category back and moves its line into the preview", async () => {
@@ -493,11 +578,11 @@ describe("TemplatesModal: categories the household lacks or archived", () => {
   });
 
   it("says why beside the category when adding it is refused", async () => {
-    const taken = "A category with that name already exists.";
+    const atLimit = "This household has reached Hearth's limit of 200 categories.";
     renderDialog({
       routes: {
-        [`GET ${ROSTER_URL}`]: roster(...WITHOUT_DINING, { ...DINING, kind: "income" }),
-        "POST /api/v1/categories": refusal(409, "CATEGORY_NAME_TAKEN", taken),
+        [`GET ${ROSTER_URL}`]: roster(...WITHOUT_DINING),
+        "POST /api/v1/categories": refusal(409, "LIMIT_REACHED", atLimit),
       },
     });
 
@@ -505,12 +590,29 @@ describe("TemplatesModal: categories the household lacks or archived", () => {
     fireEvent.click(screen.getByRole("button", { name: "Add Dining out" }));
 
     const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent(taken);
+    expect(alert).toHaveTextContent(atLimit);
     expect(await rowFor("Dining out")).toContainElement(alert);
   });
 
+  // The server allows one category per name across both kinds, so it would
+  // refuse every time.
+  it("explains a name an income category holds instead of offering to add it", async () => {
+    renderDialog({
+      routes: { [`GET ${ROSTER_URL}`]: roster(...WITHOUT_DINING, { ...DINING, kind: "income" }) },
+    });
+
+    await openPreview("Family of four");
+
+    expect(await rowFor("Dining out")).toHaveTextContent(
+      '"Dining out" is already an income category. Choose another name.',
+    );
+    expect(screen.queryByRole("button", { name: "Add Dining out" })).not.toBeInTheDocument();
+    expect(previewedCaps()).toHaveLength(9);
+    expect(useForJuly()).toBeEnabled();
+  });
+
   // Used now, the month would go without the category just asked for.
-  it("cannot be used while a category is still being added", async () => {
+  it("cannot be used, or left, while a category is still being added", async () => {
     renderDialog({
       routes: { [`GET ${ROSTER_URL}`]: [roster(...WITHOUT_DINING), roster(...ALL_BUILT_IN)] },
     });
@@ -519,9 +621,11 @@ describe("TemplatesModal: categories the household lacks or archived", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Add Dining out" }));
     expect(useForJuly()).toBeDisabled();
+    expect(backButton()).toBeDisabled();
 
     await answer();
     await waitFor(() => expect(useForJuly()).toBeEnabled());
+    expect(backButton()).toBeEnabled();
   });
 
   // The PUT replaces the whole month, so sending no caps would clear it.
@@ -532,6 +636,17 @@ describe("TemplatesModal: categories the household lacks or archived", () => {
 
     expect(useForJuly()).toBeDisabled();
     expect(screen.getByText("Add or restore a category to use this template.")).toBeInTheDocument();
+  });
+
+  it("does not suggest adding a category when there is none to add", async () => {
+    renderDialog({
+      routes: { [`GET ${PRESETS_URL}`]: presetList({ ...NORMAL_MONTH, lines: [] }) },
+    });
+
+    await openPreview("Normal month");
+
+    expect(useForJuly()).toBeDisabled();
+    expect(screen.getByText("This template has no caps you can use.")).toBeInTheDocument();
   });
 });
 

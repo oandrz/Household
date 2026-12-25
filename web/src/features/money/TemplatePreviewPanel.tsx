@@ -19,6 +19,7 @@ import { useCategoryWrites } from "./useCategoryWrites";
 
 const COPY = BUDGET_COPY.templates;
 const INCOME_FIELD_ID = "template-income";
+const INCOME_HINT_ID = "template-income-hint";
 const CAPS_HEADING_ID = "template-caps";
 
 type PreviewProps = {
@@ -45,6 +46,10 @@ export function TemplatePreviewPanel({
   onBack,
   ...preview
 }: PreviewProps & { roster: ReturnType<typeof useAllCategories>; onBack: () => void }) {
+  // True from pressing Use, Add or Restore until its answer is in. Held here so
+  // that Back waits too: leaving would hide a refusal, and a save that then
+  // succeeded would close whatever the person had opened since.
+  const [isBusy, setIsBusy] = useState(false);
   const headingRef = useRef<HTMLHeadingElement>(null);
 
   // The Use button that opened this is hidden now. Focusing the heading tells
@@ -53,7 +58,7 @@ export function TemplatePreviewPanel({
 
   return (
     <div className="flex flex-col gap-3.5">
-      <button type="button" onClick={onBack} className={TEMPLATE_TEXT_BUTTON_CLASS}>
+      <button type="button" disabled={isBusy} onClick={onBack} className={TEMPLATE_TEXT_BUTTON_CLASS}>
         {COPY.back}
       </button>
       <h3 ref={headingRef} tabIndex={-1} className="text-[15px] font-semibold text-ink">
@@ -65,17 +70,34 @@ export function TemplatePreviewPanel({
       )}
       {/* Never drawn from a list without the archived categories: they would
           be offered as new ones. */}
-      {roster.data && <PreviewBody {...preview} all={roster.data} />}
+      {roster.data && <PreviewBody {...preview} all={roster.data} isBusy={isBusy} onBusyChange={setIsBusy} />}
     </div>
   );
 }
 
-function PreviewBody({ choice, month: latestMonth, symbol, all, onUsed }: PreviewProps & { all: Category[] }) {
+// Why there is nothing for Use to save, or null when there is. While an income
+// is still needed the field itself asks for it.
+function noCapsReason(choice: TemplateChoice, preview: ReturnType<typeof previewTemplate>): string | null {
+  if (preview.lines.length > 0 || preview.needsIncome) return null;
+  if (preview.toAdd.length > 0 || preview.toRestore.length > 0) return COPY.addOrRestoreFirst;
+  // Every share rounded down to nothing, so no category was asked for at all.
+  if (choice.kind === "fiftyThirtyTwenty" && preview.nameClashes.length === 0) return COPY.incomeTooSmall;
+  return COPY.noUsableCaps;
+}
+
+function PreviewBody({
+  choice,
+  month: latestMonth,
+  symbol,
+  all,
+  isBusy,
+  onBusyChange,
+  onUsed,
+}: PreviewProps & { all: Category[]; isBusy: boolean; onBusyChange: (isBusy: boolean) => void }) {
   // Only the save is needed: the page has already loaded the month.
   const { save } = useBudget(latestMonth.month, { enabled: false });
   const categoryWrites = useCategoryWrites();
   const [typedIncome, setTypedIncome] = useState("");
-  const [isAddingCategory, setIsAddingCategory] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // The month as it stood when Use was pressed, shown until the dialog closes.
   // The saved month arrives a moment earlier, and without this the preview
@@ -93,11 +115,12 @@ function PreviewBody({ choice, month: latestMonth, symbol, all, onUsed }: Previe
     fromMonth.needsIncome && income.kind === "ok" ? previewTemplate(choice, all, income.minor) : fromMonth;
   const capsReplaced = month.categories.filter((category) => category.hasCap).length;
   const hasNoCaps = preview.lines.length === 0;
+  const whyNoCaps = noCapsReason(choice, preview);
 
   function incomeProblem(): string | null {
     switch (income.kind) {
       case "ok":
-        return null;
+        return income.minor === 0 && typedIncome.trim() !== "" ? COPY.incomeZero : null;
       case "negative":
         return BUDGET_COPY.incomeNegative;
       case "tooLarge":
@@ -110,6 +133,7 @@ function PreviewBody({ choice, month: latestMonth, symbol, all, onUsed }: Previe
   async function handleUse() {
     setError(null);
     setSavingMonth(latestMonth);
+    onBusyChange(true);
     try {
       await save({
         expectedIncomeMinor: preview.expectedIncomeMinor,
@@ -119,6 +143,8 @@ function PreviewBody({ choice, month: latestMonth, symbol, all, onUsed }: Previe
     } catch (err) {
       setError(apiErrorMessage(err, COPY.somethingWentWrong));
       setSavingMonth(null);
+    } finally {
+      onBusyChange(false);
     }
   }
 
@@ -131,11 +157,15 @@ function PreviewBody({ choice, month: latestMonth, symbol, all, onUsed }: Previe
             type="text"
             inputMode="decimal"
             autoComplete="off"
+            aria-describedby={INCOME_HINT_ID}
+            readOnly={isSaving}
             value={typedIncome}
             onChange={(event) => setTypedIncome(event.target.value)}
             className={FIELD_CONTROL_CLASS}
           />
-          <p className="text-xs text-muted">{BUDGET_COPY.fiftyThirtyTwentyPrompt}</p>
+          <p id={INCOME_HINT_ID} className="text-xs text-muted">
+            {BUDGET_COPY.fiftyThirtyTwentyPrompt}
+          </p>
         </Field>
       ) : (
         preview.expectedIncomeMinor !== null && (
@@ -165,18 +195,24 @@ function PreviewBody({ choice, month: latestMonth, symbol, all, onUsed }: Previe
       <MissingCategories
         heading={COPY.toAdd}
         actionLabel={COPY.add}
-        categories={preview.toAdd.map((cap) => ({ ...cap, act: () => categoryWrites.create(cap.name, "expense") }))}
+        categories={[
+          ...preview.toAdd.map((cap) => ({ ...cap, act: () => categoryWrites.create(cap.name, "expense") })),
+          ...preview.nameClashes.map((clash) => ({
+            ...clash,
+            unavailable: BUDGET_COPY.categoryPicker.nameClash(clash.name, clash.kind),
+          })),
+        ]}
         money={money}
-        disabled={isAddingCategory || isSaving}
-        onBusyChange={setIsAddingCategory}
+        disabled={isBusy}
+        onBusyChange={onBusyChange}
       />
       <MissingCategories
         heading={COPY.toRestore}
         actionLabel={COPY.restore}
         categories={preview.toRestore.map((cap) => ({ ...cap, act: () => categoryWrites.restore(cap.categoryId) }))}
         money={money}
-        disabled={isAddingCategory || isSaving}
-        onBusyChange={setIsAddingCategory}
+        disabled={isBusy}
+        onBusyChange={onBusyChange}
       />
 
       {preview.incomeChange && (
@@ -187,7 +223,7 @@ function PreviewBody({ choice, month: latestMonth, symbol, all, onUsed }: Previe
       {capsReplaced > 0 && (
         <p className="text-[12.5px] text-ink">{COPY.replacesCaps(monthNameOnly(month.month), capsReplaced)}</p>
       )}
-      {hasNoCaps && !preview.needsIncome && <p className="text-xs text-muted">{COPY.noCaps}</p>}
+      {whyNoCaps && <p className="text-xs text-muted">{whyNoCaps}</p>}
       {error && (
         <p role="alert" className="text-xs leading-snug text-danger">
           {error}
@@ -196,7 +232,7 @@ function PreviewBody({ choice, month: latestMonth, symbol, all, onUsed }: Previe
       {/* Not while a category is being added: the month would go without it. */}
       <button
         type="button"
-        disabled={hasNoCaps || isAddingCategory || isSaving}
+        disabled={hasNoCaps || isBusy}
         onClick={() => void handleUse()}
         className="min-h-11 rounded-lg bg-accent px-3.5 py-2 text-[13px] font-semibold text-white disabled:cursor-not-allowed disabled:opacity-60 lg:min-h-0"
       >

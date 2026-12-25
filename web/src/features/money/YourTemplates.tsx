@@ -6,8 +6,9 @@
 // it was.
 //
 // One row is worked on at a time: starting a rename takes away a delete
-// question on any row, and the reverse, so the dialog never holds two
-// half-finished actions.
+// question on any row, and the reverse, so the list never holds two
+// half-finished actions. An open "Save as a template" form is not a row and
+// stays: closing it would throw away a name the person was typing.
 import { type MouseEvent, useState } from "react";
 import { useConfirmAction } from "../../components/useConfirmAction";
 import { BUDGET_COPY } from "./budgetCopy";
