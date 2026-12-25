@@ -173,7 +173,6 @@ describe("BudgetPage", () => {
     renderPage(
       budgetFixture({
         overCount: 2,
-        copyableMonth: null,
         categories: [
           budgetFixture().categories[0],
           { ...budgetFixture().categories[1], over: true },
@@ -899,9 +898,6 @@ describe("BudgetPage history modal and month picker", () => {
     await waitFor(() => expect(screen.getByTestId("budget-subtitle")).toHaveTextContent("August 2026"));
   });
 
-  // Same pin as the unit-level test in BudgetHistoryModal.test.tsx, at the
-  // integration level this time -- Export CSV is in the design's mockup but
-  // deferred (Task 15's own brief, "same reason as Task 12's rollover pin").
   // What is on the page is held still during a press, but every write goes to
   // the month the page is on.
   it("never shows one month's figures while the page is on another, even during a press", async () => {
@@ -915,6 +911,8 @@ describe("BudgetPage history modal and month picker", () => {
     expect(screen.getByTestId("budget-stat-budgeted")).toHaveTextContent("S$999.00");
   });
 
+  // The same check as in BudgetHistoryModal.test.tsx, on the whole page: Export
+  // CSV is in the design's mockup, but nothing is built behind it.
   it("never renders an Export CSV control", async () => {
     renderPage(budgetFixture(), { [HISTORY_ROUTE]: HISTORY_RESPONSE });
 

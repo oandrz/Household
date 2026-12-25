@@ -1,6 +1,6 @@
 // Class strings for the buttons of the Templates dialog, and of everything else
-// in Budget that has the same ones. In a plain .ts file because eslint's react-refresh rule refuses a non-component export from a
-// component file.
+// in Budget that has the same ones. In a plain .ts file because eslint's
+// react-refresh rule refuses a non-component export from a component file.
 
 const BUTTON =
   "min-h-11 rounded-lg border px-3.5 py-2 text-[13px] font-semibold disabled:cursor-not-allowed disabled:opacity-60 lg:min-h-0";

@@ -170,7 +170,9 @@ export function useBudget(month: string, options: { enabled?: boolean } = {}) {
     onSuccess: (saved, { month: savedMonth }) => showSaved(savedMonth, saved),
   });
 
-  // Fills in a month that has no caps, with whatever `readBody` answers.
+  // Fills in a month from what `readBody` answers, or leaves it alone when that
+  // is null. The month had no caps when the button was pressed, but may have
+  // some by the time its turn comes.
   //
   // readBody must read the month afresh. It is called once its turn in the
   // queue has come, not before joining it: read earlier, a cap saved meanwhile
