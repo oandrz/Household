@@ -1,5 +1,4 @@
-// Says that a list the Templates dialog needs did not load, and offers to load
-// it again.
+// Says that a list did not load, and offers to load it again.
 import { BUDGET_COPY } from "./budgetCopy";
 import { TEMPLATE_BUTTON_CLASS } from "./templateClasses";
 

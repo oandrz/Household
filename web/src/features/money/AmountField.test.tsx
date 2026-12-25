@@ -373,6 +373,28 @@ describe("AmountField suggestion", () => {
     expect(isShown()).toBe(false);
   });
 
+  // What is usually spent is worked out again after any change to the ledger,
+  // and there may then be nothing to offer. The browser says nothing when the
+  // button a person is on goes away, so the text would be left behind unsaved.
+  it("takes the person back to the field when it goes away under them", async () => {
+    const onSave = acceptingSave();
+    const { rerender } = render(page({ onSave, ...offered(true) }));
+    type("950");
+    act(() => screen.getByRole("button", { name: "Use it" }).focus());
+    rerender(page({ onSave, suggestion: null }));
+    expect(field()).toHaveFocus();
+    expect(field()).toHaveValue("950");
+    expect(onSave).not.toHaveBeenCalled();
+    await leave();
+    expect(onSave).toHaveBeenCalledExactlyOnceWith(95000);
+  });
+
+  it("moves nobody to the field when it goes away while they are elsewhere", () => {
+    const { rerender } = render(page(offered(true)));
+    rerender(page({ suggestion: null }));
+    expect(field()).not.toHaveFocus();
+  });
+
   it("always shows when told to", () => {
     render(page(offered(true)));
     expect(isShown()).toBe(true);

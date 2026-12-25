@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { apiFetch, fetchAndParse } from "../../api/client";
 import { accountsQueryKey } from "./useAccounts";
 import { cashflowRootKey } from "./useCashflow";
@@ -14,6 +14,7 @@ import {
 export type TransactionFilters = {
   kind?: string;
   accountId?: string;
+  // A category's id, or "none" for transactions that have no category.
   categoryId?: string;
   paidBy?: string;
   month?: string;
@@ -23,6 +24,9 @@ export type TransactionFilters = {
 function transactionsQueryKey(filters: TransactionFilters) {
   return ["transactions", filters] as const;
 }
+
+// Not under ["transactions"]: invalidateLedger refreshes this list its own way.
+const uncategorisedRootKey = ["uncategorised-expenses"] as const;
 
 export function categoriesQueryKey() {
   return ["categories"] as const;
@@ -65,6 +69,31 @@ export function useTransactions(filters: TransactionFilters) {
   });
 }
 
+// A month's expenses with no category, newest first, a page at a time.
+//
+// A cursor is a place in the order (a date and an id), not a row, so it still
+// works once the rows around it have been given a category and left the list.
+// Reading the list again walks every page from the top with fresh cursors, so
+// it repeats and skips none either.
+export function useUncategorisedExpenses(month: string) {
+  return useInfiniteQuery({
+    queryKey: [...uncategorisedRootKey, month],
+    queryFn: ({ pageParam, signal }) =>
+      fetchAndParse(
+        transactionsResponseSchema,
+        `/api/v1/transactions${toQueryString({ kind: "expense", categoryId: "none", month, cursor: pageParam })}`,
+        { signal },
+      ),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (lastPage) => lastPage.nextCursor,
+    // Kept only while it is on screen. A copy kept for the next opening could
+    // still hold rows that were sorted in this one.
+    gcTime: 0,
+    // Offline, fail and say so. The default waits without a word.
+    networkMode: "always",
+  });
+}
+
 export function useCategories() {
   return useQuery({
     queryKey: categoriesQueryKey(),
@@ -84,13 +113,21 @@ export function useCategories() {
 // isPending -- every submit button's disabled condition -- reflects. Skipping
 // the return re-enables the button while the list is still serving stale data.
 // That is the defect web/src/features/settings/CurrencyPanel.tsx:49 documents.
-function invalidateLedger(queryClient: QueryClient) {
+export function invalidateLedger(queryClient: QueryClient) {
   return Promise.all([
     queryClient.invalidateQueries({ queryKey: ["transactions"] }),
     queryClient.invalidateQueries({ queryKey: accountsQueryKey(false) }),
     queryClient.invalidateQueries({ queryKey: accountsQueryKey(true) }),
     // Cashflow is built from the ledger.
     queryClient.invalidateQueries({ queryKey: cashflowRootKey }),
+    // So are what Budget says was spent, in every month, and what it suggests
+    // from the months before.
+    queryClient.invalidateQueries({ queryKey: ["budget"] }),
+    queryClient.invalidateQueries({ queryKey: ["budget-history"] }),
+    queryClient.invalidateQueries({ queryKey: ["budget-suggestions"] }),
+    // A read of this list that is already out is left to finish. It can be the
+    // next page someone asked for, and starting again would drop that page.
+    queryClient.invalidateQueries({ queryKey: uncategorisedRootKey }, { cancelRefetch: false }),
   ]);
 }
 
@@ -117,6 +154,24 @@ export function useUpdateTransaction() {
       });
     },
     onSuccess: () => invalidateLedger(queryClient),
+  });
+}
+
+// Gives one transaction a category and changes nothing else about it, whatever
+// someone else has edited since this browser read it.
+export function useCategoriseTransaction() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, categoryId }: { id: string; categoryId: string }): Promise<Transaction> =>
+      fetchAndParse(transactionSchema, `/api/v1/transactions/${encodeURIComponent(id)}`, {
+        method: "PATCH",
+        body: JSON.stringify({ categoryId }),
+      }),
+    networkMode: "always",
+    // Not returned, unlike the writes around it: the row leaves the list as
+    // soon as the server has the category. It must not wait for every figure
+    // on the page behind to be read again.
+    onSuccess: () => void invalidateLedger(queryClient),
   });
 }
 

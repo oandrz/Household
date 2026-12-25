@@ -1,5 +1,6 @@
 // The month's categories as the budget's own editor: a cap is typed in its
 // row, and categories are added, renamed, archived and restored in place.
+import { useEffect, useRef, useState } from "react";
 import { BUDGET_COPY } from "./budgetCopy";
 import { BudgetSheetRow, UncategorisedRow } from "./BudgetSheetRow";
 import type { BudgetMonthResponse } from "./budgetSchemas";
@@ -8,7 +9,16 @@ import { formatMoney } from "./formatMoney";
 import { LoadFailed } from "./LoadFailed";
 import { NewCategoryRow } from "./NewCategoryRow";
 import { SHEET_HEADER_CLASS } from "./sheetClasses";
-import { capFieldId, categoryMenuId, categoryRowId, focusById, restoreButtonId } from "./sheetFields";
+import {
+  capFieldId,
+  categoryMenuId,
+  categoryRowId,
+  focusById,
+  NEW_CATEGORY_BUTTON_ID,
+  restoreButtonId,
+  SORT_THESE_BUTTON_ID,
+} from "./sheetFields";
+import { SortUncategorisedModal } from "./SortUncategorisedModal";
 import { type MergeBudgetBody, useAllCategories } from "./useBudget";
 import { useFocusWhenShown } from "./useFocusWhenShown";
 
@@ -48,6 +58,25 @@ export function BudgetSheet({ data, symbol, suggestions, merge }: BudgetSheetPro
     if (!isInMonth(line)) focusWhenShown(ARCHIVED_TOGGLE_ID, categoryRowId(line.categoryId));
   }
 
+  const hasUncategorised = data.uncategorisedSpentMinor > 0;
+  // The month being sorted, so that Back to another month closes the dialog.
+  const [sortingMonth, setSortingMonth] = useState<string | null>(null);
+  const isOnSortButton = useRef(false);
+
+  function closeSorting() {
+    setSortingMonth(null);
+    // Its button is gone if the page already knows that everything is sorted.
+    focusWhenShown(hasUncategorised ? SORT_THESE_BUTTON_ID : NEW_CATEGORY_BUTTON_ID);
+  }
+
+  // The page can also learn that a moment after the dialog has closed, and
+  // then the button goes from under the person who was put back on it.
+  useEffect(() => {
+    if (hasUncategorised || !isOnSortButton.current) return;
+    isOnSortButton.current = false;
+    if (document.activeElement === document.body) focusById(NEW_CATEGORY_BUTTON_ID);
+  }, [hasUncategorised]);
+
   return (
     <div className="flex flex-col">
       {/* Hidden from screen readers: each cap and figure says what it is. */}
@@ -77,8 +106,14 @@ export function BudgetSheet({ data, symbol, suggestions, merge }: BudgetSheetPro
             onArchived={() => followToArchived({ ...line, archived: true })}
           />
         ))}
-        {data.uncategorisedSpentMinor > 0 && (
-          <UncategorisedRow amount={formatMoney(data.uncategorisedSpentMinor, data.currency, symbol)} />
+        {hasUncategorised && (
+          <UncategorisedRow
+            amount={formatMoney(data.uncategorisedSpentMinor, data.currency, symbol)}
+            onSort={() => setSortingMonth(data.month)}
+            onSortFocusChange={(hasFocus) => {
+              isOnSortButton.current = hasFocus;
+            }}
+          />
         )}
       </ul>
       <div className="flex flex-col border-t border-hairline py-2">
@@ -104,6 +139,9 @@ export function BudgetSheet({ data, symbol, suggestions, merge }: BudgetSheetPro
       {roster.isError && (
         <LoadFailed message={BUDGET_COPY.categoryPicker.loadError} onTryAgain={() => void roster.refetch()} />
       )}
+      {/* Not inside the Uncategorised row, which goes when the last one is
+          sorted, while the dialog still has "All sorted" to say. */}
+      {sortingMonth === data.month && <SortUncategorisedModal month={data.month} onClose={closeSorting} />}
     </div>
   );
 }

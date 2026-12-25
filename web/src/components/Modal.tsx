@@ -41,7 +41,7 @@
 // only an engine without showModal() (this file's only reason to exist:
 // jsdom, or a hypothetical non-modal-capable browser) gets `open` set by
 // JSX at all.
-import { type ReactNode, useEffect, useId, useRef } from "react";
+import { type ReactNode, type Ref, useEffect, useId, useRef } from "react";
 import { CloseIcon } from "./icons";
 
 const supportsShowModal =
@@ -54,6 +54,7 @@ export function Modal({
   title,
   children,
   wide = false,
+  closeButtonRef,
 }: {
   open: boolean;
   onClose: () => void;
@@ -68,6 +69,8 @@ export function Modal({
   // build time, which a runtime `w-[${n}px]` would not be, and the call site
   // reads as intent ("this is the wide one") rather than a magic number.
   wide?: boolean;
+  // For a dialog that moves focus to the ✕ when what had it goes away.
+  closeButtonRef?: Ref<HTMLButtonElement>;
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const previouslyFocusedRef = useRef<HTMLElement | null>(null);
@@ -167,6 +170,7 @@ export function Modal({
             {title}
           </h2>
           <button
+            ref={closeButtonRef}
             type="button"
             onClick={onClose}
             aria-label="Close"

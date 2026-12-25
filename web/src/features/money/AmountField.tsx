@@ -4,7 +4,7 @@
 //
 // It draws no visible label, because a row of a list already shows the name
 // somewhere else. A caller that wants one points a <label> at `id`.
-import { type FocusEvent, type KeyboardEvent, useRef, useState } from "react";
+import { type FocusEvent, type KeyboardEvent, useLayoutEffect, useRef, useState } from "react";
 import { FIELD_CONTROL_CLASS, FIELD_CONTROL_INVALID_CLASS } from "../../components/fieldClasses";
 import { BUDGET_COPY } from "./budgetCopy";
 import { type AmountProblem, useAmountDraft } from "./useAmountDraft";
@@ -71,6 +71,15 @@ export function AmountField({ placeholder, suggestion, onEnter, noteClassName, .
     suggestion: suggestion && (suggestion.isAlwaysShown || isFocused) ? suggestion : null,
     problem,
   });
+  const isOffered = notes.suggestion !== null;
+
+  // The offer can go while its button has focus, when what is usually spent is
+  // worked out again. No blur follows, so nothing would save the text or mark
+  // it. Back in the field, it is saved on leaving like any other.
+  useLayoutEffect(() => {
+    if (!isOffered && isFocused && document.activeElement === document.body) inputRef.current?.focus();
+  }, [isOffered, isFocused]);
+
   const suggestionId = `${id}-suggestion`;
   const problemId = `${id}-problem`;
   const describedBy = [notes.suggestion && suggestionId, notes.problem && problemId].filter(Boolean).join(" ");

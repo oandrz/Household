@@ -4,7 +4,7 @@
 // It follows the ARIA combobox pattern. Focus never leaves the input; the
 // arrow keys move an "active" row that aria-activedescendant names, and Enter
 // picks it.
-import { type KeyboardEvent, useEffect, useRef, useState } from "react";
+import { type KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { apiErrorMessage } from "../../api/errorMessage";
 import { MAX_NAME_LENGTH } from "../../api/textLimits";
@@ -19,7 +19,10 @@ type CategoryPickerProps = {
   kind: "expense" | "income";
   value: string; // category id, "" for none
   onChange(id: string): void;
-  noneLabel: string;
+  // The choice of no category. Left out where one has to be picked.
+  noneLabel?: string;
+  // true while the form saves the choice, which cannot be changed until then.
+  isSaving?: boolean;
   // true while creating or restoring. The form must not be saved meanwhile:
   // it would go without the category the person just asked for.
   onBusyChange?(busy: boolean): void;
@@ -42,7 +45,7 @@ function clashMessage(action: PickerAction): string | null {
   return action?.kind === "clash" ? COPY.nameClash(action.category.name, action.category.kind) : null;
 }
 
-function CategoryCombobox({ id, kind, value, onChange, noneLabel, onBusyChange }: CategoryPickerProps) {
+function CategoryCombobox({ id, kind, value, onChange, noneLabel, isSaving = false, onBusyChange }: CategoryPickerProps) {
   const roster = useAllCategories();
   const writes = useCategoryWrites();
 
@@ -61,6 +64,7 @@ function CategoryCombobox({ id, kind, value, onChange, noneLabel, onBusyChange }
   // row being saved would vanish and another would become active.
   const [savingRows, setSavingRows] = useState<Row[] | null>(null);
   const isBusy = savingRows !== null;
+  const isLocked = isBusy || isSaving;
 
   // A ref beside isBusy because a second Enter can arrive before React has
   // re-rendered with the state the first one set.
@@ -80,7 +84,9 @@ function CategoryCombobox({ id, kind, value, onChange, noneLabel, onBusyChange }
 
   const selected = roster.data?.find((c) => c.id === value);
   const selectedName = selected ? (selected.archived ? COPY.archivedName(selected.name) : selected.name) : "";
-  const loadError = roster.isError ? COPY.loadError : null;
+  // A list that only failed to refresh still works, so that is said only to
+  // someone who has it open: a page can hold one of these fields per row.
+  const loadError = roster.isError && (isOpen || !roster.data) ? COPY.loadError : null;
   // With no list at all, the load error comes first: a notice would advise
   // opening a list that cannot open.
   const message =
@@ -93,21 +99,24 @@ function CategoryCombobox({ id, kind, value, onChange, noneLabel, onBusyChange }
 
   // With nothing typed, the row of the current choice, so that opening the
   // list and pressing Enter changes nothing. An archived choice has no row,
-  // and then no row is active. Once something is typed, the first match.
+  // and where one must be picked there is no row for none: then no row is
+  // active. Once something is typed, the first match.
   function startingRow(): Row | undefined {
     if (typed.trim() === "") return rows.find((row) => row.key === (value || "none"));
     return rows[0];
   }
 
   function placeholder(): string {
-    if (value === "") return noneLabel;
+    if (value === "") return noneLabel ?? COPY.choose;
     if (roster.isPending) return COPY.loading;
     return selectedName || COPY.keptUnnamed;
   }
 
   function buildRows(): Row[] {
     const found = options.map((c) => ({ key: c.id, label: c.name, pick: () => choose(c.id) }));
-    if (typed.trim() === "") return [{ key: "none", label: noneLabel, pick: () => choose("") }, ...found];
+    if (typed.trim() === "") {
+      return noneLabel === undefined ? found : [{ key: "none", label: noneLabel, pick: () => choose("") }, ...found];
+    }
     if (action?.kind === "create") {
       const { name } = action;
       const create = () =>
@@ -183,7 +192,7 @@ function CategoryCombobox({ id, kind, value, onChange, noneLabel, onBusyChange }
 
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
-      if (isWriting.current) return;
+      if (isWriting.current || isSaving) return;
       if (isOpen) moveActive(event.key === "ArrowDown" ? 1 : -1);
       else open("");
     } else if (event.key === "Enter" && (isOpen || isWriting.current || event.repeat)) {
@@ -223,11 +232,11 @@ function CategoryCombobox({ id, kind, value, onChange, noneLabel, onBusyChange }
     return true;
   }
 
-  // The submit button of the form around this field that `target` is on.
-  function saveButtonAt(target: EventTarget | null): HTMLButtonElement | null {
-    const button = target instanceof Element ? target.closest("button") : null;
-    return button?.type === "submit" && button.form === inputRef.current?.form ? button : null;
-  }
+  // For listeners that outlive a render: it needs the latest text and options.
+  const latestLeaveField = useRef(leaveField);
+  useLayoutEffect(() => {
+    latestLeaveField.current = leaveField;
+  });
 
   useEffect(() => {
     isMounted.current = true;
@@ -271,9 +280,17 @@ function CategoryCombobox({ id, kind, value, onChange, noneLabel, onBusyChange }
   // stops the form from saving without a name the person typed. flushSync,
   // so that when the text did name a category, the form saves that one.
   //
-  // No dependency list: leaveField needs this render's text and options.
+  // The listeners stay on for as long as the list is open, and reach the latest
+  // leaveField through a ref. Don't put them on again at every render: a page
+  // that redraws on a press would swap them halfway through it, and the press
+  // would be missed.
   useEffect(() => {
     if (!isOpen) return;
+    // The submit button of the form around this field that `target` is on.
+    function saveButtonAt(target: EventTarget | null): HTMLButtonElement | null {
+      const button = target instanceof Element ? target.closest("button") : null;
+      return button?.type === "submit" && button.form === inputRef.current?.form ? button : null;
+    }
     function handlePress(event: MouseEvent) {
       const onSelect = event.target instanceof Element && event.target.closest("select") !== null;
       const isElsewhere = event.button === 0 && event.target !== inputRef.current && !onSelect;
@@ -285,11 +302,11 @@ function CategoryCombobox({ id, kind, value, onChange, noneLabel, onBusyChange }
       pressedElsewhere.current = null;
       const save = saveButtonAt(pressed);
       const clickFollows = save !== null && save === saveButtonAt(event.target);
-      if (!clickFollows && document.activeElement !== inputRef.current) leaveField();
+      if (!clickFollows && document.activeElement !== inputRef.current) latestLeaveField.current();
     }
     function handleClick(event: MouseEvent) {
       if (!saveButtonAt(event.target)) return;
-      if (flushSync(leaveField)) {
+      if (flushSync(() => latestLeaveField.current())) {
         event.preventDefault();
         event.stopPropagation();
       }
@@ -302,7 +319,7 @@ function CategoryCombobox({ id, kind, value, onChange, noneLabel, onBusyChange }
       document.removeEventListener("mouseup", handleRelease, { capture: true });
       document.removeEventListener("click", handleClick, { capture: true });
     };
-  });
+  }, [isOpen]);
 
   // The list is part of the form, so near the bottom of a small screen it
   // opens out of sight. First bring in the list, then the active row in it.
@@ -332,16 +349,16 @@ function CategoryCombobox({ id, kind, value, onChange, noneLabel, onBusyChange }
         aria-controls={isListShown ? listId : undefined}
         aria-activedescendant={activeRowId}
         aria-describedby={message ? messageId : undefined}
-        aria-busy={isBusy || undefined}
+        aria-busy={isLocked || undefined}
         // readOnly rather than disabled, which would throw focus out of the
-        // field while the category is being created.
-        readOnly={isBusy}
+        // field while the category is being created or the choice saved.
+        readOnly={isLocked}
         maxLength={MAX_NAME_LENGTH}
         value={draft ?? selectedName}
         placeholder={placeholder()}
         onChange={(event) => open(event.target.value)}
         onClick={() => {
-          if (!isOpen && !isBusy) open("");
+          if (!isOpen && !isLocked) open("");
         }}
         onKeyDown={handleKeyDown}
         onBlur={() => {

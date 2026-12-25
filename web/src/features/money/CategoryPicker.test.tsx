@@ -28,6 +28,8 @@ afterEach(() => vi.unstubAllGlobals());
 function renderPicker({
   kind = "expense" as "expense" | "income",
   value: initialValue = "",
+  mustPick = false,
+  isSaving = false,
   routes = {} as Record<string, RouteResponse | RouteResponse[]>,
 } = {}) {
   const onChange = vi.fn();
@@ -55,7 +57,8 @@ function renderPicker({
               onChange(id);
               setValue(id);
             }}
-            noneLabel="No category"
+            noneLabel={mustPick ? undefined : "No category"}
+            isSaving={isSaving}
             onBusyChange={onBusyChange}
           />
           <button type="button">Elsewhere</button>
@@ -669,4 +672,52 @@ describe("CategoryPicker", () => {
     expect(field()).toHaveValue("");
     expect(onSubmit).not.toHaveBeenCalled();
   });
+});
+
+// "Sort these": every row must get a category, and picking one saves it.
+describe("CategoryPicker with no way to choose none", () => {
+  it("asks for a category, and starts on none of them", async () => {
+    const { onChange } = renderPicker({ mustPick: true });
+    expect(field()).toHaveAttribute("placeholder", "Choose a category");
+    fireEvent.click(field());
+    await waitFor(() => expect(optionNames()).toEqual(["Groceries", "Rent", "Gifts"]));
+    // Enter straight after opening must not save whichever is first.
+    expect(activeOption()).toBeNull();
+    fireEvent.keyDown(field(), { key: "Enter" });
+    expect(onChange).not.toHaveBeenCalled();
+    fireEvent.keyDown(field(), { key: "ArrowDown" });
+    fireEvent.keyDown(field(), { key: "ArrowDown" });
+    expect(activeOption()).toBe("Groceries");
+  });
+});
+
+it("cannot be opened or changed while the form is saving the choice", async () => {
+  renderPicker({ value: "cat-rent", isSaving: true });
+  await waitFor(() => expect(field()).toHaveValue("Rent"));
+  expect(field()).toHaveAttribute("readonly");
+  expect(field()).toHaveAttribute("aria-busy", "true");
+  fireEvent.click(field());
+  fireEvent.keyDown(field(), { key: "ArrowDown" });
+  fireEvent.keyDown(field(), { key: "ArrowUp" });
+  expect(optionNames()).toEqual([]);
+});
+
+// The browser runs what a listener asked React to draw before it calls the next
+// listener. A page that redraws on every press must not make the field miss it.
+it("keeps its list open through a press elsewhere, even when the page redraws first", async () => {
+  const { switchTo } = renderPicker();
+  const redraw = () => switchTo("expense");
+  document.addEventListener("mousedown", redraw, true);
+  try {
+    await openList();
+    const elsewhere = screen.getByRole("button", { name: "Elsewhere" });
+    // Not fireEvent, which draws nothing until every listener has been called.
+    elsewhere.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    act(() => elsewhere.focus());
+    expect(optionNames()).not.toEqual([]);
+    fireEvent.mouseUp(elsewhere);
+    expect(optionNames()).toEqual([]);
+  } finally {
+    document.removeEventListener("mousedown", redraw, true);
+  }
 });

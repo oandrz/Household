@@ -3,6 +3,8 @@
 // cap on Enter, to a new row, to where an archived one went.
 
 export const START_MONTH_BAR_ID = "budget-start-month";
+export const NEW_CATEGORY_BUTTON_ID = "budget-new-category";
+export const SORT_THESE_BUTTON_ID = "budget-sort-these";
 
 export function capFieldId(categoryId: string): string {
   return `budget-cap-${categoryId}`;

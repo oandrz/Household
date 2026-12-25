@@ -27,8 +27,8 @@
 // /accounts doesn't.
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { apiFetch, fetchAndParse } from "../../api/client";
-import { accountsQueryKey } from "./useAccounts";
 import { cashflowRootKey } from "./useCashflow";
+import { invalidateLedger } from "./useTransactions";
 import {
   billPaymentResponseSchema,
   billResponseSchema,
@@ -152,18 +152,12 @@ function invalidateBills(queryClient: QueryClient) {
 // the Finances page one click away." Marking a bill paid and clicking
 // straight to Transactions showed neither the expense nor the moved balance
 // for up to the 30-second staleTime in main.tsx.
-//
-// `["budget"]` is deliberately NOT in this list. Budget going stale after a
-// money write is real, but it is a pre-existing gap shared with every
-// hand-entered transaction (invalidateLedger does not invalidate it either) --
-// fixing it on this one path would leave the two write paths disagreeing about
-// what a money write refreshes, which is worse than one honest gap.
 function invalidateBillsAndLedger(queryClient: QueryClient) {
   return Promise.all([
-    invalidateBills(queryClient),
-    queryClient.invalidateQueries({ queryKey: ["transactions"] }),
-    queryClient.invalidateQueries({ queryKey: accountsQueryKey(false) }),
-    queryClient.invalidateQueries({ queryKey: accountsQueryKey(true) }),
+    queryClient.invalidateQueries({ queryKey: billsQueryKey(false) }),
+    queryClient.invalidateQueries({ queryKey: billsQueryKey(true) }),
+    // Cashflow too, so invalidateBills here would read it twice.
+    invalidateLedger(queryClient),
   ]);
 }
 

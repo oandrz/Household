@@ -157,6 +157,24 @@ export const BUDGET_COPY = {
     incomeCategories: (count: number) => `Income categories (${count})`,
   },
 
+  // Giving the month's uncategorised spending a category.
+  sortUncategorised: {
+    open: "Sort these",
+    title: (month: string) => `Uncategorised in ${month}`,
+    howItSaves: "Pick a category and it is saved straight away.",
+    // Names the expense, because every row has the same field.
+    categoryFor: (description: string, date: string, amount: string) =>
+      `Category for ${description}, ${date}, ${amount}`,
+    loading: "Loading…",
+    allSorted: "All sorted",
+    loadMore: "Load more",
+    loadError: "Couldn't load these expenses.",
+    saving: "Saving…",
+    saveError: "Something went wrong. Please try again.",
+    noLongerThere: "This expense is no longer there. It may have been deleted on another device.",
+    refreshList: "Refresh the list",
+  },
+
   // The ways to start a month that has no caps yet.
   startMonth: {
     startWith: "Start with:",
@@ -178,6 +196,7 @@ export const BUDGET_COPY = {
   // The category field in the transaction and bill forms (CategoryPicker.tsx).
   categoryPicker: {
     listLabel: "Categories",
+    choose: "Choose a category",
     loading: "Loading…",
     create: (name: string) => `+ Create "${name}"`,
     restore: (name: string) => `Restore "${name}"`,

@@ -10,7 +10,7 @@ import type { BudgetMonthResponse } from "./budgetSchemas";
 import { CategoryRow } from "./CategoryRow";
 import { formatMoney } from "./formatMoney";
 import { PHONE_WORD_CLASS, SHEET_FIGURE_CLASS, SHEET_FIGURES_CLASS, SHEET_ROW_CLASS } from "./sheetClasses";
-import { capFieldId } from "./sheetFields";
+import { capFieldId, SORT_THESE_BUTTON_ID } from "./sheetFields";
 import type { AmountProblem } from "./useAmountDraft";
 import type { MergeBudgetBody } from "./useBudget";
 
@@ -149,18 +149,36 @@ function NoFigure() {
 }
 
 // Spending with no category has no cap to measure against and nothing to
-// rename, so its line is the one figure.
-export function UncategorisedRow({ amount }: { amount: string }) {
+// rename. What can be done about it is to give it a category, and that button
+// takes the place of Left and the menu.
+export function UncategorisedRow({
+  amount,
+  onSort,
+  onSortFocusChange,
+}: {
+  amount: string;
+  onSort(): void;
+  onSortFocusChange(hasFocus: boolean): void;
+}) {
   return (
     <li data-testid="budget-category-row" className={SHEET_ROW_CLASS}>
-      <p className="col-span-full text-ink sm:col-span-1">{BUDGET_COPY.uncategorised}</p>
+      <p className="text-ink">{BUDGET_COPY.uncategorised}</p>
       <span aria-hidden="true" className="text-muted max-sm:hidden">
         {COPY.noFigure}
       </span>
-      <div className="col-span-full text-[12.5px] sm:contents">
+      <div className="col-span-full row-start-2 text-[12.5px] sm:contents">
         <Spent amount={amount} />
-        <NoFigure />
       </div>
+      <button
+        id={SORT_THESE_BUTTON_ID}
+        type="button"
+        onClick={onSort}
+        onFocus={() => onSortFocusChange(true)}
+        onBlur={() => onSortFocusChange(false)}
+        className="col-span-2 col-start-2 row-start-1 min-h-11 justify-self-end font-semibold text-accent underline-offset-2 hover:underline sm:col-start-4 lg:min-h-6"
+      >
+        {BUDGET_COPY.sortUncategorised.open}
+      </button>
     </li>
   );
 }

@@ -176,16 +176,112 @@ describe("a row", () => {
     expect(spent.reduce((sum, text) => sum + Number(text.replace(/\D/g, "")), 0)).toBe(90650);
   });
 
-  it("shows Uncategorised spending with no cap, and no such row when there is none", async () => {
+  it("shows Uncategorised spending with no cap, and only a way to sort it", async () => {
     await renderSheet([july([GROCERIES], { uncategorisedSpentMinor: 100 })]);
     expect(within(row("Uncategorised")).getByTestId("budget-category-spent")).toHaveTextContent("S$1.00");
     expect(within(row("Uncategorised")).queryByRole("textbox")).not.toBeInTheDocument();
-    expect(within(row("Uncategorised")).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(row("Uncategorised")).getByRole("button")).toHaveTextContent("Sort these");
   });
 
   it("has no Uncategorised row when everything has a category", async () => {
     await renderSheet(july([GROCERIES]));
     expect(rows()).toHaveLength(1);
+  });
+});
+
+describe("Sort these", () => {
+  const COFFEE = {
+    id: "tx-coffee",
+    kind: "expense",
+    occurredOn: "2026-07-12",
+    description: "Coffee",
+    categoryId: null,
+    categoryName: null,
+    paidByMembershipId: null,
+    paidByName: null,
+    fromAccountId: "acc-1",
+    fromAccountName: "Current",
+    toAccountId: null,
+    toAccountName: null,
+    amount: { amountMinor: 100, currency: "SGD" },
+    receivedAmount: null,
+    beforeFromAccountOpeningBalance: false,
+    beforeToAccountOpeningBalance: null,
+  };
+  const LIST = "/api/v1/transactions?kind=expense&category_id=none&month=2026-07";
+  const listed = (transactions: unknown[]) =>
+    ok({
+      transactions,
+      nextCursor: null,
+      summary: { currency: "SGD", month: "2026-07", count: 1, spentMinor: 100, excludedNoRate: [] },
+    });
+  const BEFORE = july([GROCERIES], { uncategorisedSpentMinor: 100 });
+  const AFTER = july([{ ...GROCERIES, spentMinor: 31100 }]);
+  const ROUTES = {
+    "GET /api/v1/currencies": ok({ currencies: [] }),
+    [`GET ${LIST}`]: [listed([COFFEE]), listed([])],
+    "PATCH /api/v1/transactions/tx-coffee": ok({ ...COFFEE, categoryId: "cat-groceries" }),
+  };
+  const spentOn = (name: string) => within(row(name)).getByTestId("budget-category-spent");
+  const sortButton = () => screen.queryByRole("button", { name: "Sort these" });
+
+  function open() {
+    act(() => button("Sort these").focus());
+    fireEvent.click(button("Sort these"));
+  }
+  async function sortCoffee() {
+    const picker = await screen.findByRole("combobox");
+    act(() => picker.focus());
+    fireEvent.click(picker);
+    fireEvent.click(screen.getByRole("option", { name: "Groceries" }));
+    await screen.findByText("All sorted");
+  }
+
+  it("gives the spending a category, and the figures on the page follow", async () => {
+    const { writes } = await renderSheet([BEFORE, AFTER], ROUTES);
+    open();
+    await sortCoffee();
+    expect(writes()).toEqual([
+      { route: "PATCH /api/v1/transactions/tx-coffee", body: { categoryId: "cat-groceries" } },
+    ]);
+    await waitFor(() => expect(spentOn("Groceries")).toHaveTextContent("S$311.00"));
+    // The row is gone from the page, and the dialog stays until it is closed.
+    expect(sortButton()).not.toBeInTheDocument();
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+
+    fireEvent.click(button("Close"));
+    await waitFor(() => expect(button("+ New category")).toHaveFocus());
+  });
+
+  it("moves on from its button when that goes after the dialog has closed", async () => {
+    await renderSheet([BEFORE, AFTER], ROUTES);
+    const release = holdReplies((method, url) => method === "GET" && url === MONTH);
+    open();
+    await sortCoffee();
+    fireEvent.click(button("Close"));
+    await waitFor(() => expect(button("Sort these")).toHaveFocus());
+    await act(async () => release());
+    await waitFor(() => expect(sortButton()).not.toBeInTheDocument());
+    await waitFor(() => expect(button("+ New category")).toHaveFocus());
+  });
+
+  // Safari does not give focus to a button that is pressed.
+  it("gives focus back to its button when there is more to sort", async () => {
+    await renderSheet(BEFORE, ROUTES);
+    fireEvent.click(button("Sort these"));
+    await screen.findByRole("combobox");
+    fireEvent.click(button("Close"));
+    await waitFor(() => expect(button("Sort these")).toHaveFocus());
+  });
+
+  it("leaves a cap that could not be saved as it was typed", async () => {
+    await renderSheet(BEFORE, ROUTES);
+    typeCap("Groceries", "12x");
+    open();
+    await screen.findByRole("combobox");
+    fireEvent.click(button("Close"));
+    expect(cap("Groceries")).toHaveValue("12x");
+    expect(cap("Groceries")).toHaveAttribute("aria-invalid", "true");
   });
 });
 

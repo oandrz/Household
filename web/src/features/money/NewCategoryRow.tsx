@@ -4,10 +4,10 @@ import { BUDGET_COPY } from "./budgetCopy";
 import type { Category } from "./budgetSchemas";
 import { CategoryNameForm } from "./CategoryNameForm";
 import { comparable, matchCategories } from "./categoryMatch";
+import { NEW_CATEGORY_BUTTON_ID } from "./sheetFields";
 import { useCategoryWrites } from "./useCategoryWrites";
 
 const COPY = BUDGET_COPY.sheet;
-const NEW_CATEGORY_BUTTON_ID = "budget-new-category";
 
 type NewCategoryRowProps = {
   // Archived and income categories included. Empty until they load, and the
