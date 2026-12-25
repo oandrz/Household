@@ -8,8 +8,9 @@ import (
 )
 
 // CategoryService is the household's spending taxonomy: reading it, and the
-// writes Budget's "Edit categories" screen makes -- add, rename, archive,
-// restore. Transactions reads the same list this service seeds and writes.
+// writes made on the Budget page and in every category picker -- add, rename,
+// archive, restore. Transactions reads the same list this service seeds and
+// writes.
 type CategoryService struct {
 	repo  CategoryRepository
 	usage HouseholdUsage
@@ -25,21 +26,23 @@ func NewCategoryService(repo CategoryRepository, usage HouseholdUsage) *Category
 // A read that writes is deliberate: seeding at creation would burden
 // SignupRepository.Provision's own transaction needlessly, and seeding on
 // first write is too late -- the transaction modal needs a category list
-// before the household's first transaction exists. First read is the only
-// moment left.
+// before the household's first transaction exists. So whatever needs the
+// categories first creates them.
+//
+// That is not always this method. Everything that can be a household's first
+// look at its categories must seed: BudgetService.Month does, because Overview
+// asks for it before any page asks for this list, and Create does, before it
+// checks a name.
 //
 // EnsureSeeded is idempotent and concurrency-safe (see its port doc), so
 // calling it on every read costs one cheap count and nothing else.
-//
-// Create seeds too, before it checks a name, so a household whose first
-// category action is Create still gets the whole set.
 func (s *CategoryService) List(ctx context.Context, householdID string) ([]domain.Category, error) {
 	return s.ListFiltered(ctx, householdID, false)
 }
 
 // ListFiltered is List with control over whether archived rows come back
-// too -- Budget's "Edit categories" screen needs both views, the
-// transaction modal only the live one -- so this takes the includeArchived
+// too -- the Budget page and the category pickers need both, the
+// Transactions filter only the live ones -- so this takes the includeArchived
 // flag List hard-codes to false, rather than duplicating List's seeding.
 func (s *CategoryService) ListFiltered(ctx context.Context, householdID string, includeArchived bool) ([]domain.Category, error) {
 	if err := s.repo.EnsureSeeded(ctx, householdID, domain.StarterCategories()); err != nil {

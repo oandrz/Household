@@ -72,7 +72,7 @@ var routeTable = []route{
 	{"PATCH", "/transactions/{id}", "money+owner+csrf", `same fields, all optional`},
 	{"DELETE", "/transactions/{id}", "money+owner+csrf", "-"},
 	{"GET", "/categories", "money+owner", "?includeArchived=true"},
-	{"POST", "/categories", "money+owner+csrf", `{"name"}`},
+	{"POST", "/categories", "money+owner+csrf", `{"name","kind"?}; kind is expense (default) or income`},
 	{"PATCH", "/categories/{id}", "money+owner+csrf", `{"name"}`},
 	{"POST", "/categories/{id}/archive", "money+owner+csrf", "-"},
 	{"POST", "/categories/{id}/restore", "money+owner+csrf", "-"},

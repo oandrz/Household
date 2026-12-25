@@ -40,7 +40,7 @@ type Category struct {
 	ArchivedAt  *time.Time
 }
 
-// IsArchived reports whether Budget's "Edit categories" has retired this one.
+// IsArchived reports whether the household has retired this one.
 // An archived category keeps its row so referencing transactions keep their
 // name, and keeps its unique key so the starter set isn't re-seeded over it.
 func (c Category) IsArchived() bool { return c.ArchivedAt != nil }

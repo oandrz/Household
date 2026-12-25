@@ -1277,7 +1277,7 @@ func TestCategoryCreateRenameDuplicateNameIs409(t *testing.T) {
 // TestCategoryArchiveOmitsFromListRestoreUndoes pins
 // "archive->list omits/includes correctly; restore undoes": the
 // default list (the modal's dropdown) stops offering an archived category,
-// ?includeArchived=true (Budget's "Edit categories" screen) keeps showing
+// ?includeArchived=true (the Budget page's list) keeps showing
 // it with archived: true, and Restore puts it back in the default list.
 func TestCategoryArchiveOmitsFromListRestoreUndoes(t *testing.T) {
 	env := newTestEnv(t)
@@ -1347,6 +1347,42 @@ func TestCategoryRenameUnknownIDIsNotFound(t *testing.T) {
 	rec := env.authed(t, http.MethodPatch, "/api/v1/categories/"+zeroUUID,
 		map[string]any{"name": "Anything"}, session, csrf)
 	assertErrorResponse(t, rec, http.StatusNotFound, "NOT_FOUND")
+}
+
+// TestANewHouseholdsFirstMonthHasTheStarterCategories: Overview reads the
+// month before any page reads /categories. The month must already have the
+// categories a cap can be typed for, and still start no budget.
+func TestANewHouseholdsFirstMonthHasTheStarterCategories(t *testing.T) {
+	env := newTestEnv(t)
+	session, _ := env.signIn(t, env.ownerEmail, env.ownerPassword)
+
+	rec := env.authedGet(t, monthPath(time.Now().UTC()), session)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	var body struct {
+		Budget     any `json:"budget"`
+		Categories []struct {
+			Name   string `json:"name"`
+			HasCap bool   `json:"hasCap"`
+		} `json:"categories"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if len(body.Categories) != 12 || body.Categories[0].Name != "Groceries" || body.Categories[0].HasCap {
+		t.Fatalf("categories = %+v, want the 12 starter expenses, Groceries first, with no caps", body.Categories)
+	}
+	if body.Budget != nil {
+		t.Fatalf("budget = %v, want null", body.Budget)
+	}
+	var budgets int
+	if err := env.db.Pool().QueryRow(context.Background(), `SELECT count(*) FROM budgets`).Scan(&budgets); err != nil {
+		t.Fatalf("count budgets: %v", err)
+	}
+	if budgets != 0 {
+		t.Fatalf("budgets rows = %d, want 0: a read must store no budget", budgets)
+	}
 }
 
 // TestReadingABudgetMonthStoresNothing: opening a month, past, current or

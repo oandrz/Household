@@ -47,10 +47,10 @@ type createCategoryRequest struct {
 	Kind *string `json:"kind"`
 }
 
-// handleListCategories backs the modal's dropdown by default, and Budget's
-// "Edit categories" screen with ?includeArchived=true. It's also what
-// seeds a household's starter set on first read -- see CategoryService.List
-// for why.
+// handleListCategories answers the live categories by default, and the
+// archived ones too with ?includeArchived=true, which the Budget page and the
+// category pickers ask for. Reading it can store the starter set -- see
+// CategoryService.List for why.
 func handleListCategories(deps Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		scope, _ := RequestScope(r)

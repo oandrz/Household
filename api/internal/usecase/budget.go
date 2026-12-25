@@ -175,6 +175,9 @@ func NewBudgetService(d BudgetDeps) *BudgetService {
 // excluded from Spent, its category and its person alike, and named in
 // ExcludedNoRate -- a quietly short total must never look like a correct
 // one.
+//
+// It never stores a budget. The one thing it may store is the starter
+// categories, for a household that has none (see CategoryService.List).
 func (s *BudgetService) Month(ctx context.Context, householdID string, month, today time.Time) (BudgetMonthView, error) {
 	household, err := s.d.Households.Get(ctx, householdID)
 	if err != nil {
@@ -201,6 +204,12 @@ func (s *BudgetService) Month(ctx context.Context, householdID string, month, to
 		budget = &b
 	}
 
+	// Overview asks for the month before anything asks for the category list,
+	// so this can be a new household's first look at its categories. Without
+	// them the Budget page has no row to type a cap in.
+	if err := s.d.Categories.EnsureSeeded(ctx, householdID, domain.StarterCategories()); err != nil {
+		return BudgetMonthView{}, err
+	}
 	// includeArchived=true: an archived category's cap must still render --
 	// archiving hides a category from new-cap pickers, not its history.
 	categories, err := s.d.Categories.List(ctx, householdID, true)

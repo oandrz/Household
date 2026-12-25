@@ -3,6 +3,7 @@ package usecase_test
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -316,6 +317,42 @@ func TestBudgetMonthUnbudgetedStillReportsSpend(t *testing.T) {
 	}
 	if groceries.Over {
 		t.Fatal("groceries.Over = true, want false -- a category with no cap line can never be over")
+	}
+}
+
+// TestBudgetMonthSeedsAHouseholdWithNoCategories: Overview asks for the month
+// before anything asks for the category list, so a new household's first
+// Budget page is drawn from this answer. Without the starter set it would have
+// no field to type a cap in.
+func TestBudgetMonthSeedsAHouseholdWithNoCategories(t *testing.T) {
+	f := newBudgetFixture(t)
+	f.categories.categories = nil
+	july := julyMonth()
+
+	for range 2 {
+		got, err := f.svc.Month(context.Background(), "house-1", july, july)
+		if err != nil {
+			t.Fatalf("month: %v", err)
+		}
+		var names []string
+		for _, c := range got.Categories {
+			names = append(names, c.CategoryName)
+		}
+		var want []string
+		for _, c := range domain.StarterCategories() {
+			if c.Kind == domain.CategoryExpense {
+				want = append(want, c.Name)
+			}
+		}
+		if !slices.Equal(names, want) {
+			t.Fatalf("categories = %v, want the starter expenses %v", names, want)
+		}
+		if got.Budget != nil {
+			t.Fatalf("budget = %+v, want nil: seeding categories must not start a budget", got.Budget)
+		}
+	}
+	if f.categories.seeds != 1 {
+		t.Fatalf("starter set inserted %d times, want once", f.categories.seeds)
 	}
 }
 
