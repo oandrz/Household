@@ -129,6 +129,7 @@ func TestBudgetRoutesRequireMoneyAndOwner(t *testing.T) {
 	}{
 		{http.MethodGet, month, http.StatusOK},
 		{http.MethodGet, "/api/v1/budgets/history", http.StatusOK},
+		{http.MethodGet, month + "/suggestions", http.StatusOK},
 		{http.MethodPut, month, http.StatusBadRequest},
 		{http.MethodPatch, month, http.StatusBadRequest},
 		// A bare POST fails at the same decodeJSONBody step the bare PUT above
@@ -350,6 +351,46 @@ func decodeBudgetBody(t *testing.T, rec *httptest.ResponseRecorder) budgetBody {
 		t.Fatalf("decode budget body: %v (body = %s)", err, rec.Body.String())
 	}
 	return body
+}
+
+// TestBudgetSuggestionsOfferLastMonthsSpendAndStoreNothing: spending last
+// month gives this month a suggestion in the documented wire shape, and
+// asking for it writes no budget. A month before this one gets [] and never
+// null.
+func TestBudgetSuggestionsOfferLastMonthsSpendAndStoreNothing(t *testing.T) {
+	env := newTestEnv(t)
+	session, csrf := env.signIn(t, env.ownerEmail, env.ownerPassword)
+	categoryID, _ := env.firstExpenseCategory(t, session)
+	accountID := env.mustCreateAccountID(t, session, csrf)
+	thisMonth := time.Now().UTC()
+	lastMonth := time.Date(thisMonth.Year(), thisMonth.Month(), 1, 0, 0, 0, 0, time.UTC).AddDate(0, -1, 0)
+	env.mustCreateExpense(t, session, csrf, lastMonth.Format("2006-01-02"), categoryID, accountID, 7_450)
+
+	rec := env.authedGet(t, monthPath(thisMonth)+"/suggestions", session)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	var got struct {
+		Suggestions []struct {
+			CategoryID string `json:"categoryId"`
+			CapMinor   int64  `json:"capMinor"`
+		} `json:"suggestions"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatalf("decode: %v (body = %s)", err, rec.Body.String())
+	}
+	if len(got.Suggestions) != 1 || got.Suggestions[0].CategoryID != categoryID || got.Suggestions[0].CapMinor != 7_500 {
+		t.Fatalf("suggestions = %+v, want one: %s at 7500", got.Suggestions, categoryID)
+	}
+
+	if month := decodeBudgetBody(t, env.authedGet(t, monthPath(thisMonth), session)); len(month.Budget.Lines) != 0 {
+		t.Fatalf("budget = %+v after asking for suggestions, want none stored", month.Budget)
+	}
+
+	rec = env.authedGet(t, monthPath(lastMonth)+"/suggestions", session)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"suggestions":[]`) {
+		t.Fatalf("past month: status = %d, body = %s, want an empty list, not null", rec.Code, rec.Body.String())
+	}
 }
 
 // TestBudgetPutRoundTripsThroughGet pins "PUT round-trips": a save's own

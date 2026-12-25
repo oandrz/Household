@@ -189,6 +189,42 @@ func handleGetBudgetMonth(deps Deps) http.HandlerFunc {
 	}
 }
 
+// budgetSuggestionDTO is one offered cap. Offered only: the page decides
+// whether to save it.
+type budgetSuggestionDTO struct {
+	CategoryID string `json:"categoryId"`
+	CapMinor   int64  `json:"capMinor"`
+}
+
+type budgetSuggestionsResponse struct {
+	Suggestions []budgetSuggestionDTO `json:"suggestions"`
+}
+
+// handleBudgetSuggestions answers what the household usually spends per
+// category, for the page to offer beside a category with no cap. It reads and
+// stores nothing.
+func handleBudgetSuggestions(deps Deps) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		scope, _ := RequestScope(r)
+		month, ok := parseBudgetMonth(w, r)
+		if !ok {
+			return
+		}
+
+		suggestions, err := deps.Budgets.Suggestions(r.Context(), scope.HouseholdID, month, scope.Today)
+		if err != nil {
+			MapDomainError(w, r, err)
+			return
+		}
+		// Built with make so an empty answer encodes as [] and not null.
+		out := budgetSuggestionsResponse{Suggestions: make([]budgetSuggestionDTO, 0, len(suggestions))}
+		for _, s := range suggestions {
+			out.Suggestions = append(out.Suggestions, budgetSuggestionDTO{CategoryID: s.CategoryID, CapMinor: s.Cap.Amount})
+		}
+		WriteJSON(w, http.StatusOK, out)
+	}
+}
+
 // handlePutBudgetMonth saves a whole month's budget (full replace) and
 // answers with what was actually stored -- the same shape
 // writeTransaction/writeAccount use, except Save's own return value

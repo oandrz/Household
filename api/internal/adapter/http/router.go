@@ -440,6 +440,7 @@ func NewRouter(deps Deps) http.Handler {
 				txn.Get("/transactions", handleListTransactions(deps))
 				txn.Get("/categories", handleListCategories(deps))
 				txn.Get("/budgets/{month}", handleGetBudgetMonth(deps))
+				txn.Get("/budgets/{month}/suggestions", handleBudgetSuggestions(deps))
 				txn.Get("/budgets/history", handleBudgetHistory(deps))
 				txn.Get("/budget-presets", handleListBudgetPresets(deps))
 				txn.Get("/cashflow", handleGetCashflow(deps))
