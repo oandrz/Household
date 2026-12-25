@@ -139,7 +139,7 @@ function BudgetScreen({ month, onMonthChange }: BudgetPageProps) {
           month={data.month}
           // Once the month has a cap the server offers no month to copy, and
           // a copy that failed has to be tried again from the same one.
-          copyableMonth={copy?.sourceMonth ?? data.copyableMonth}
+          copyableMonth={data.copyableMonth ?? copy?.sourceMonth ?? null}
           isCopying={copy?.isRunning ?? false}
           problem={copy?.problem ?? null}
           onCopy={copyMonth.start}

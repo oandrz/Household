@@ -182,14 +182,10 @@ export function useBudget(month: string, options: { enabled?: boolean } = {}) {
       saved ? showSaved(intoMonth, saved) : void refreshMonths(),
   });
 
-  // Task 15: moves a closed month's unspent budget into a goal, as one
-  // contribution -- the manual half of the design's "Roll unspent into
-  // savings" toggle (BudgetService.RollOver's own doc comment: nothing here
-  // runs on a clock). The response carries the written contribution, but
-  // this discards it and refetches instead: the month's own
-  // rolledOverAt/rolloverGoalId stamp and the target goal's own
-  // contributedMinor/percent/status both live in GETs this hook and
-  // useGoals.ts already own, not in this response.
+  // Moves a closed month's unspent budget into a goal, as one contribution, and
+  // only when someone presses the button. The reply is not used: what changed
+  // on the month (its rollover stamp) and on the goal (its total) is read again
+  // instead, so each figure still comes from the one place that works it out.
   const rollOverMutation = useMutation({
     mutationFn: async (goalId: string) => {
       await apiFetch<unknown>(`/api/v1/budgets/${encodeURIComponent(month)}/rollover`, {

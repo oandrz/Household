@@ -118,6 +118,7 @@ function holdPatch() {
 const cap = () => screen.getByLabelText<HTMLInputElement>("Cap for Groceries");
 const nextMonth = () => fireEvent.click(screen.getByRole("button", { name: "Next month" }));
 const leaveQuestion = () => screen.queryByRole("dialog", { name: "Leave this page?" });
+const pressTransactions = () => fireEvent.click(screen.getByRole("link", { name: "Transactions" }));
 
 // Leaves the field as a press on anything else would.
 async function typeCap(text: string) {
@@ -252,8 +253,6 @@ describe("changing the month with a number typed", () => {
 });
 
 describe("leaving the page with a number typed", () => {
-  const pressTransactions = () => fireEvent.click(screen.getByRole("link", { name: "Transactions" }));
-
   async function askedToLeave(label: string) {
     const dialog = await screen.findByRole("dialog", { name: "Leave this page?" });
     expect(dialog).toHaveTextContent(label);
@@ -297,6 +296,17 @@ describe("leaving the page with a number typed", () => {
     await waitFor(() => expect(address()).toBe("/money/transactions"));
     expect(leaveQuestion()).not.toBeInTheDocument();
     expect(writes()).toEqual([]);
+  });
+
+  it("goes to the exact place the link pointed to", async () => {
+    const { address } = await openBudget("/money/budget", {
+      "GET /api/v1/auth/me": ok({ ...ME, passwordResetUntil: "2026-07-15T12:10:00Z" }),
+    });
+    await typeCap("abc");
+    fireEvent.click(screen.getByRole("link", { name: "Set a new password" }));
+    const dialog = await askedToLeave("Your cap for Groceries isn't saved.");
+    fireEvent.click(dialog.getByRole("button", { name: "Leave without saving" }));
+    await waitFor(() => expect(address()).toBe("/settings#change-password"));
   });
 
   it("names the income in the same words", async () => {
@@ -451,13 +461,14 @@ describe("the browser's own controls", () => {
   // Lands on September, with July and August behind it and `monthsAhead` more
   // to go Forward to.
   async function openInTheMiddle(monthsAhead: number) {
-    await openInBrowser();
+    const page = await openInBrowser();
     await goTo("2026-08", nextMonth);
     await goTo("2026-09", nextMonth);
     const ahead = ["2026-10", "2026-11"].slice(0, monthsAhead);
     for (const month of ahead) await goTo(month, nextMonth);
     for (const month of ["2026-10", "2026-09"].slice(2 - monthsAhead)) await goTo(month, pressBack);
     landedOn = [];
+    return page;
   }
   const landings = (count: number) => waitFor(() => expect(landedOn).toHaveLength(count));
 
@@ -559,5 +570,174 @@ describe("the browser's own controls", () => {
     expect(window.location.search).toBe("?month=2026-09");
     fireEvent.keyDown(cap(), { key: "Escape" });
     await goTo("2026-08", pressBack);
+  });
+
+  // What the address bar, the router and the page each say, once everything
+  // that was going to move has moved.
+  async function everywhere() {
+    for (let i = 0; i < 3; i++) await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 40))));
+    return {
+      bar: window.location.pathname + window.location.search,
+      router: history.location.pathname + history.location.search,
+      // Only the Budget page names a month like this.
+      page: screen.queryByText(/^\w+ 2026$/)?.textContent ?? "another page",
+    };
+  }
+  const on = (address: string, page: string) => ({ bar: address, router: address, page });
+  const MONTHS = {
+    "2026-07": on("/money/budget?month=2026-07", "July 2026"),
+    "2026-08": on("/money/budget?month=2026-08", "August 2026"),
+    "2026-09": on("/money/budget?month=2026-09", "September 2026"),
+    "2026-10": on("/money/budget?month=2026-10", "October 2026"),
+  };
+  const TRANSACTIONS = on("/money/transactions", "another page");
+  const BUDGET = on("/money/budget", "July 2026");
+  const answerQuestion = (name: string) =>
+    fireEvent.click(within(leaveQuestion()!).getByRole("button", { name }));
+
+  describe("with the question about leaving open", () => {
+    // On Budget, with Transactions behind it and perhaps a month ahead.
+    async function backToTransactions(isMonthAhead: boolean, typed: string) {
+      await openInBrowser();
+      pressTransactions();
+      expect(await everywhere()).toEqual(TRANSACTIONS);
+      fireEvent.click(screen.getByRole("link", { name: "Budget" }));
+      expect(await everywhere()).toEqual(BUDGET);
+      if (isMonthAhead) {
+        nextMonth();
+        expect(await everywhere()).toEqual(MONTHS["2026-08"]);
+        pressBack();
+        expect(await everywhere()).toEqual(BUDGET);
+      }
+      await typeCap(typed);
+      pressBack();
+      expect(await everywhere()).toEqual(BUDGET);
+      expect(leaveQuestion()).toBeInTheDocument();
+    }
+
+    // Forward to a month closes the question, because it is no longer about
+    // where the person is going. With nothing ahead it does nothing.
+    it.each([
+      ["a month ahead", true],
+      ["nothing ahead", false],
+    ])("Forward with %s and then Stay keeps to the month", async (_, isMonthAhead) => {
+      await backToTransactions(isMonthAhead, "abc");
+      pressForward();
+      expect(await everywhere()).toEqual(BUDGET);
+      expect(leaveQuestion() === null).toBe(isMonthAhead);
+      if (isMonthAhead) {
+        expect(cap()).toHaveFocus();
+        pressBack();
+        expect(await everywhere()).toEqual(BUDGET);
+      }
+      answerQuestion("Stay");
+      expect(await everywhere()).toEqual(BUDGET);
+      expect(cap()).toHaveFocus();
+      expect(cap()).toHaveValue("abc");
+
+      fireEvent.keyDown(cap(), { key: "Escape" });
+      pressBack();
+      expect(await everywhere()).toEqual(TRANSACTIONS);
+    });
+
+    it.each([
+      ["a month ahead", true],
+      ["nothing ahead", false],
+    ])("Forward with %s and then Leave goes where the person was going", async (_, isMonthAhead) => {
+      await backToTransactions(isMonthAhead, "abc");
+      pressForward();
+      expect(await everywhere()).toEqual(BUDGET);
+      if (isMonthAhead) {
+        pressBack();
+        expect(await everywhere()).toEqual(BUDGET);
+      }
+      answerQuestion("Leave without saving");
+      expect(await everywhere()).toEqual(TRANSACTIONS);
+      expect(leaveQuestion()).not.toBeInTheDocument();
+      pressBack();
+      expect(await everywhere()).toEqual(BUDGET);
+      expect(cap()).toHaveValue("800.00");
+    });
+
+    // The number is sent again, and until that is answered nobody knows whether
+    // there is anything to ask.
+    it("closes at once when another move is waiting for a save", async () => {
+      await openInBrowser();
+      await goTo("2026-08", nextMonth);
+      await goTo("2026-07", pressBack);
+      const answer = holdPatch();
+      await typeCap("900");
+      pressTransactions();
+      await answer(REFUSED);
+      await waitFor(() => expect(leaveQuestion()).toBeInTheDocument());
+
+      const answerAgain = holdPatch();
+      pressForward();
+      await waitFor(() => expect(leaveQuestion()).not.toBeInTheDocument());
+      await answerAgain(REFUSED);
+      expect(await everywhere()).toEqual(MONTHS["2026-07"]);
+      expect(leaveQuestion()).not.toBeInTheDocument();
+      expect(cap()).toHaveValue("900");
+    });
+  });
+
+  // Every pair is pressed on September, with August behind and October ahead,
+  // while 900 is on its way to the server. The newest press decides.
+  describe("two presses while a save is out", () => {
+    const PRESSES = { Back: pressBack, "Next month": nextMonth, Transactions: pressTransactions };
+    type Press = keyof typeof PRESSES;
+    async function pressBoth(first: Press, second: Press, reply: RouteResponse) {
+      const { writes } = await openInTheMiddle(1);
+      const answer = holdPatch();
+      await typeCap("900");
+      PRESSES[first]();
+      await everywhere();
+      PRESSES[second]();
+      await everywhere();
+      expect(cap()).toHaveValue("900");
+      await answer(reply);
+      const landed = await everywhere();
+      expect(writes()).toEqual([
+        { url: "PATCH /api/v1/budgets/2026-09", body: { caps: [{ categoryId: "cat-1", capMinor: 90000 }] } },
+      ]);
+      return landed;
+    }
+
+    it.each<[Press, Press, boolean]>([
+      ["Back", "Transactions", true],
+      ["Back", "Next month", false],
+      ["Transactions", "Back", false],
+      ["Next month", "Back", false],
+    ])("%s, then %s, stays when the save is refused", async (first, second, isAsked) => {
+      expect(await pressBoth(first, second, REFUSED)).toEqual(MONTHS["2026-09"]);
+      expect(leaveQuestion() !== null).toBe(isAsked);
+      if (isAsked) answerQuestion("Stay");
+      expect(await everywhere()).toEqual(MONTHS["2026-09"]);
+      expect(cap()).toHaveValue("900");
+      expect(cap()).toHaveFocus();
+
+      fireEvent.keyDown(cap(), { key: "Escape" });
+      pressBack();
+      expect(await everywhere()).toEqual(MONTHS["2026-08"]);
+    });
+
+    it("Back, then Transactions, leaves from the month when told to", async () => {
+      await pressBoth("Back", "Transactions", REFUSED);
+      answerQuestion("Leave without saving");
+      expect(await everywhere()).toEqual(TRANSACTIONS);
+      pressBack();
+      expect(await everywhere()).toEqual(MONTHS["2026-09"]);
+    });
+
+    it.each<[Press, Press, ReturnType<typeof on>, ReturnType<typeof on>]>([
+      ["Back", "Transactions", TRANSACTIONS, MONTHS["2026-09"]],
+      ["Back", "Next month", MONTHS["2026-10"], MONTHS["2026-09"]],
+      ["Transactions", "Back", MONTHS["2026-08"], MONTHS["2026-07"]],
+      ["Next month", "Back", MONTHS["2026-08"], MONTHS["2026-07"]],
+    ])("%s, then %s, goes where the second one says when the save is good", async (first, second, lands, before) => {
+      expect(await pressBoth(first, second, ok(monthOf("2026-09", 90000)))).toEqual(lands);
+      pressBack();
+      expect(await everywhere()).toEqual(before);
+    });
   });
 });

@@ -651,6 +651,24 @@ describe("BudgetPage on a month with no caps", () => {
     expect(diningOut).toHaveFocus();
   });
 
+  // The page reads the month again after such a copy, and the server then looks
+  // further back than May.
+  it("offers the month before instead once the first has nothing left to copy", async () => {
+    const archivedSince = { ...MAY, categories: [line("cat-3", "Old hobby", 10000, true)] };
+    renderNoCaps(noCaps(), {
+      [`GET ${MAY_URL}`]: { status: 200, body: archivedSince },
+      [`GET ${MONTH_URL}`]: [
+        { status: 200, body: noCaps() },
+        { status: 200, body: noCaps() },
+        { status: 200, body: noCaps({ copyableMonth: "2026-04" }) },
+      ],
+    });
+    fireEvent.click(await copyMay());
+    expect(await screen.findByRole("button", { name: "Copy April" })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "Copy May" })).not.toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("May has no caps left to copy.");
+  });
+
   it("names the year of a month to copy that is a year or more back", async () => {
     renderNoCaps(noCaps({ copyableMonth: "2025-07" }));
     expect(await screen.findByRole("button", { name: "Copy July 2025" })).toBeInTheDocument();
