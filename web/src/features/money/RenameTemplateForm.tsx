@@ -4,13 +4,14 @@
 // It holds its own error. A refusal that arrives after Cancel then has nowhere
 // to land, even if the same row is already being renamed again.
 import { type FormEvent, useEffect, useRef, useState } from "react";
+import { apiErrorMessage } from "../../api/errorMessage";
 import { MAX_NAME_LENGTH } from "../../api/textLimits";
 import { Field } from "../../components/Field";
 import { FIELD_CONTROL_CLASS } from "../../components/fieldClasses";
 import { BUDGET_COPY } from "./budgetCopy";
 import type { BudgetPreset } from "./budgetPresetSchemas";
 import { TEMPLATE_ACCENT_BUTTON_CLASS, TEMPLATE_BUTTON_CLASS } from "./templateClasses";
-import { isAlreadyDeleted, templateRefusalMessage } from "./templateRefusal";
+import { isAlreadyDeleted } from "./templateRefusal";
 
 const COPY = BUDGET_COPY.templates;
 
@@ -53,7 +54,7 @@ export function RenameTemplateForm({
       if (isMounted.current) onDone();
     } catch (err) {
       if (isAlreadyDeleted(err)) onAlreadyDeleted();
-      else setError(templateRefusalMessage(err));
+      else setError(apiErrorMessage(err, COPY.somethingWentWrong));
     } finally {
       setIsSaving(false);
     }

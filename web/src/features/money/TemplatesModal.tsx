@@ -17,11 +17,14 @@ import { YourTemplates } from "./YourTemplates";
 export function TemplatesModal({
   month,
   symbol,
+  onUsed,
   onClose,
 }: {
   // The month on screen: what Use fills, and what Save as a template copies.
   month: BudgetMonthResponse;
   symbol?: string;
+  // The month now holds a template, and the dialog is closing.
+  onUsed: () => void;
   onClose: () => void;
 }) {
   const roster = useAllCategories();
@@ -78,7 +81,10 @@ export function TemplatesModal({
             symbol={symbol}
             roster={roster}
             onBack={() => setChoice(null)}
-            onUsed={onClose}
+            onUsed={() => {
+              onUsed();
+              onClose();
+            }}
           />
         )}
       </div>

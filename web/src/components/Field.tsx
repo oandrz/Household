@@ -35,6 +35,7 @@ export function Field({
   htmlFor,
   children,
   error,
+  errorId,
   errorTestId,
   labelTone = "default",
   labelAside,
@@ -49,6 +50,8 @@ export function Field({
   // Rendered as a role="alert" line after `children` whenever it is a
   // non-empty string.
   error?: string | null;
+  // The error line's id, for the control to name in aria-describedby.
+  errorId?: string;
   errorTestId?: string;
   labelTone?: keyof typeof LABEL_TONE_CLASS;
   // A small control drawn on the label's own row, pushed to the far end -- a
@@ -74,7 +77,7 @@ export function Field({
       )}
       {children}
       {error && (
-        <p role="alert" data-testid={errorTestId} className="text-xs leading-snug text-danger">
+        <p id={errorId} role="alert" data-testid={errorTestId} className="text-xs leading-snug text-danger">
           {error}
         </p>
       )}

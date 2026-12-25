@@ -1,5 +1,5 @@
 // What using a template would do to a month, worked out before anything is
-// sent. The Templates dialog draws this and sends exactly what it drew.
+// sent. The Templates dialog draws this and sends exactly the caps it drew.
 import type { BudgetPreset } from "./budgetPresetSchemas";
 import type { Category } from "./budgetSchemas";
 import { familyOfFourCaps, fiftyThirtyTwentyCaps } from "./budgetTemplates";

@@ -28,8 +28,14 @@ import { liveTotals } from "./templatePreview";
 import { isAlreadyDeleted } from "./templateRefusal";
 import { TemplateRow } from "./TemplateRow";
 import { useBudgetPresets } from "./useBudgetPresets";
+import { useFocusWhenShown } from "./useFocusWhenShown";
 
 const COPY = BUDGET_COPY.templates;
+const HEADING_ID = "your-templates-heading";
+
+const renameButtonId = (preset: BudgetPreset) => `template-rename-${preset.id}`;
+const deleteButtonId = (preset: BudgetPreset) => `template-delete-${preset.id}`;
+const keepButtonId = (preset: BudgetPreset) => `template-keep-${preset.id}`;
 
 export function YourTemplates({
   month,
@@ -51,6 +57,10 @@ export function YourTemplates({
   // as soon as another one starts, since it no longer describes the screen.
   const [notice, setNotice] = useState<{ role: "status" | "alert"; text: string } | null>(null);
 
+  // Nearly every press here takes away the button that was pressed. The keyboard
+  // goes to what took its place, or to the heading when a row came or went.
+  const focusWhenShown = useFocusWhenShown();
+
   function startAction() {
     setNotice(null);
     setRenamingId(null);
@@ -66,21 +76,38 @@ export function YourTemplates({
   function askToDelete(preset: BudgetPreset) {
     startAction();
     deletion.ask(preset.id);
+    focusWhenShown(keepButtonId(preset));
+  }
+
+  function keep(preset: BudgetPreset) {
+    deletion.cancel();
+    focusWhenShown(deleteButtonId(preset));
+  }
+
+  function endRename(preset: BudgetPreset) {
+    setRenamingId(null);
+    focusWhenShown(renameButtonId(preset));
   }
 
   // The refused write has already refreshed the list, so the row is gone.
   function sayAlreadyDeleted(preset: BudgetPreset) {
     setRenamingId((current) => (current === preset.id ? null : current));
     setNotice({ role: "alert", text: COPY.alreadyDeleted(preset.name) });
+    focusWhenShown(HEADING_ID);
   }
 
   async function remove(preset: BudgetPreset) {
-    try {
-      await templates.remove(preset.id);
-    } catch (err) {
-      if (!isAlreadyDeleted(err)) throw err;
-      sayAlreadyDeleted(preset);
-    }
+    let isGone = false;
+    await deletion.confirm(async () => {
+      try {
+        await templates.remove(preset.id);
+      } catch (err) {
+        if (!isAlreadyDeleted(err)) throw err;
+        sayAlreadyDeleted(preset);
+      }
+      isGone = true;
+    }, preset.id);
+    focusWhenShown(isGone ? HEADING_ID : deleteButtonId(preset));
   }
 
   // Counted from the live categories only, as using the template would. Until
@@ -95,12 +122,18 @@ export function YourTemplates({
 
   return (
     <section className="mt-5 flex flex-col gap-2.5">
-      <h3 className="text-[13px] font-semibold text-ink">{COPY.yours}</h3>
+      <h3 id={HEADING_ID} tabIndex={-1} className="text-[13px] font-semibold text-ink">
+        {COPY.yours}
+      </h3>
       <SaveAsTemplate
         month={month}
         templates={templates}
         onOpen={startAction}
-        onSaved={(name) => setNotice({ role: "status", text: BUDGET_COPY.savedAsNamedBudget(name) })}
+        onSaved={(name) => {
+          setNotice({ role: "status", text: BUDGET_COPY.savedAsNamedBudget(name) });
+          focusWhenShown(HEADING_ID);
+        }}
+        focusWhenShown={focusWhenShown}
       />
       {notice && (
         <p role={notice.role} className={`text-xs ${notice.role === "alert" ? "text-danger" : "text-muted"}`}>
@@ -118,17 +151,18 @@ export function YourTemplates({
                 <RenameTemplateForm
                   preset={preset}
                   rename={templates.rename}
-                  onDone={() => setRenamingId(null)}
+                  onDone={() => endRename(preset)}
                   onAlreadyDeleted={() => sayAlreadyDeleted(preset)}
                 />
               ) : deletion.isConfirming(preset.id) ? (
                 <SavedBudgetConfirm
                   question={COPY.removeConfirm(preset.name)}
+                  keepId={keepButtonId(preset)}
                   keepLabel={COPY.keepIt}
-                  onKeep={deletion.cancel}
+                  onKeep={() => keep(preset)}
                   confirmLabel={COPY.removeIt}
                   confirmDisabled={deletion.isPending(preset.id)}
-                  onConfirm={() => void deletion.confirm(() => remove(preset), preset.id)}
+                  onConfirm={() => void remove(preset)}
                   tone="danger"
                 />
               ) : (
@@ -140,10 +174,20 @@ export function YourTemplates({
                   >
                     {COPY.use}
                   </button>
-                  <button type="button" onClick={() => startRename(preset)} className={TEMPLATE_BUTTON_CLASS}>
+                  <button
+                    id={renameButtonId(preset)}
+                    type="button"
+                    onClick={() => startRename(preset)}
+                    className={TEMPLATE_BUTTON_CLASS}
+                  >
                     {COPY.rename}
                   </button>
-                  <button type="button" onClick={() => askToDelete(preset)} className={TEMPLATE_DANGER_BUTTON_CLASS}>
+                  <button
+                    id={deleteButtonId(preset)}
+                    type="button"
+                    onClick={() => askToDelete(preset)}
+                    className={TEMPLATE_DANGER_BUTTON_CLASS}
+                  >
                     {COPY.remove}
                   </button>
                 </div>

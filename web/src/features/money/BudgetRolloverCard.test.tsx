@@ -68,7 +68,6 @@ function renderCard(
     rolloverAmountMinor: number | null;
     currency: string;
     rolledOverTo: string | null;
-    onRolledOver: () => void;
     symbol: string;
     excludedNoRate: number;
   }> = {},
@@ -78,7 +77,6 @@ function renderCard(
     "GET /api/v1/goals": { status: 200, body: goalsBody([goalFixture()]) },
     ...extraRoutes,
   });
-  const onRolledOver = props.onRolledOver ?? vi.fn();
   // Defaults to the "done" branch's own figure whenever a test names a
   // destination goal (rolledOverTo set) and leaves the amount unspecified --
   // most existing fixtures below only ever set rolledOverTo, and the two are
@@ -89,7 +87,6 @@ function renderCard(
   const rolloverAmountMinor = props.rolloverAmountMinor ?? (stamped ? (props.remainingMinor ?? 178000) : null);
   return {
     fetchMock,
-    onRolledOver,
     ...renderWithRouter(
       <BudgetRolloverCard
         month={props.month ?? "2026-07"}
@@ -98,7 +95,6 @@ function renderCard(
         rolloverAmountMinor={rolloverAmountMinor}
         currency={props.currency ?? "SGD"}
         rolledOverTo={props.rolledOverTo ?? null}
-        onRolledOver={onRolledOver}
         symbol={props.symbol ?? "S$"}
         excludedNoRate={props.excludedNoRate ?? 0}
       />,
@@ -349,9 +345,9 @@ describe("BudgetRolloverCard", () => {
     expect(screen.getByTestId("budget-rollover-cta")).toBeDisabled();
   });
 
-  it("POSTs {goalId} to the month's rollover route on confirm, and fires onRolledOver", async () => {
+  it("POSTs {goalId} to the month's rollover route on confirm, and closes the picker", async () => {
     let postBody: unknown;
-    const { onRolledOver } = renderCard(
+    renderCard(
       { closed: true },
       {
         "GET /api/v1/goals": { status: 200, body: goalsBody([goalFixture()]) },
@@ -388,9 +384,8 @@ describe("BudgetRolloverCard", () => {
     screen.getByTestId("budget-rollover-confirm").click();
 
     await waitFor(() => expect(postBody).toEqual({ goalId: "goal-1" }));
-    await waitFor(() => expect(onRolledOver).toHaveBeenCalledTimes(1));
     // The picker closes once the move succeeds -- nothing left to confirm.
-    expect(screen.queryByTestId("budget-rollover-select")).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByTestId("budget-rollover-select")).not.toBeInTheDocument());
   });
 
   it("shows a refusal inline rather than pretending the move succeeded", async () => {

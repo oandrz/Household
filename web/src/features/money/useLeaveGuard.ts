@@ -102,14 +102,15 @@ export function useLeaveGuard(): LeaveGuard {
       // to wait until the Back it overtook has been undone.
       if (flushed.ok) await undone;
 
+      // Never answered once this page has gone, as when the session ends during
+      // the save. The address belongs to the sign-in page by then: a link would
+      // open a page over it, and undoing a Back would put this page's back.
+      const neverAnswered = () => new Promise<never>(() => {});
+      if (!isMounted.current) return neverAnswered();
       if (isBrowserMove) {
-        // Never answered when a newer Back or Forward is waiting: that one is
-        // put back by the whole distance, and both would go too far. Nor once
-        // this page has gone, as when the session ends during the save: the
-        // address belongs to the sign-in page by then, and undoing the move
-        // would put this page's back.
-        const isOvertaken = press !== presses.current.newestBrowserMove;
-        if (isOvertaken || !isMounted.current) return new Promise<never>(() => {});
+        // Nor when a newer Back or Forward is waiting: that one is put back by
+        // the whole distance, and both would go too far.
+        if (press !== presses.current.newestBrowserMove) return neverAnswered();
         presses.current.isBrowserAhead = false;
       }
       if (press !== presses.current.count) return true;

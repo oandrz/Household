@@ -83,16 +83,16 @@ function BudgetScreen({ month, onMonthChange }: BudgetPageProps) {
   const history = useBudgetHistory(historyOpen);
   const [templatesOpen, setTemplatesOpen] = useState(false);
   const focusWhenShown = useFocusWhenShown();
+  // The line that starts a month goes once the month has caps, and with it the
+  // button that was pressed.
+  const showFilledMonth = () => focusWhenShown(CATEGORIES_HEADING_ID, START_MONTH_BAR_ID);
   const startMonth = useStartMonth({
     month,
     fill: (way) => (way.kind === "copy" ? budget.copyFrom(way.sourceMonth) : budget.fillFromUsual(suggestions)),
-    onFilled: () => focusWhenShown(CATEGORIES_HEADING_ID, START_MONTH_BAR_ID),
+    onFilled: showFilledMonth,
     onAmountRefused: (fieldId) => focusWhenShown(fieldId, START_MONTH_BAR_ID),
   });
 
-  if (budget.loading) {
-    return <p className="p-9 text-xs text-muted">Loading…</p>;
-  }
   // A member who holds the money capability but is not an owner reaches this
   // page, and the server then refuses the month. Its answer decides, not a
   // role check here that could disagree with it.
@@ -112,11 +112,30 @@ function BudgetScreen({ month, onMonthChange }: BudgetPageProps) {
   // Never another month's figures, even for as long as a press: every write on
   // this page goes to `month`.
   const data = steadyData?.month === month ? steadyData : budget.data;
+  const header = (
+    <BudgetHeader
+      month={month}
+      data={data}
+      onMonthChange={onMonthChange}
+      onOpenHistory={() => setHistoryOpen(true)}
+      onOpenTemplates={() => setTemplatesOpen(true)}
+    />
+  );
+  // The header comes first in a PageContainer here too, so that it is the same
+  // one before, during and after: a new one would take the keyboard off the
+  // arrow that was pressed.
   if (!data) {
     return (
-      <p role="alert" data-testid="budget-load-error" className="p-9 text-xs text-danger">
-        {BUDGET_COPY.loadError}
-      </p>
+      <PageContainer>
+        {header}
+        {budget.loading ? (
+          <p className="text-xs text-muted">Loading…</p>
+        ) : (
+          <p role="alert" data-testid="budget-load-error" className="text-xs text-danger">
+            {BUDGET_COPY.loadError}
+          </p>
+        )}
+      </PageContainer>
     );
   }
 
@@ -141,12 +160,7 @@ function BudgetScreen({ month, onMonthChange }: BudgetPageProps) {
 
   return (
     <PageContainer data-testid="budget-page">
-      <BudgetHeader
-        data={data}
-        onMonthChange={onMonthChange}
-        onOpenHistory={() => setHistoryOpen(true)}
-        onOpenTemplates={() => setTemplatesOpen(true)}
-      />
+      {header}
 
       <BudgetIncomeBar data={data} symbol={symbol} merge={budget.merge} />
 
@@ -218,8 +232,6 @@ function BudgetScreen({ month, onMonthChange }: BudgetPageProps) {
                     rolledOverTo={data.rolloverGoalId}
                     symbol={symbol}
                     excludedNoRate={data.excludedNoRate}
-                    // Nothing to do: the hook already reads the month again.
-                    onRolledOver={() => {}}
                   />
                 </div>
               )}
@@ -259,7 +271,14 @@ function BudgetScreen({ month, onMonthChange }: BudgetPageProps) {
             </p>
           </Modal>
         ))}
-      {templatesOpen && <TemplatesModal month={data} symbol={symbol} onClose={() => setTemplatesOpen(false)} />}
+      {templatesOpen && (
+        <TemplatesModal
+          month={data}
+          symbol={symbol}
+          onUsed={showFilledMonth}
+          onClose={() => setTemplatesOpen(false)}
+        />
+      )}
       {guard.unsavedLabel !== null && (
         <LeaveUnsavedDialog label={guard.unsavedLabel} onStay={guard.stay} onLeave={guard.leave} />
       )}

@@ -1,6 +1,7 @@
 // "Save July as a template…": asks for a name, then keeps the month's income
 // and caps under it. It reads the month and never changes it.
 import { type FormEvent, useState } from "react";
+import { apiErrorMessage } from "../../api/errorMessage";
 import { MAX_NAME_LENGTH } from "../../api/textLimits";
 import { Field } from "../../components/Field";
 import { FIELD_CONTROL_CLASS } from "../../components/fieldClasses";
@@ -16,15 +17,17 @@ import {
   TEMPLATE_BUTTON_CLASS,
   TEMPLATE_TEXT_BUTTON_CLASS,
 } from "./templateClasses";
-import { isAlreadyDeleted, isNameTaken, templateRefusalMessage } from "./templateRefusal";
+import { isAlreadyDeleted, isNameTaken } from "./templateRefusal";
 import type { useBudgetPresets } from "./useBudgetPresets";
 
 const COPY = BUDGET_COPY.templates;
+const SAVE_MONTH_BUTTON_ID = "template-save-month";
 const NAME_FIELD_ID = "template-name";
+const KEEP_BOTH_BUTTON_ID = "template-choose-another-name";
 const NOTHING_TO_SAVE_ID = "template-nothing-to-save";
 
 type TemplateContents = Omit<BudgetPresetBody, "name">;
-type Templates = Pick<ReturnType<typeof useBudgetPresets>, "presets" | "create" | "replace">;
+type Templates = Pick<ReturnType<typeof useBudgetPresets>, "presets" | "isLoading" | "create" | "replace">;
 
 // A cap of 0 means "spend nothing" and belongs in a template, so hasCap
 // decides, not the amount. An archived category's cap is left out: a template
@@ -43,11 +46,13 @@ export function SaveAsTemplate({
   templates,
   onOpen,
   onSaved,
+  focusWhenShown,
 }: {
   month: BudgetMonthResponse;
   templates: Templates;
   onOpen: () => void;
   onSaved: (name: string) => void;
+  focusWhenShown: (id: string) => void;
 }) {
   const [isOpen, setIsOpen] = useState(false);
   const contents = contentsOf(month);
@@ -59,7 +64,11 @@ export function SaveAsTemplate({
       <TemplateNameForm
         contents={contents}
         templates={templates}
-        onCancel={() => setIsOpen(false)}
+        onCancel={() => {
+          setIsOpen(false);
+          focusWhenShown(SAVE_MONTH_BUTTON_ID);
+        }}
+        focusWhenShown={focusWhenShown}
         onSaved={(name) => {
           setIsOpen(false);
           onSaved(name);
@@ -70,6 +79,7 @@ export function SaveAsTemplate({
   return (
     <>
       <button
+        id={SAVE_MONTH_BUTTON_ID}
         type="button"
         disabled={!hasCaps}
         aria-describedby={hasCaps ? undefined : NOTHING_TO_SAVE_ID}
@@ -95,11 +105,13 @@ function TemplateNameForm({
   templates,
   onCancel,
   onSaved,
+  focusWhenShown,
 }: {
   contents: TemplateContents;
   templates: Templates;
   onCancel: () => void;
   onSaved: (name: string) => void;
+  focusWhenShown: (id: string) => void;
 }) {
   const [name, setName] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -113,37 +125,53 @@ function TemplateNameForm({
   // While one save is on its way the name stays as it was sent, so its answer
   // always describes what is on screen.
   const isSaving = isCreating || replacing.isPending();
+  // At the limit of 200 the server refuses to create before it looks at the
+  // name, so it never says "taken". Only the list can, so saving waits for it.
+  const canSave = !isSaving && !templates.isLoading;
+
+  function askToReplace() {
+    replacing.ask();
+    focusWhenShown(KEEP_BOTH_BUTTON_ID);
+  }
 
   async function save(event: FormEvent) {
     event.preventDefault();
-    if (isSaving) return;
+    if (!canSave) return;
     setError(null);
-    // Asked before any request. At the limit of 200 the server refuses to
-    // create before it looks at the name, so it would never say "taken".
     if (existing) {
-      replacing.ask();
+      askToReplace();
       return;
     }
     setIsCreating(true);
     try {
       onSaved((await templates.create({ name: name.trim(), ...contents })).name);
     } catch (err) {
-      if (isNameTaken(err)) replacing.ask();
-      setError(templateRefusalMessage(err));
+      if (isNameTaken(err)) askToReplace();
+      setError(apiErrorMessage(err, COPY.somethingWentWrong));
     } finally {
       setIsCreating(false);
     }
   }
 
   async function replace(preset: BudgetPreset) {
+    let isReplaced = false;
     setError(null);
-    try {
-      // It keeps its own name: replacing overwrites the income and caps, and
-      // renaming is a separate action.
-      onSaved((await templates.replace(preset.id, { name: preset.name, ...contents })).name);
-    } catch (err) {
-      setError(isAlreadyDeleted(err) ? COPY.alreadyDeleted(preset.name) : templateRefusalMessage(err));
-    }
+    await replacing.confirm(async () => {
+      try {
+        // It keeps its own name: replacing overwrites the income and caps, and
+        // renaming is a separate action.
+        onSaved((await templates.replace(preset.id, { name: preset.name, ...contents })).name);
+        isReplaced = true;
+      } catch (err) {
+        setError(
+          isAlreadyDeleted(err)
+            ? COPY.alreadyDeleted(preset.name)
+            : apiErrorMessage(err, COPY.somethingWentWrong),
+        );
+      }
+    });
+    // The question has gone, and why it failed is under the name.
+    if (!isReplaced) focusWhenShown(NAME_FIELD_ID);
   }
 
   return (
@@ -170,11 +198,15 @@ function TemplateNameForm({
       {isAsking ? (
         <SavedBudgetConfirm
           question={COPY.replaceConfirm(existing.name)}
+          keepId={KEEP_BOTH_BUTTON_ID}
           keepLabel={BUDGET_COPY.chooseAnotherName}
-          onKeep={replacing.cancel}
+          onKeep={() => {
+            replacing.cancel();
+            focusWhenShown(NAME_FIELD_ID);
+          }}
           confirmLabel={BUDGET_COPY.replace}
           confirmDisabled={isSaving}
-          onConfirm={() => void replacing.confirm(() => replace(existing))}
+          onConfirm={() => void replace(existing)}
           tone="filled"
         />
       ) : (
@@ -187,7 +219,7 @@ function TemplateNameForm({
           >
             {BUDGET_COPY.notNow}
           </button>
-          <button type="submit" disabled={isSaving} className={`${TEMPLATE_ACCENT_BUTTON_CLASS} flex-1`}>
+          <button type="submit" disabled={!canSave} className={`${TEMPLATE_ACCENT_BUTTON_CLASS} flex-1`}>
             {COPY.save}
           </button>
         </div>

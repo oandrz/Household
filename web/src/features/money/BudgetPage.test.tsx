@@ -1149,7 +1149,8 @@ describe("BudgetPage Templates button", () => {
       "GET /api/v1/budget-presets": { status: 200, body: { presets: [savedBudgetFixture()] } },
     });
 
-    const button = await screen.findByRole("button", { name: "Templates" });
+    await screen.findByTestId("budget-stat-budgeted");
+    const button = screen.getByRole("button", { name: "Templates" });
     // In the header row, straight after History.
     expect(screen.getByTestId("budget-history-button").nextElementSibling).toBe(button);
     fireEvent.click(button);
@@ -1161,5 +1162,110 @@ describe("BudgetPage Templates button", () => {
 
     fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
     expect(screen.queryByRole("dialog", { name: "Templates" })).not.toBeInTheDocument();
+  });
+});
+
+// A template with no income leaves the month its own. The PUT replaces the
+// income too, so it has to send back the one the month has by then, which can
+// be newer than the one on screen.
+describe("BudgetPage using a template that has no income", () => {
+  const MONTH_URL = "/api/v1/budgets/2026-07";
+  const monthWith = (expectedIncomeMinor: number | null): RouteResponse => ({
+    status: 200,
+    body: budgetFixture({ budget: { expectedIncomeMinor, lines: [] } }),
+  });
+
+  function renderWithTemplate(months: RouteResponse[], routes: Record<string, RouteResponse> = {}) {
+    const puts: unknown[] = [];
+    const page = renderPage(budgetFixture(), {
+      [`GET ${ROSTER_URL}`]: GROCERIES_ROSTER,
+      "GET /api/v1/budget-presets": {
+        status: 200,
+        body: { presets: [savedBudgetFixture({ expectedIncomeMinor: null })] },
+      },
+      [`GET ${MONTH_URL}`]: months,
+      [`PUT ${MONTH_URL}`]: {
+        status: 200,
+        body: { budget: { expectedIncomeMinor: null, lines: [] } },
+        capture: (body) => puts.push(body),
+      },
+      ...routes,
+    });
+    return { ...page, puts };
+  }
+
+  async function openTemplate() {
+    await screen.findByTestId("budget-stat-budgeted");
+    fireEvent.click(screen.getByRole("button", { name: "Templates" }));
+    const row = (await screen.findByText("Normal month")).closest("li")!;
+    fireEvent.click(within(row).getByRole("button", { name: "Use" }));
+    return screen.findByRole("button", { name: "Use for July 2026" });
+  }
+
+  const lines = [{ categoryId: "cat-groceries", capMinor: 80000 }];
+
+  // The line that has this button goes once the month has a cap.
+  it("goes to the caps when Templates was opened from the line that starts a month", async () => {
+    const noCaps = budgetFixture({
+      budget: null,
+      categories: budgetFixture().categories.map((category) => ({ ...category, hasCap: false, capMinor: 0 })),
+    });
+    renderWithTemplate([{ status: 200, body: noCaps }, { status: 200, body: noCaps }, monthWith(null)]);
+    const start = within(await screen.findByTestId("budget-start-month")).getByRole("button", { name: "Templates" });
+    act(() => start.focus());
+    fireEvent.click(start);
+    const row = (await screen.findByText("Normal month")).closest("li")!;
+    fireEvent.click(within(row).getByRole("button", { name: "Use" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Use for July 2026" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(screen.queryByTestId("budget-start-month")).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Categories" })).toHaveFocus();
+  });
+
+  it("goes back to Templates when that is where it was opened", async () => {
+    renderWithTemplate([monthWith(800000)]);
+    await screen.findByTestId("budget-stat-budgeted");
+    act(() => screen.getByRole("button", { name: "Templates" }).focus());
+    fireEvent.click(await openTemplate());
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(screen.getByRole("button", { name: "Templates" })).toHaveFocus();
+  });
+
+  it("keeps an income whose own save has not been answered yet", async () => {
+    const { puts } = renderWithTemplate([monthWith(null), monthWith(900000)], {
+      [`PATCH ${MONTH_URL}`]: monthWith(900000),
+    });
+    const income = await screen.findByLabelText("Expected income");
+    const release = holdReplies((method) => method === "PATCH");
+    fireEvent.change(income, { target: { value: "9000" } });
+    fireEvent.keyDown(income, { key: "Enter" });
+    fireEvent.click(await openTemplate());
+    await act(async () => release());
+
+    await waitFor(() => expect(puts).toEqual([{ expectedIncomeMinor: 900000, lines }]));
+  });
+
+  it("keeps an income another owner has changed since the page was opened", async () => {
+    const { puts } = renderWithTemplate([monthWith(800000), monthWith(950000)]);
+    fireEvent.click(await openTemplate());
+    await waitFor(() => expect(puts).toEqual([{ expectedIncomeMinor: 950000, lines }]));
+  });
+
+  it("says so when the month cannot be read, sends nothing, and lets the next save go", async () => {
+    const patches: unknown[] = [];
+    const { puts } = renderWithTemplate(
+      [monthWith(800000), { status: 500, body: { error: { code: "INTERNAL", message: "Something broke." } } }],
+      { [`PATCH ${MONTH_URL}`]: { ...monthWith(950000), capture: (body) => patches.push(body) } },
+    );
+    fireEvent.click(await openTemplate());
+    const dialog = screen.getByRole("dialog", { name: "Templates" });
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("Something broke.");
+    expect(puts).toEqual([]);
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+    const income = screen.getByLabelText("Expected income");
+    fireEvent.change(income, { target: { value: "9500" } });
+    fireEvent.keyDown(income, { key: "Enter" });
+    await waitFor(() => expect(patches).toEqual([{ expectedIncomeMinor: 950000 }]));
   });
 });

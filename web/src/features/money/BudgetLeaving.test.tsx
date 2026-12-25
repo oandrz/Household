@@ -184,6 +184,62 @@ describe("the month in the address", () => {
   });
 });
 
+// The arrows are pressed again and again to get to a month, so they stay where
+// they are, and keep the keyboard, while the month in between is not there yet.
+describe("the month arrows while a month is not there", () => {
+  const nextButton = () => screen.getByRole("button", { name: "Next month" });
+
+  it("keep focus while the month loads, and go on from the month asked for", async () => {
+    const { address } = await openBudget("/money/budget?month=2026-07");
+    const release = holdReplies((_, url) => url.endsWith("/budgets/2026-08"));
+    const pressed = nextButton();
+    act(() => pressed.focus());
+    fireEvent.click(pressed);
+    await waitFor(() => expect(address()).toBe("/money/budget?month=2026-08"));
+    expect(screen.queryByLabelText("Cap for Groceries")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Previous month" })).toBeInTheDocument();
+    expect(pressed).toHaveFocus();
+
+    fireEvent.click(pressed);
+    await waitFor(() => expect(cap()).toHaveValue("500.00"));
+    expect(address()).toBe("/money/budget?month=2026-09");
+    expect(pressed).toHaveFocus();
+    await act(async () => release());
+    expect(cap()).toHaveValue("500.00");
+  });
+
+  it("keep focus when the month cannot be loaded, and still lead away from it", async () => {
+    await openBudget("/money/budget?month=2026-07", {
+      "GET /api/v1/budgets/2026-08": { status: 500, body: { error: { code: "INTERNAL", message: "Something broke." } } },
+    });
+    const pressed = nextButton();
+    act(() => pressed.focus());
+    fireEvent.click(pressed);
+    expect(await screen.findByTestId("budget-load-error")).toBeInTheDocument();
+    expect(pressed).toHaveFocus();
+    fireEvent.click(pressed);
+    await waitFor(() => expect(cap()).toHaveValue("500.00"));
+  });
+
+  // A month picked in History puts the keyboard back on that button.
+  it("have History and Templates beside them, which wait for the month", async () => {
+    await openBudget("/money/budget?month=2026-07");
+    const release = holdReplies((_, url) => url.endsWith("/budgets/2026-08"));
+    const history = screen.getByRole("button", { name: "History" });
+    fireEvent.click(nextButton());
+    await waitFor(() => expect(screen.queryByLabelText("Cap for Groceries")).not.toBeInTheDocument());
+    expect(screen.getByRole("button", { name: "History" })).toBe(history);
+    for (const button of [history, screen.getByRole("button", { name: "Templates" })]) {
+      expect(button).toHaveAttribute("aria-disabled", "true");
+      fireEvent.click(button);
+    }
+    await act(async () => release());
+    await waitFor(() => expect(cap()).toHaveValue("700.00"));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(history).not.toHaveAttribute("aria-disabled", "true");
+  });
+});
+
 describe("changing the month with a number typed", () => {
   it("saves it to the month it was typed in, and only then moves", async () => {
     const { address, writes } = await openBudget("/money/budget?month=2026-07");
@@ -643,6 +699,20 @@ describe("the browser's own controls", () => {
       expect(await screen.findByText("Welcome back.")).toBeInTheDocument();
       await answer(NO_SESSION);
       await staysOnSignIn();
+    });
+
+    // The link waits for the Back to be undone, which never happens now. The
+    // next Back must not be taken for it, and open a page of the old session.
+    it("takes a link pressed after it along", async () => {
+      const answer = await backWhileSaving();
+      pressTransactions();
+      fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+      expect(await screen.findByText("Welcome back.")).toBeInTheDocument();
+      await answer(ok(monthOf("2026-09", 90000)));
+      expect(await everywhere()).toEqual(SIGN_IN);
+      const opened = vi.spyOn(window.history, "pushState");
+      await staysOnSignIn();
+      expect(opened.mock.calls.map(([, , url]) => String(url))).not.toContain("/money/transactions");
     });
   });
 

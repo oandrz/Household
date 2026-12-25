@@ -7,7 +7,7 @@ import { useState } from "react";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderWithRouter } from "../../test/renderWithRouter";
-import { stubFetchRoutes, type RouteResponse } from "../../test/fetchStub";
+import { holdReplies, stubFetchRoutes, type RouteResponse } from "../../test/fetchStub";
 import { TemplatesModal } from "./TemplatesModal";
 import type { BudgetPreset } from "./budgetPresetSchemas";
 import type { BudgetMonthResponse, Category } from "./budgetSchemas";
@@ -139,9 +139,11 @@ function renderDialog({
   const fetchMock = stubFetchRoutes({
     [`GET ${PRESETS_URL}`]: presetList(HOLIDAY_MONTH, NORMAL_MONTH),
     [`GET ${ROSTER_URL}`]: roster(...ALL_BUILT_IN, PETS_ARCHIVED),
+    // Read again by a template that has no income of its own.
+    "GET /api/v1/budgets/2026-07": { status: 200, body: month },
     ...routes,
   });
-  const { queryClient } = renderWithRouter(<TemplatesModal month={month} symbol="S$" onClose={onClose} />);
+  const { queryClient } = renderWithRouter(<TemplatesModal month={month} symbol="S$" onUsed={() => {}} onClose={onClose} />);
   return { fetchMock, onClose, queryClient };
 }
 
@@ -344,7 +346,7 @@ describe("TemplatesModal: using a template", () => {
       return (
         <>
           <button onClick={() => setMonth(saved)}>Month refreshed</button>
-          <TemplatesModal month={month} symbol="S$" onClose={() => {}} />
+          <TemplatesModal month={month} symbol="S$" onUsed={() => {}} onClose={() => {}} />
         </>
       );
     }
@@ -417,7 +419,7 @@ describe("TemplatesModal: using a template", () => {
       return (
         <>
           <button onClick={() => setIsOpen(true)}>Reopen</button>
-          {isOpen && <TemplatesModal month={july()} symbol="S$" onClose={() => setIsOpen(false)} />}
+          {isOpen && <TemplatesModal month={july()} symbol="S$" onUsed={() => {}} onClose={() => setIsOpen(false)} />}
         </>
       );
     }
@@ -544,9 +546,12 @@ describe("TemplatesModal: 50 / 30 / 20", () => {
     await openPreview("50 / 30 / 20");
     const prompt = "Enter your expected income and we'll split it 50/30/20";
     expect(screen.getByLabelText("Expected income")).toHaveAccessibleDescription(prompt);
+    expect(screen.getByLabelText("Expected income")).toBeValid();
     fireEvent.change(screen.getByLabelText("Expected income"), { target: { value: typed } });
 
     expect(screen.getByRole("alert")).toHaveTextContent(message);
+    expect(screen.getByLabelText("Expected income")).toHaveAccessibleDescription(message);
+    expect(screen.getByLabelText("Expected income")).toBeInvalid();
     expect(screen.queryByText(prompt)).not.toBeInTheDocument();
     expect(useForJuly()).toBeDisabled();
   });
@@ -787,6 +792,28 @@ describe("TemplatesModal: saving the month as a template", () => {
     expect(writes(fetchMock)).toEqual([`PUT ${PRESETS_URL}/preset-normal`]);
   });
 
+  // Until the list is here a taken name cannot be seen, and at the limit the
+  // server's answer would be about the limit.
+  it("waits for the list before it saves, so a taken name is asked about", async () => {
+    const { fetchMock } = renderDialog({
+      month: MIXED_CAPS,
+      routes: { [`POST ${PRESETS_URL}`]: refusal(409, "LIMIT_REACHED", "This household has reached Hearth's limit.") },
+    });
+    const release = holdReplies((_, url) => url === PRESETS_URL);
+    await act(() => screen.findByText("Family of four"));
+    await typeName("Normal month");
+    pressSave();
+    fireEvent.submit(screen.getByLabelText("Template name"));
+    await letRequestsStart();
+    expect(writes(fetchMock)).toEqual([]);
+
+    await act(async () => release());
+    await rowFor("Normal month");
+    pressSave();
+    expect(await screen.findByText("Replace 'Normal month'?")).toBeInTheDocument();
+    expect(writes(fetchMock)).toEqual([]);
+  });
+
   it("takes the question away when another name is typed", async () => {
     renderDialog({ month: MIXED_CAPS });
     await rowFor("Normal month");
@@ -953,6 +980,111 @@ describe("TemplatesModal: renaming", () => {
 
     expect(await screen.findByRole("alert")).toHaveTextContent("'Normal month' was already deleted.");
     expect(screen.queryByText("Normal month")).not.toBeInTheDocument();
+  });
+});
+
+// Each of these takes away the control that was pressed. Without a place to go
+// to, the keyboard starts again from the top of the page.
+describe("TemplatesModal: where the keyboard goes", () => {
+  const MONTH_WITH_CAPS = july({ categories: [capped(GROCERIES, 90000)] });
+  const yourTemplates = () => screen.getByRole("heading", { name: "Your templates" });
+  const saveJuly = () => screen.getByRole("button", { name: "Save July as a template…" });
+  const inRow = async (name: string, button: string) =>
+    within(await rowFor(name)).getByRole("button", { name: button });
+
+  function pressOn(button: HTMLElement) {
+    act(() => button.focus());
+    fireEvent.click(button);
+  }
+  async function typeName(name: string) {
+    await rowFor("Normal month");
+    pressOn(saveJuly());
+    fireEvent.change(screen.getByLabelText("Template name"), { target: { value: name } });
+  }
+
+  it("goes to the list once the month is saved as a template", async () => {
+    renderDialog({
+      month: MONTH_WITH_CAPS,
+      routes: { [`POST ${PRESETS_URL}`]: { status: 201, body: { preset: HOLIDAY_MONTH } } },
+    });
+    await typeName("Usual month");
+    pressOn(screen.getByRole("button", { name: "Save template" }));
+    await screen.findByRole("status");
+    expect(yourTemplates()).toHaveFocus();
+  });
+
+  it("goes back to where the form was opened when it is not wanted", async () => {
+    renderDialog({ month: MONTH_WITH_CAPS });
+    await typeName("Usual month");
+    pressOn(screen.getByRole("button", { name: "Not now" }));
+    expect(saveJuly()).toHaveFocus();
+  });
+
+  it("goes to the answer that replaces nothing, and from there back to the name", async () => {
+    renderDialog({ month: MONTH_WITH_CAPS });
+    await typeName("Normal month");
+    pressOn(screen.getByRole("button", { name: "Save template" }));
+    const another = await screen.findByRole("button", { name: "Choose another name" });
+    expect(another).toHaveFocus();
+    expect(another).toHaveAccessibleDescription("Replace 'Normal month'?");
+    pressOn(another);
+    expect(screen.getByLabelText("Template name")).toHaveFocus();
+  });
+
+  it("goes to the answer that deletes nothing, and from there back to Delete", async () => {
+    renderDialog();
+    pressOn(await inRow("Normal month", "Delete"));
+    const keep = screen.getByRole("button", { name: "Keep it" });
+    expect(keep).toHaveFocus();
+    expect(keep).toHaveAccessibleDescription(/^Delete the template 'Normal month'\?/);
+    pressOn(keep);
+    expect(await inRow("Normal month", "Delete")).toHaveFocus();
+  });
+
+  const DELETE_NORMAL = `DELETE ${PRESETS_URL}/preset-normal`;
+  const DELETED = {
+    [`GET ${PRESETS_URL}`]: [presetList(HOLIDAY_MONTH, NORMAL_MONTH), presetList(HOLIDAY_MONTH)],
+    [DELETE_NORMAL]: { status: 204, body: null },
+  };
+
+  it.each([
+    ["deleted", DELETED],
+    ["found deleted already", { ...DELETED, [DELETE_NORMAL]: NOT_FOUND }],
+  ])("goes to the list when a template is %s", async (_, routes) => {
+    renderDialog({ routes });
+    pressOn(await inRow("Normal month", "Delete"));
+    pressOn(screen.getByRole("button", { name: "Delete it" }));
+    await waitFor(() => expect(screen.queryByText("Normal month")).not.toBeInTheDocument());
+    await waitFor(() => expect(yourTemplates()).toHaveFocus());
+  });
+
+  it("goes back to Delete when the delete failed", async () => {
+    renderDialog({ routes: { [DELETE_NORMAL]: refusal(500, "INTERNAL", "Something broke.") } });
+    pressOn(await inRow("Normal month", "Delete"));
+    pressOn(screen.getByRole("button", { name: "Delete it" }));
+    await screen.findByRole("alert");
+    expect(await inRow("Normal month", "Delete")).toHaveFocus();
+  });
+
+  it("stays with someone who has gone on to something else while it was being deleted", async () => {
+    renderDialog({ routes: DELETED });
+    pressOn(await inRow("Normal month", "Delete"));
+    const release = holdReplies((method) => method === "DELETE");
+    pressOn(screen.getByRole("button", { name: "Delete it" }));
+    const use = await inRow("Holiday month", "Use");
+    act(() => use.focus());
+    await act(async () => release());
+    await waitFor(() => expect(screen.queryByText("Normal month")).not.toBeInTheDocument());
+    expect(use).toHaveFocus();
+  });
+
+  it.each(["Save name", "Cancel"])("goes back to Rename after %s", async (button) => {
+    renderDialog({
+      routes: { [`PATCH ${PRESETS_URL}/preset-normal`]: { status: 200, body: { preset: NORMAL_MONTH } } },
+    });
+    pressOn(await inRow("Normal month", "Rename"));
+    pressOn(screen.getByRole("button", { name: button }));
+    await waitFor(async () => expect(await inRow("Normal month", "Rename")).toHaveFocus());
   });
 });
 

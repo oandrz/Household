@@ -25,8 +25,11 @@ import {
   type BudgetMonthResponse,
 } from "./budgetSchemas";
 
-type SaveBudgetBody = {
-  expectedIncomeMinor: number | null;
+// What a template puts in a month: every cap the month will have, and an
+// income. An income of null means the template has none, and the month keeps
+// its own.
+type TemplateContents = {
+  incomeMinor: number | null;
   lines: { categoryId: string; capMinor: number }[];
 };
 
@@ -40,7 +43,7 @@ export type MergeBudgetBody = {
   clearCaps?: string[];
 };
 
-// How both writes to a month's budget are sent.
+// How every write to a month's budget is sent.
 const MONTH_WRITE_OPTIONS = {
   // Writes with the same scope run one at a time, in the order they were made,
   // whichever field or dialog each came from. Side by side, an older reply
@@ -53,8 +56,26 @@ const MONTH_WRITE_OPTIONS = {
   networkMode: "always",
 } as const;
 
+const GIVE_UP_AFTER_MS = 30_000;
+
+// Ends a turn in the queue that the server is not answering. The writes behind
+// it, and every link on the page, wait for that turn, and a browser alone can
+// wait for minutes. It fails like a lost connection does.
+//
+// The server may have saved it all the same. Sending it again does no harm:
+// every write here says what the amounts should be, not how to change them.
+async function withinTimeLimit<Reply>(send: (signal: AbortSignal) => Promise<Reply>): Promise<Reply> {
+  const giveUp = new AbortController();
+  const timer = setTimeout(() => giveUp.abort(), GIVE_UP_AFTER_MS);
+  try {
+    return await send(giveUp.signal);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 // `readBody` answers null when there is nothing left to fill in.
-type MonthFill = { month: string; readBody(): Promise<MergeBudgetBody | null> };
+type MonthFill = { month: string; readBody(signal: AbortSignal): Promise<MergeBudgetBody | null> };
 
 // The month travels with the write. Read from the hook instead, a write still
 // waiting its turn when the page moved to another month would go into that one.
@@ -95,20 +116,21 @@ export function useAllCategories() {
   });
 }
 
-function fetchMonth(month: string): Promise<BudgetMonthResponse> {
-  return fetchAndParse(budgetMonthResponseSchema, `/api/v1/budgets/${encodeURIComponent(month)}`);
+function fetchMonth(month: string, signal?: AbortSignal): Promise<BudgetMonthResponse> {
+  return fetchAndParse(budgetMonthResponseSchema, `/api/v1/budgets/${encodeURIComponent(month)}`, { signal });
 }
 
-function patchMonth(month: string, body: MergeBudgetBody): Promise<BudgetMonthResponse> {
+function patchMonth(month: string, body: MergeBudgetBody, signal: AbortSignal): Promise<BudgetMonthResponse> {
   return fetchAndParse(budgetMonthResponseSchema, `/api/v1/budgets/${encodeURIComponent(month)}`, {
     method: "PATCH",
     body: JSON.stringify(body),
+    signal,
   });
 }
 
 // useBudget(month) loads the whole Budget screen for one month and exposes
-// the month's own writes. `save` and `rollOver` invalidate the month's query on
-// success, because their replies lack the figures the server works out (spent,
+// the month's own writes. `applyTemplate` and `rollOver` invalidate the month's
+// query on success, because their replies lack the figures the server works out (spent,
 // remaining, percent used, over count...) and deriving them here would
 // duplicate BudgetService.Month. `merge` is answered with the whole month, so
 // it stores that instead.
@@ -136,20 +158,23 @@ export function useBudget(month: string, options: { enabled?: boolean } = {}) {
     ]);
   }
 
-  const saveMutation = useMutation({
+  // PUT replaces the whole month, so an income the template does not have has
+  // to be sent back as it is. It is read once this write's turn has come: the
+  // one on screen would undo an income saved since, here or by another owner.
+  const templateMutation = useMutation({
     ...MONTH_WRITE_OPTIONS,
-    mutationFn: async ({ month: savedMonth, body }: MonthWrite<SaveBudgetBody>) => {
-      const raw = await apiFetch<unknown>(`/api/v1/budgets/${encodeURIComponent(savedMonth)}`, {
-        method: "PUT",
-        body: JSON.stringify(body),
-      });
-      // Parsed even though `save` reloads the month rather than reading
-      // this value itself: a wire drift on PUT's own response shape would
-      // otherwise never be caught by anything, since nothing else in this
-      // hook touches putBudgetResponseSchema.
-      return putBudgetResponseSchema.parse(raw);
-    },
-    onSuccess: () => refreshMonths(),
+    mutationFn: ({ month: intoMonth, body: { incomeMinor, lines } }: MonthWrite<TemplateContents>) =>
+      withinTimeLimit(async (signal) => {
+        const expectedIncomeMinor =
+          incomeMinor ?? (await fetchMonth(intoMonth, signal)).budget?.expectedIncomeMinor ?? null;
+        // Parsed, although the month is read again instead of using it:
+        // nothing else would notice this reply changing shape.
+        return fetchAndParse(putBudgetResponseSchema, `/api/v1/budgets/${encodeURIComponent(intoMonth)}`, {
+          method: "PUT",
+          body: JSON.stringify({ expectedIncomeMinor, lines }),
+          signal,
+        });
+      }),
   });
 
   // The reply to a write is the whole month, so it is shown as it is, with no
@@ -163,10 +188,11 @@ export function useBudget(month: string, options: { enabled?: boolean } = {}) {
     void refreshMonths({ predicate: ({ queryKey }) => queryKey[1] !== savedMonth });
   }
 
-  // Changes only what it names, unlike `save`, which replaces the whole month.
+  // Changes only what it names, unlike a template, which replaces the month.
   const mergeMutation = useMutation({
     ...MONTH_WRITE_OPTIONS,
-    mutationFn: ({ month: savedMonth, body }: MonthWrite<MergeBudgetBody>) => patchMonth(savedMonth, body),
+    mutationFn: ({ month: savedMonth, body }: MonthWrite<MergeBudgetBody>) =>
+      withinTimeLimit((signal) => patchMonth(savedMonth, body, signal)),
     onSuccess: (saved, { month: savedMonth }) => showSaved(savedMonth, saved),
   });
 
@@ -180,10 +206,11 @@ export function useBudget(month: string, options: { enabled?: boolean } = {}) {
   // that would wait for a turn that comes after this one.
   const fillMutation = useMutation({
     ...MONTH_WRITE_OPTIONS,
-    mutationFn: async ({ month: intoMonth, readBody }: MonthFill) => {
-      const body = await readBody();
-      return body && patchMonth(intoMonth, body);
-    },
+    mutationFn: ({ month: intoMonth, readBody }: MonthFill) =>
+      withinTimeLimit(async (signal) => {
+        const body = await readBody(signal);
+        return body && patchMonth(intoMonth, body, signal);
+      }),
     // Nothing to fill in can mean it was done on another device.
     onSuccess: (saved, { month: intoMonth }) =>
       saved ? showSaved(intoMonth, saved) : void refreshMonths(),
@@ -237,8 +264,12 @@ export function useBudget(month: string, options: { enabled?: boolean } = {}) {
     reload: async () => {
       await query.refetch();
     },
-    save: async (body: SaveBudgetBody) => {
-      await saveMutation.mutateAsync({ month, body });
+    // Replaces the month's caps with a template's. Resolves once the month on
+    // screen has been read again. The next write does not wait for that, so it
+    // is not part of the mutation.
+    applyTemplate: async (body: TemplateContents): Promise<void> => {
+      await templateMutation.mutateAsync({ month, body });
+      await refreshMonths();
     },
     // Resolves once the month's cached copy holds the change; throws a refusal.
     merge: async (body: MergeBudgetBody): Promise<void> => {
@@ -247,15 +278,15 @@ export function useBudget(month: string, options: { enabled?: boolean } = {}) {
     // Fills this month from an earlier one, once, because someone asked for it.
     // Answers false, having changed nothing, when there is nothing to copy.
     copyFrom: async (sourceMonth: string): Promise<boolean> => {
-      const readBody = async () => {
-        const [source, target] = await Promise.all([fetchMonth(sourceMonth), fetchMonth(month)]);
+      const readBody = async (signal: AbortSignal) => {
+        const [source, target] = await Promise.all([fetchMonth(sourceMonth, signal), fetchMonth(month, signal)]);
         return copyMonthBody(source, target);
       };
       return (await fillMutation.mutateAsync({ month, readBody })) !== null;
     },
     // The same, from what is usually spent: useBudgetSuggestions' answer.
     fillFromUsual: async (suggestions: ReadonlyMap<string, number>): Promise<boolean> => {
-      const readBody = async () => usualSpendingBody(suggestions, await fetchMonth(month));
+      const readBody = async (signal: AbortSignal) => usualSpendingBody(suggestions, await fetchMonth(month, signal));
       return (await fillMutation.mutateAsync({ month, readBody })) !== null;
     },
     rollOver: async (goalId: string) => {

@@ -247,9 +247,6 @@ export const BUDGET_COPY = {
     // Someone else in the household deleted it first. It names the template
     // because its row is gone by the time this shows.
     alreadyDeleted: (name: string) => `'${name}' was already deleted.`,
-    // Shown when the server refuses a name. Its own sentences say the same.
-    nameTaken: "A template with that name already exists.",
-    nameRequired: "A template needs a name.",
 
     // Saving the month on screen as a template.
     saveMonthAs: (monthName: string) => `Save ${monthName} as a template…`,

@@ -1,10 +1,10 @@
 // What a template would do to the month, shown before anything is saved, with
-// the button that saves it. Use replaces the whole month, so it sends exactly
-// the income and caps drawn here and nothing else.
+// the button that saves it. Use replaces every cap in the month, so it sends
+// exactly the caps drawn here and nothing else.
 import { useEffect, useRef, useState } from "react";
 import { apiErrorMessage } from "../../api/errorMessage";
 import { Field } from "../../components/Field";
-import { FIELD_CONTROL_CLASS } from "../../components/fieldClasses";
+import { FIELD_CONTROL_CLASS, FIELD_CONTROL_INVALID_CLASS } from "../../components/fieldClasses";
 import { MAX_AMOUNT_MINOR, parseBudgetAmount } from "./budgetAmount";
 import { BUDGET_COPY } from "./budgetCopy";
 import type { BudgetMonthResponse, Category } from "./budgetSchemas";
@@ -20,6 +20,7 @@ import { useCategoryWrites } from "./useCategoryWrites";
 const COPY = BUDGET_COPY.templates;
 const INCOME_FIELD_ID = "template-income";
 const INCOME_HINT_ID = "template-income-hint";
+const INCOME_ERROR_ID = "template-income-error";
 const CAPS_HEADING_ID = "template-caps";
 
 type PreviewProps = {
@@ -40,6 +41,10 @@ function templateName(choice: TemplateChoice): string {
     case "saved":
       return choice.preset.name;
   }
+}
+
+function ownIncome(choice: TemplateChoice): number | null {
+  return choice.kind === "saved" ? choice.preset.expectedIncomeMinor : null;
 }
 
 export function TemplatePreviewPanel({
@@ -95,8 +100,8 @@ function PreviewBody({
   onBusyChange,
   onUsed,
 }: PreviewProps & { all: Category[]; isBusy: boolean; onBusyChange: (isBusy: boolean) => void }) {
-  // Only the save is needed: the page has already loaded the month.
-  const { save } = useBudget(latestMonth.month, { enabled: false });
+  // Only the write is needed: the page has already loaded the month.
+  const { applyTemplate } = useBudget(latestMonth.month, { enabled: false });
   const categoryWrites = useCategoryWrites();
   const [typedIncome, setTypedIncome] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -115,6 +120,10 @@ function PreviewBody({
   const income = parseBudgetAmount(typedIncome, month.currency);
   const preview =
     fromMonth.needsIncome && income.kind === "ok" ? previewTemplate(choice, all, income.minor) : fromMonth;
+  // The income this template sets: its own, or the one typed here to split.
+  // null leaves the month the income it has when the save is sent, which can
+  // be newer than the one drawn here.
+  const templateIncomeMinor = fromMonth.needsIncome ? preview.expectedIncomeMinor : ownIncome(choice);
   const capsReplaced = month.categories.filter((category) => category.hasCap).length;
   const hasNoCaps = preview.lines.length === 0;
   const whyNoCaps = noCapsReason(choice, preview);
@@ -147,8 +156,8 @@ function PreviewBody({
     setSavingMonth(latestMonth);
     onBusyChange(true);
     try {
-      await save({
-        expectedIncomeMinor: preview.expectedIncomeMinor,
+      await applyTemplate({
+        incomeMinor: templateIncomeMinor,
         lines: preview.lines.map(({ categoryId, capMinor }) => ({ categoryId, capMinor })),
       });
       // The dialog can be closed mid-save and opened again. Answering for the
@@ -165,17 +174,18 @@ function PreviewBody({
   return (
     <>
       {fromMonth.needsIncome ? (
-        <Field label={BUDGET_COPY.expectedIncome} htmlFor={INCOME_FIELD_ID} error={incomeError}>
+        <Field label={BUDGET_COPY.expectedIncome} htmlFor={INCOME_FIELD_ID} error={incomeError} errorId={INCOME_ERROR_ID}>
           <input
             id={INCOME_FIELD_ID}
             type="text"
             inputMode="decimal"
             autoComplete="off"
-            aria-describedby={incomeError ? undefined : INCOME_HINT_ID}
+            aria-invalid={incomeError !== null}
+            aria-describedby={incomeError ? INCOME_ERROR_ID : INCOME_HINT_ID}
             readOnly={isSaving}
             value={typedIncome}
             onChange={(event) => setTypedIncome(event.target.value)}
-            className={FIELD_CONTROL_CLASS}
+            className={incomeError ? FIELD_CONTROL_INVALID_CLASS : FIELD_CONTROL_CLASS}
           />
           {/* The error asks for an income as well, and says what kind. */}
           {!incomeError && (
