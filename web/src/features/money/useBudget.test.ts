@@ -208,6 +208,27 @@ describe("useBudget", () => {
     await waitFor(() => expect(result.current.data?.budgetedMinor).toBe(25000));
   });
 
+  // A saved month changes more than its own screen: a later month may now copy
+  // it, and History lists it.
+  it("save refreshes every cached month and the history list", async () => {
+    stubFetchRoutes({
+      "GET /api/v1/budgets/2026-07": { status: 200, body: julyResponse },
+      "PUT /api/v1/budgets/2026-07": { status: 200, body: { budget: julyResponse.budget } },
+    });
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const otherScreens = [["budget", "2026-08"], ["budget", "2026-06"], ["budget-history", 6]];
+    for (const key of otherScreens) queryClient.setQueryData(key, {});
+    const { result } = renderHook(() => useBudget("2026-07"), {
+      wrapper: ({ children }) => createElement(QueryClientProvider, { client: queryClient }, children),
+    });
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    await act(() => result.current.save({ expectedIncomeMinor: null, lines: [] }));
+
+    const stale = otherScreens.filter((key) => queryClient.getQueryState(key)?.isInvalidated);
+    expect(stale).toEqual(otherScreens);
+  });
+
   it("surfaces a fetch failure as `error`, not a thrown exception", async () => {
     stubFetchRoutes({
       "GET /api/v1/budgets/2026-07": {

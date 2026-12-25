@@ -1,8 +1,8 @@
-// The in-page question the saved-budget controls ask before an action that
-// throws something away: one sentence, a "no" button and a "yes" button. Used
-// by Load a saved budget, Save as a named budget and the Saved budgets dialog,
-// always driven by useConfirmAction and never window.confirm (that hook's
-// comment says why).
+// The in-page question asked before an action that throws something away: one
+// sentence, a "no" button and a "yes" button. Used by the Templates dialog and
+// by Edit budget's Load a saved budget and Save as a named budget, always
+// driven by useConfirmAction and never window.confirm (that hook's comment
+// says why).
 //
 // Each "no" button names what it keeps ("Keep my changes", "Keep it") rather
 // than a plain "Cancel", so a dialog never shows two Cancel buttons that do

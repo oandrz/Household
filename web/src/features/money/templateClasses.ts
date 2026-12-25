@@ -1,0 +1,15 @@
+// Class strings shared by the Templates dialog's files. In a plain .ts file
+// because eslint's react-refresh rule refuses a non-component export from a
+// component file.
+
+const BUTTON =
+  "min-h-11 rounded-lg border px-3.5 py-2 text-[13px] font-semibold disabled:cursor-not-allowed disabled:opacity-60 lg:min-h-0";
+
+export const TEMPLATE_BUTTON_CLASS = `${BUTTON} border-hairline bg-card text-ink`;
+export const TEMPLATE_ACCENT_BUTTON_CLASS = `${BUTTON} border-accent bg-card text-accent`;
+export const TEMPLATE_DANGER_BUTTON_CLASS = `${BUTTON} border-hairline bg-card text-danger`;
+
+// A line of text that acts as a button, for actions that must not compete
+// with the dialog's main one.
+export const TEMPLATE_TEXT_BUTTON_CLASS =
+  "min-h-11 self-start text-left text-[13px] font-semibold text-accent disabled:cursor-not-allowed disabled:opacity-60 lg:min-h-0";

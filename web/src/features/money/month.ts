@@ -14,3 +14,11 @@ export function monthLabel(month: string): string {
     year: "numeric",
   });
 }
+
+// "2026-07" -> "July", where the year is already on screen or could only be
+// this one ("No budget set for July yet"). monthLabel is for everywhere a
+// person scrolling through months needs the year to tell two Julys apart.
+export function monthNameOnly(month: string): string {
+  const [year, monthNum] = month.split("-").map(Number);
+  return new Date(year, monthNum - 1, 2).toLocaleDateString("en-US", { month: "long" });
+}

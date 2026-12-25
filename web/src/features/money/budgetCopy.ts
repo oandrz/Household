@@ -36,7 +36,6 @@ export const BUDGET_COPY = {
   perDayLeft: "/day left",
 
   categories: "Categories",
-  editCategories: "Edit categories",
   // Matches AccountsPanel.tsx's own "(archived)" marker shape -- one
   // convention for "this still shows because history stays true, but you
   // can't pick it again" across the app.
@@ -214,26 +213,58 @@ export const BUDGET_COPY = {
   // on screen changes.
   savedAsNamedBudget: (name: string) => `Saved as '${name}'.`,
 
-  // The Saved budgets dialog, opened from the page header: the household's
-  // saved budgets, each with Rename and Delete.
-  savedBudgets: "Saved budgets",
-  savedBudgetsLoading: "Loading…",
-  savedBudgetsLoadError: "Couldn't load your saved budgets.",
-  savedBudgetsEmpty: "Set up a month the way you like it, then press 'Save as a named budget' in Edit budget.",
-  renameSavedBudget: "Rename",
-  newSavedBudgetName: (name: string) => `New name for '${name}'`,
-  saveName: "Save name",
-  deleteSavedBudget: "Delete",
-  // Says the delete is permanent, and that no month loses its caps: each
-  // month keeps its own copy of whatever it was filled from.
-  deleteSavedBudgetConfirm: (name: string) =>
-    `Delete the saved budget '${name}'? This can't be undone. Months that used it keep their caps.`,
-  keepIt: "Keep it",
-  deleteIt: "Delete it",
-  // A 404 on rename or delete: someone else in the household deleted it
-  // first. The server's own "That could not be found." doesn't say what.
-  savedBudgetAlreadyDeleted: "This saved budget has already been deleted.",
-  somethingWentWrong: "Something went wrong. Please try again.",
+  // The Templates dialog, opened from the page header, and its button.
+  templates: {
+    title: "Templates",
+    loading: "Loading…",
+    tryAgain: "Try again",
+    somethingWentWrong: "Something went wrong. Please try again.",
+
+    // The household's own templates.
+    yours: "Your templates",
+    loadError: "Couldn't load your templates.",
+    empty: "No templates of your own yet. Set up a month the way you like it, then save it as a template.",
+    use: "Use",
+    rename: "Rename",
+    newName: (name: string) => `New name for '${name}'`,
+    saveName: "Save name",
+    remove: "Delete",
+    // Says the delete is permanent, and that no month loses its caps: each
+    // month keeps its own copy of whatever it was filled from.
+    removeConfirm: (name: string) =>
+      `Delete the template '${name}'? This can't be undone. Months that used it keep their caps.`,
+    keepIt: "Keep it",
+    removeIt: "Delete it",
+    // Someone else in the household deleted it first. It names the template
+    // because its row is gone by the time this shows.
+    alreadyDeleted: (name: string) => `'${name}' was already deleted.`,
+    // The server's own sentences for these two say "saved budget", which is
+    // not what this dialog calls them.
+    nameTaken: "A template with that name already exists.",
+    nameRequired: "A template needs a name.",
+
+    // Saving the month on screen as a template.
+    saveMonthAs: (monthName: string) => `Save ${monthName} as a template…`,
+    nothingToSave: (monthName: string) => `${monthName} has no caps to save yet.`,
+    name: "Template name",
+    save: "Save template",
+    replaceConfirm: (name: string) => `Replace '${name}'?`,
+
+    // The preview shown before a template is used.
+    back: "Back to templates",
+    caps: "Caps",
+    useFor: (month: string) => `Use for ${month}`,
+    incomeChanges: (from: string, to: string) => `Expected income changes from ${from} to ${to}.`,
+    incomeNotANumber: "Enter income as a number.",
+    replacesCaps: (monthName: string, count: number) =>
+      `This replaces ${monthName}'s ${count} ${count === 1 ? "cap" : "caps"}.`,
+    toAdd: "Not in your categories",
+    add: "Add",
+    toRestore: "Archived categories",
+    restore: "Restore",
+    // Using a template with no caps would only empty the month.
+    noCaps: "Add or restore a category to use this template.",
+  },
 
   // BudgetHistoryModal.tsx (Task 15) copy below.
   historyModalTitle: "Budget history",

@@ -42,8 +42,8 @@ const categoriesWithArchivedResponseSchema = z.object({
 // useAllCategories reads the household's whole category roster, archived
 // rows included. It is the one place that can name an archived category, or
 // tell one archived since a save apart from one that no longer exists.
-// BudgetPage, BudgetModal and CategoryPicker call it and share one fetch
-// through the key.
+// BudgetPage, BudgetModal, TemplatesModal and CategoryPicker call it and share
+// one fetch through the key.
 //
 // It returns the query itself, not a resolved list, because its callers
 // handle a failure differently: BudgetModal falls back to the active list so
@@ -134,7 +134,14 @@ export function useBudget(month: string, options: { enabled?: boolean } = {}) {
       // hook touches putBudgetResponseSchema.
       return putBudgetResponseSchema.parse(raw);
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: budgetQueryKey(month) }),
+    // Every month, not only this one: which month another can copy depends on
+    // which months have caps. History lists those months under a key of its
+    // own, which the ["budget"] prefix does not reach.
+    onSuccess: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["budget"] }),
+        queryClient.invalidateQueries({ queryKey: ["budget-history"] }),
+      ]),
   });
 
   // Task 15: moves a closed month's unspent budget into a goal, as one

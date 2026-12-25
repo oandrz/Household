@@ -1142,39 +1142,37 @@ describe("BudgetPage loading a saved budget in Edit budget", () => {
   });
 });
 
-describe("BudgetPage Saved budgets button", () => {
-  it("opens the Saved budgets dialog from the header, next to History", async () => {
+describe("BudgetPage Templates button", () => {
+  it("opens the Templates dialog for the month on screen, from beside History", async () => {
     renderPage(budgetFixture(), {
+      [`GET ${ROSTER_URL}`]: GROCERIES_ROSTER,
       "GET /api/v1/budget-presets": { status: 200, body: { presets: [savedBudgetFixture()] } },
     });
 
-    const button = await screen.findByRole("button", { name: "Saved budgets" });
+    const button = await screen.findByRole("button", { name: "Templates" });
     // In the header row, straight after History.
     expect(screen.getByTestId("budget-history-button").nextElementSibling).toBe(button);
     fireEvent.click(button);
 
-    const dialog = await screen.findByRole("dialog", { name: "Saved budgets" });
+    const dialog = await screen.findByRole("dialog", { name: "Templates" });
     expect(within(dialog).getByText("Normal month")).toBeInTheDocument();
-    expect(within(dialog).getByText("10 categories · S$3,790.00")).toBeInTheDocument();
+    expect(within(dialog).getByText("1 category · S$800.00")).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Save July as a template…" })).toBeEnabled();
 
     fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
-    expect(screen.queryByRole("dialog", { name: "Saved budgets" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Templates" })).not.toBeInTheDocument();
   });
 
-  // Saved budgets belong to no month, and an empty month is where their cards
-  // are offered, so the button is there whether or not the month has a budget.
-  it("offers Saved budgets on a month with no budget yet", async () => {
+  // A template is one way to start an empty month, so the button is there
+  // whether or not the month has a budget.
+  it("offers Templates on a month with no budget yet", async () => {
     renderPage(budgetFixture({ budget: null }), {
       "GET /api/v1/budgets/2026-06": { status: 200, body: budgetFixture({ budget: null, month: "2026-06" }) },
     });
 
     await screen.findByTestId("budget-empty-state");
-    fireEvent.click(screen.getByRole("button", { name: "Saved budgets" }));
+    fireEvent.click(screen.getByRole("button", { name: "Templates" }));
 
-    expect(
-      await screen.findByText(
-        "Set up a month the way you like it, then press 'Save as a named budget' in Edit budget.",
-      ),
-    ).toBeInTheDocument();
+    expect(await screen.findByText(/^No templates of your own yet\./)).toBeInTheDocument();
   });
 });

@@ -30,7 +30,7 @@ import { Modal } from "../../components/Modal";
 import { PageContainer } from "../../components/PageContainer";
 import { BudgetHistoryModal } from "./BudgetHistoryModal";
 import { BudgetModal } from "./BudgetModal";
-import { SavedBudgetsModal } from "./SavedBudgetsModal";
+import { TemplatesModal } from "./TemplatesModal";
 import { BUDGET_COPY } from "./budgetCopy";
 import { BudgetByPerson } from "./BudgetByPerson";
 import { BudgetCategoryGrid } from "./BudgetCategoryGrid";
@@ -39,7 +39,7 @@ import { BudgetStatCards } from "./BudgetStatCards";
 import { formatPercentUsed } from "./percentUsedCopy";
 import { resolveTemplatePrefill, type BudgetModalEntry, type BudgetModalState } from "./budgetModalPrefill";
 import { formatMoney } from "./formatMoney";
-import { monthLabel } from "./month";
+import { monthLabel, monthNameOnly } from "./month";
 import { useHouseholdZone } from "../auth/useHouseholdZone";
 import { monthIn } from "../../lib/householdDate";
 import { useAllCategories, useBudget } from "./useBudget";
@@ -66,19 +66,6 @@ function shiftMonth(month: string, delta: number): string {
   const [year, monthNum] = month.split("-").map(Number);
   const shifted = new Date(year, monthNum - 1 + delta, 1);
   return `${shifted.getFullYear()}-${String(shifted.getMonth() + 1).padStart(2, "0")}`;
-}
-
-// "2026-06" -> "June". The design's own wording (Household Dashboard.dc.html
-// line 438: "No budget set for July yet"; the Import card's own "Copy
-// June's caps") names only the month, both times, not the year -- "this
-// month"/"last month" read as unambiguous without one. monthLabel above
-// stays the year-qualified label everywhere else on this screen (the
-// header's month chip and its "N days left in July 2026" line), where a
-// household scrolling through history needs the year to tell which July
-// it's on.
-function monthNameOnly(month: string): string {
-  const [year, monthNum] = month.split("-").map(Number);
-  return new Date(year, monthNum - 1, 2).toLocaleDateString("en-US", { month: "long" });
 }
 
 // The insight card's over-category sentence, derived from `overCount` --
@@ -145,7 +132,7 @@ export function BudgetPage() {
   // mattering rather than firing on every Budget screen visit.
   const [historyOpen, setHistoryOpen] = useState(false);
   const history = useBudgetHistory(historyOpen);
-  const [savedBudgetsOpen, setSavedBudgetsOpen] = useState(false);
+  const [templatesOpen, setTemplatesOpen] = useState(false);
 
   if (budget.loading) {
     return <p className="p-9 text-xs text-muted">Loading…</p>;
@@ -278,9 +265,8 @@ export function BudgetPage() {
             on its own line under the title (the outer row wrapping); from
             about 768px it sits beside the title on one line.
 
-            Saved budgets is shown whether or not the month has a budget:
-            saved budgets belong to no month, and an empty month is where
-            their cards are offered. */}
+            Templates is shown whether or not the month has a budget: a
+            template is one way to start an empty month. */}
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex items-center gap-3.5 rounded-lg border border-hairline bg-card px-3.5 py-2 text-[13px] text-muted">
             <button
@@ -328,10 +314,10 @@ export function BudgetPage() {
           )}
           <button
             type="button"
-            onClick={() => setSavedBudgetsOpen(true)}
+            onClick={() => setTemplatesOpen(true)}
             className="min-h-11 rounded-lg border border-hairline bg-card px-3.5 py-2 text-[13px] font-semibold text-muted lg:min-h-0"
           >
-            {BUDGET_COPY.savedBudgets}
+            {BUDGET_COPY.templates.title}
           </button>
           {data.budget !== null && (
             <button
@@ -612,9 +598,7 @@ export function BudgetPage() {
             </p>
           </Modal>
         ))}
-      {savedBudgetsOpen && (
-        <SavedBudgetsModal currency={data.currency} symbol={symbol} onClose={() => setSavedBudgetsOpen(false)} />
-      )}
+      {templatesOpen && <TemplatesModal month={data} symbol={symbol} onClose={() => setTemplatesOpen(false)} />}
     </PageContainer>
   );
 }
