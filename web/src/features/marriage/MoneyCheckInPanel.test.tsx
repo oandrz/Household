@@ -19,6 +19,15 @@ import type { BudgetMonthResponse } from "../money/budgetSchemas";
 import type { GoalsResponse } from "../money/goalSchemas";
 
 const MONTH = "2026-07";
+const FOOD: BudgetMonthResponse["categories"][number] = {
+  categoryId: "cat-food",
+  name: "Food",
+  archived: false,
+  capMinor: 520000,
+  hasCap: true,
+  spentMinor: 342000,
+  over: false,
+};
 
 // The design's own set-state numbers (Household Dashboard.dc.html's Budget
 // screen), the same sample BudgetPage.test.tsx's own budgetFixture draws
@@ -27,8 +36,8 @@ function budgetFixture(overrides: Partial<BudgetMonthResponse> = {}): BudgetMont
   return {
     currency: "SGD",
     month: MONTH,
-    budget: { expectedIncomeMinor: 500000, lines: [] },
-    categories: [],
+    budget: { expectedIncomeMinor: 500000, lines: [{ categoryId: "cat-food", capMinor: 520000 }] },
+    categories: [FOOD],
     budgetedMinor: 520000,
     spentMinor: 342000,
     remainingMinor: 178000,
@@ -56,6 +65,7 @@ function budgetFixture(overrides: Partial<BudgetMonthResponse> = {}): BudgetMont
 // dailyPaceOk both come back false rather than merely absent.
 const NO_BUDGET: BudgetMonthResponse = budgetFixture({
   budget: null,
+  categories: [],
   percentOk: false,
   percentUsed: 0,
   dailyPaceOk: false,
@@ -135,25 +145,28 @@ describe("MoneyCheckInPanel", () => {
     expect(screen.getByTestId("checkin-budget")).toHaveTextContent(/No budget set/i);
   });
 
-  // Review finding: `percentOk` is false in TWO different situations
-  // (domain.PercentUsed's own doc comment) -- no budget row at all, and a
-  // real budget row whose every category cap is zero. BudgetPage.tsx gates
-  // its own empty state on `budget === null` alone, so a household that
-  // creates a budget and then removes every cap still sees BudgetPage's
-  // populated screen. This is that second, previously-uncovered state: the
-  // panel must not claim "No budget set" for a month Budget itself says has
-  // one -- the exact "two screens disagree" shape the no-recomputation rule
-  // exists to prevent.
-  it("says a budget is set with no caps yet, not that no budget is set, when percentOk is false but budget exists", async () => {
+  // A cap of 0 means "spend nothing here". It is a cap, but nothing can be
+  // measured against it, so the server sends no percentage.
+  it.each([
+    ["nothing", 0, "Budget: SGD 0.00 spent of SGD 0.00 budgeted"],
+    ["12.00", 1200, "Budget: SGD 12.00 spent of SGD 0.00 budgeted"],
+  ])("gives the amounts for a month whose only cap is 0, with %s spent", async (_, spentMinor, sentence) => {
     renderPanel({
-      budget: budgetFixture({ percentOk: false, percentUsed: 0, budgetedMinor: 0, dailyPaceOk: false }),
-      goals: goalsFixture({ onTrackCount: 0, datedCount: 0 }),
+      budget: budgetFixture({
+        budget: { expectedIncomeMinor: null, lines: [{ categoryId: "cat-food", capMinor: 0 }] },
+        categories: [{ ...FOOD, capMinor: 0, spentMinor, over: spentMinor > 0 }],
+        budgetedMinor: 0,
+        spentMinor,
+        remainingMinor: -spentMinor,
+        percentOk: false,
+        percentUsed: 0,
+        dailyPaceOk: false,
+        overCount: spentMinor > 0 ? 1 : 0,
+      }),
+      goals: goalsFixture(),
     });
 
-    const budgetLine = await screen.findByTestId("checkin-budget");
-    expect(budgetLine).not.toHaveTextContent("0%");
-    expect(budgetLine).not.toHaveTextContent(/No budget set/i);
-    expect(budgetLine).toHaveTextContent(/No caps set/i);
+    expect((await screen.findByTestId("checkin-budget")).textContent).toBe(sentence);
   });
 
   // A row with nothing in it at all (no income, no lines), and one with only an

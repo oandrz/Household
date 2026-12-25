@@ -466,7 +466,15 @@ describe("RetroModal", () => {
     renderModal(retroFixture(), {
       "GET /api/v1/budgets/2026-07": {
         status: 200,
-        body: { ...NO_BUDGET, budget: { expectedIncomeMinor: 500000, lines: [] }, percentOk: true, percentUsed: 66 },
+        body: {
+          ...NO_BUDGET,
+          budget: { expectedIncomeMinor: 500000, lines: [{ categoryId: "cat-food", capMinor: 10000 }] },
+          categories: [
+            { categoryId: "cat-food", name: "Food", archived: false, capMinor: 10000, hasCap: true, spentMinor: 6600, over: false },
+          ],
+          percentOk: true,
+          percentUsed: 66,
+        },
       },
       "GET /api/v1/goals": {
         status: 200,

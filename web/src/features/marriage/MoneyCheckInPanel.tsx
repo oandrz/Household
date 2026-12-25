@@ -22,6 +22,7 @@ import { useGoals } from "../money/useGoals";
 import { BUDGET_COPY } from "../money/budgetCopy";
 import { GOAL_COPY } from "../money/goalCopy";
 import { formatMoney } from "../money/formatMoney";
+import { monthHasCaps } from "../money/monthHasCaps";
 import { formatPercentUsed } from "../money/percentUsedCopy";
 import { RETRO_COPY, monthNameOnly } from "./retroCopy";
 
@@ -48,16 +49,21 @@ export function MoneyCheckInPanel({ month }: { month: string }) {
   }
 
   const b = budget.data;
-  // percentOk is false for two different months: one with no budget at all, and
-  // one with a budget and no caps in it. Each has its own words, so a month
-  // with an income typed in is not told it has no budget, and neither is shown
-  // a 0% that nothing was measured for.
+  // percentOk is false for three different months, and each has its own words:
+  // one with no budget at all, one with a budget and no caps in it (only an
+  // income, say), and one whose every cap is 0. None is shown a 0% that
+  // nothing was measured for.
   const budgetClause =
     b.budget === null
       ? BUDGET_COPY.emptyHeadline(monthNameOnly(b.month))
-      : b.percentOk
+      : monthHasCaps(b)
         ? [
-            formatPercentUsed(b.percentUsed, b.spentMinor),
+            b.percentOk
+              ? formatPercentUsed(b.percentUsed, b.spentMinor)
+              : RETRO_COPY.checkInSpentOf(
+                  formatMoney(b.spentMinor, b.currency),
+                  formatMoney(b.budgetedMinor, b.currency),
+                ),
             // dailyPaceOk gates the whole "on pace to save" figure the same
             // way BudgetStatCards.tsx's own fourth card is gated --
             // server-computed, hidden when Remaining <= 0 or the viewed

@@ -619,16 +619,37 @@ describe("OverviewPage", () => {
     expect(screen.queryByText(/% used/)).not.toBeInTheDocument();
   });
 
-  it("counts a cap of 0 as a cap, so the card shows the month rather than asking for one", async () => {
+  // Nothing can be measured against a budget of 0, so the server sends no
+  // percentage (percentOk is false) whatever has been spent.
+  it.each([
+    ["nothing", 0, "S$0.00 of S$0.00"],
+    ["S$12.00", 1200, "S$12.00 of S$0.00"],
+  ])("shows a month whose only cap is 0, with %s spent, as amounts and no percentage", async (_, spentMinor, amounts) => {
     renderOverview({
       "GET /api/v1/auth/me": { status: 200, body: meBody() },
       "GET /api/v1/accounts": { status: 200, body: { accounts: [], summary: summaryBody(0) } },
       [`GET /api/v1/budgets/${MONTH}`]: {
         status: 200,
         body: budgetBody({
+          budget: { expectedIncomeMinor: null, lines: [{ categoryId: "cat-food", capMinor: 0 }] },
           categories: [
-            { categoryId: "cat-food", name: "Food", archived: false, capMinor: 0, hasCap: true, spentMinor: 0, over: false },
+            {
+              categoryId: "cat-food",
+              name: "Food",
+              archived: false,
+              capMinor: 0,
+              hasCap: true,
+              spentMinor,
+              over: spentMinor > 0,
+            },
           ],
+          budgetedMinor: 0,
+          spentMinor,
+          remainingMinor: -spentMinor,
+          percentUsed: 0,
+          percentOk: false,
+          dailyPaceOk: false,
+          overCount: spentMinor > 0 ? 1 : 0,
         }),
       },
       "GET /api/v1/goals": { status: 200, body: goalsBody() },
@@ -637,7 +658,8 @@ describe("OverviewPage", () => {
       [`GET /api/v1/marriage/vision?year=${YEAR}`]: { status: 200, body: { vision: visionBody() } },
     });
 
-    expect(await screen.findByText("62% used")).toBeInTheDocument();
+    expect(await screen.findByText(amounts)).toBeInTheDocument();
+    expect(screen.queryByText(/% used/)).not.toBeInTheDocument();
     expect(screen.queryByText("No caps set yet")).not.toBeInTheDocument();
   });
 

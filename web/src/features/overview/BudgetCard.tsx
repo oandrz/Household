@@ -39,10 +39,15 @@ export function BudgetCard({ month }: { month: BudgetMonthResponse }) {
         </>
       ) : (
         <>
-          <p className="mt-1.5 text-[30px] font-semibold tracking-[-0.03em] text-ink">
-            {formatPercentUsed(month.percentUsed, month.spentMinor)}
-          </p>
-          <p className="mt-1 text-[11.5px] text-muted">
+          {/* percentOk is false when every cap is 0: there is nothing to
+              measure against, so the amounts stand alone, at the size "No
+              caps set yet" has. */}
+          {month.percentOk && (
+            <p className="mt-1.5 text-[30px] font-semibold tracking-[-0.03em] text-ink">
+              {formatPercentUsed(month.percentUsed, month.spentMinor)}
+            </p>
+          )}
+          <p className={month.percentOk ? "mt-1 text-[11.5px] text-muted" : "mt-1.5 text-[15px] text-ink"}>
             {OVERVIEW_COPY.budgetOf(
               formatMoney(month.spentMinor, month.currency, symbol),
               formatMoney(month.budgetedMinor, month.currency, symbol),

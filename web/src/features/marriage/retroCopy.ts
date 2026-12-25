@@ -175,6 +175,9 @@ export const RETRO_COPY = {
   // A month with a budget (an income, say) but no caps to report a percentage
   // against. MoneyCheckInPanel.tsx tells it from a month with no budget.
   checkInNoCapsYet: (monthName: string) => `No caps set for ${monthName} yet`,
+  // A month whose every cap is 0 ("spend nothing"): it has caps, but nothing
+  // to take a percentage of.
+  checkInSpentOf: (spent: string, budgeted: string) => `${spent} spent of ${budgeted} budgeted`,
   // The panel's own fetch failure -- useBudget(month)/useGoals() are both
   // owner-gated on the server (budgetCopy.ts's/goalCopy.ts's own
   // ownerOnlyBody comments), and a household owner who holds marriage but

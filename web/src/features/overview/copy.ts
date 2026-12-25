@@ -45,8 +45,8 @@ export const OVERVIEW_COPY = {
   // for the identical figure, restated here: "names it as overdue rather
   // than printing a past date as though upcoming."
   nextBillOverdueClause: (billName: string) => `${billName} · Overdue`,
-  // The household has never added a live bill at all -- mirrors
-  // budgetNone/goalsNone's own "nothing set up yet" shape below.
+  // The household has never added a live bill at all -- the same "nothing set
+  // up yet" shape as budgetNoCaps above and goalsNone below.
   nextBillNone: "No bills yet",
   nextBillAdd: "Add a bill",
   // Distinct from nextBillNone: summary.billCount > 0 here, so this
@@ -76,7 +76,7 @@ export const OVERVIEW_COPY = {
   goalsWithNoDate: (count: number) => `${count} with no date`,
   // The household has no live goals at all yet -- not the same state as
   // datedCount: 0, which still has goals, just none with a date. Mirrors
-  // budgetNone/budgetSetUp above: a way in, not a blank card.
+  // budgetNoCaps/budgetSetUp above: a way in, not a blank card.
   goalsNone: "No goals yet",
   // Every live goal is achieved. Distinct from goalsNone (never had one) and
   // from the dateless case (has goals, none of them dated): both of those
