@@ -749,13 +749,13 @@ var domainErrorResponses = []domainErrorResponse{
 		sentinels: []error{domain.ErrBudgetPresetNameTaken},
 		status:    http.StatusConflict,
 		code:      "BUDGET_PRESET_NAME_TAKEN",
-		message:   "A saved budget with that name already exists.",
+		message:   "A template with that name already exists.",
 	},
 	{
 		sentinels: []error{domain.ErrBudgetPresetNameRequired},
 		status:    http.StatusUnprocessableEntity,
 		code:      "BUDGET_PRESET_NAME_REQUIRED",
-		message:   "A saved budget needs a name.",
+		message:   "A template needs a name.",
 	},
 	// --- holdings ---------------------------------------------------------
 	{
@@ -1386,7 +1386,7 @@ var limitThings = map[domain.LimitKind]string{
 	domain.LimitMembers:            "members",
 	domain.LimitPendingInvites:     "pending invites",
 	domain.LimitActiveAPITokens:    "active API tokens",
-	domain.LimitBudgetPresets:      "saved budgets",
+	domain.LimitBudgetPresets:      "templates",
 }
 
 // archivedCounts is the kinds that are archived rather than deleted. Their

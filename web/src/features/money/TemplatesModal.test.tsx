@@ -129,7 +129,7 @@ function refusal(status: number, code: string, message: string): RouteResponse {
 }
 
 const NOT_FOUND = refusal(404, "NOT_FOUND", "That could not be found.");
-const NAME_TAKEN = refusal(409, "BUDGET_PRESET_NAME_TAKEN", "A saved budget with that name already exists.");
+const NAME_TAKEN = refusal(409, "BUDGET_PRESET_NAME_TAKEN", "A template with that name already exists.");
 
 function renderDialog({
   month = july(),
@@ -818,7 +818,7 @@ describe("TemplatesModal: saving the month as a template", () => {
   it.each([
     {
       why: "the name is blank",
-      response: refusal(422, "BUDGET_PRESET_NAME_REQUIRED", "A saved budget needs a name."),
+      response: refusal(422, "BUDGET_PRESET_NAME_REQUIRED", "A template needs a name."),
       message: "A template needs a name.",
     },
     {
@@ -896,7 +896,7 @@ describe("TemplatesModal: renaming", () => {
     { why: "the name is taken", response: NAME_TAKEN, message: "A template with that name already exists." },
     {
       why: "the name is blank",
-      response: refusal(422, "BUDGET_PRESET_NAME_REQUIRED", "A saved budget needs a name."),
+      response: refusal(422, "BUDGET_PRESET_NAME_REQUIRED", "A template needs a name."),
       message: "A template needs a name.",
     },
   ])("says why a rename was refused when $why, beside that row", async ({ response, message }) => {
