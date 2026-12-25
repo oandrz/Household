@@ -408,6 +408,42 @@ describe("TemplatesModal: using a template", () => {
     expect(backButton()).toBeEnabled();
   });
 
+  // Closing the dialog does not stop the save, so its answer can arrive when
+  // the person has opened the dialog again for something else.
+  it("leaves a reopened dialog open when the save sent before it was closed succeeds", async () => {
+    function Page() {
+      const [isOpen, setIsOpen] = useState(true);
+      return (
+        <>
+          <button onClick={() => setIsOpen(true)}>Reopen</button>
+          {isOpen && <TemplatesModal month={july()} symbol="S$" onClose={() => setIsOpen(false)} />}
+        </>
+      );
+    }
+    stubFetchRoutes({
+      [`GET ${PRESETS_URL}`]: presetList(NORMAL_MONTH),
+      [`GET ${ROSTER_URL}`]: roster(...ALL_BUILT_IN),
+    });
+    const { queryClient } = renderWithRouter(<Page />);
+    const refresh = vi.spyOn(queryClient, "invalidateQueries");
+    await openPreview("Normal month");
+    const answer = holdWrites("/api/v1/budgets/2026-07", {
+      status: 200,
+      body: { budget: { expectedIncomeMinor: 950000, lines: [] } },
+    });
+
+    fireEvent.click(useForJuly());
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByText("Reopen"));
+    await answer();
+
+    // The month was still saved, so the page must still hear about it.
+    await waitFor(() => expect(refresh).toHaveBeenCalledWith({ queryKey: ["budget"] }));
+    await letRequestsStart();
+    expect(screen.getByRole("dialog", { name: "Templates" })).toBeInTheDocument();
+  });
+
   it("sends what it shows after a refresh, not what it showed before", async () => {
     const put = recording({ status: 200, body: { budget: { expectedIncomeMinor: 950000, lines: [] } } });
     const { onClose, queryClient } = renderDialog({

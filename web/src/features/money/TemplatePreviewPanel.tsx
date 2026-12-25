@@ -26,7 +26,8 @@ type PreviewProps = {
   choice: TemplateChoice;
   month: BudgetMonthResponse;
   symbol?: string;
-  // The month now holds the template.
+  // The month now holds the template. Not called if the preview was closed
+  // before the save finished.
   onUsed: () => void;
 };
 
@@ -47,8 +48,8 @@ export function TemplatePreviewPanel({
   ...preview
 }: PreviewProps & { roster: ReturnType<typeof useAllCategories>; onBack: () => void }) {
   // True from pressing Use, Add or Restore until its answer is in. Held here so
-  // that Back waits too: leaving would hide a refusal, and a save that then
-  // succeeded would close whatever the person had opened since.
+  // that Back waits too: leaving would hide a refusal, and let a second save
+  // start before the first had finished.
   const [isBusy, setIsBusy] = useState(false);
   const headingRef = useRef<HTMLHeadingElement>(null);
 
@@ -103,6 +104,7 @@ function PreviewBody({
   // The saved month arrives a moment earlier, and without this the preview
   // would say it replaces the caps it has just written.
   const [savingMonth, setSavingMonth] = useState<BudgetMonthResponse | null>(null);
+  const isMounted = useRef(true);
 
   const month = savingMonth ?? latestMonth;
   const isSaving = savingMonth !== null;
@@ -116,6 +118,13 @@ function PreviewBody({
   const capsReplaced = month.categories.filter((category) => category.hasCap).length;
   const hasNoCaps = preview.lines.length === 0;
   const whyNoCaps = noCapsReason(choice, preview);
+
+  useEffect(() => {
+    isMounted.current = true;
+    return () => {
+      isMounted.current = false;
+    };
+  }, []);
 
   function incomeProblem(): string | null {
     switch (income.kind) {
@@ -139,7 +148,9 @@ function PreviewBody({
         expectedIncomeMinor: preview.expectedIncomeMinor,
         lines: preview.lines.map(({ categoryId, capMinor }) => ({ categoryId, capMinor })),
       });
-      onUsed();
+      // The dialog can be closed mid-save and opened again. Answering for the
+      // old one would close the new one.
+      if (isMounted.current) onUsed();
     } catch (err) {
       setError(apiErrorMessage(err, COPY.somethingWentWrong));
       setSavingMonth(null);
