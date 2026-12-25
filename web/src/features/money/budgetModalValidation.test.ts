@@ -1,12 +1,6 @@
 import { describe, expect, it } from "vitest";
-import {
-  INCOME_FIELD_ID,
-  MAX_AMOUNT_MINOR,
-  capFieldId,
-  nameFieldId,
-  parseBudgetAmount,
-  validateBudgetInputs,
-} from "./budgetModalValidation";
+import { MAX_AMOUNT_MINOR } from "./budgetAmount";
+import { INCOME_FIELD_ID, capFieldId, nameFieldId, validateBudgetInputs } from "./budgetModalValidation";
 import type { BudgetRow } from "./useBudgetRows";
 
 const SYMBOL = "S$";
@@ -131,19 +125,5 @@ describe("validateBudgetInputs", () => {
   it("asks for a number when a cap has more decimals than the currency allows", () => {
     const result = validateBudgetInputs("", [row({ capInput: "12.345" })], "SGD", SYMBOL);
     expectFieldError(result, capFieldId("cat-1"), 'Enter a cap for "Groceries" as a number, or leave it blank for 0.');
-  });
-});
-
-describe("parseBudgetAmount", () => {
-  it("reads a figure with thousands separators", () => {
-    expect(parseBudgetAmount("1,234.50", "SGD")).toEqual({ kind: "ok", minor: 123450 });
-  });
-
-  it("treats a too-long whole number in a no-decimal currency as too large, not as a typo", () => {
-    expect(parseBudgetAmount("99999999999999999", "IDR")).toEqual({ kind: "tooLarge" });
-  });
-
-  it("treats a decimal point in a no-decimal currency as not a number", () => {
-    expect(parseBudgetAmount("99999999999999999.5", "IDR")).toEqual({ kind: "notANumber" });
   });
 });

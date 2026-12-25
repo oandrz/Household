@@ -1,5 +1,6 @@
-// The Budget screen (spec's "Set state," decision-table row 2): four stat
-// cards, the Categories grid, Spending by person and an insight card.
+// The Budget screen (spec's "Set state," decision-table row 2): the income
+// bar, four stat cards, the Categories grid, Spending by person and an insight
+// card.
 // Follows FinancesPage.tsx/TransactionsPage.tsx's own shape -- this page
 // only composes; fetch orchestration lives in useBudget.ts (spec decision
 // 11), and every card component below takes already-parsed props and does
@@ -29,6 +30,7 @@ import { useCurrencies } from "../auth/useAuth";
 import { Modal } from "../../components/Modal";
 import { PageContainer } from "../../components/PageContainer";
 import { BudgetHistoryModal } from "./BudgetHistoryModal";
+import { BudgetIncomeBar } from "./BudgetIncomeBar";
 import { BudgetModal } from "./BudgetModal";
 import { TemplatesModal } from "./TemplatesModal";
 import { BUDGET_COPY } from "./budgetCopy";
@@ -46,6 +48,7 @@ import { useAllCategories, useBudget } from "./useBudget";
 import { useBudgetHistory } from "./useBudgetHistory";
 import { useBudgetPresets } from "./useBudgetPresets";
 import { useCategories } from "./useTransactions";
+import { UnsavedAmountsProvider } from "./UnsavedAmounts";
 import type { BudgetMonthResponse } from "./budgetSchemas";
 
 // Every card in the empty month's grid, built-in or saved. flex-col puts the
@@ -87,7 +90,17 @@ function overCategorySentence(
   return BUDGET_COPY.categoriesOver(overCount);
 }
 
+// The register of unsaved amounts has to sit above everything that uses it, so
+// the page is this wrapper and BudgetScreen is all that is on it.
 export function BudgetPage() {
+  return (
+    <UnsavedAmountsProvider>
+      <BudgetScreen />
+    </UnsavedAmountsProvider>
+  );
+}
+
+function BudgetScreen() {
   // The page opens on the household's current month. null means "nobody has
   // stepped to another month yet", and the current month is then worked out
   // on every render rather than stored at mount, so the page is on the
@@ -331,6 +344,11 @@ export function BudgetPage() {
           )}
         </div>
       </div>
+
+      {/* Above both branches below, never inside one: saving the first income
+          creates the month's budget and swaps them, and a field inside would
+          be replaced while the person is still in it. */}
+      <BudgetIncomeBar data={data} symbol={symbol} merge={budget.merge} />
 
       {data.budget === null ? (
         <div

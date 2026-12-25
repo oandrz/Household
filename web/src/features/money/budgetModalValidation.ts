@@ -1,15 +1,10 @@
 // The checks the Edit-budget dialog runs when Save is pressed, before anything
 // is sent. Each refusal names the one field that is wrong, so the dialog can
 // put the cursor in it and say exactly what to fix there.
+import { MAX_AMOUNT_MINOR, parseBudgetAmount } from "./budgetAmount";
 import { BUDGET_COPY } from "./budgetCopy";
-import { formatMoney, inputDecimals, toMinorUnits } from "./formatMoney";
+import { formatMoney } from "./formatMoney";
 import type { BudgetRow } from "./useBudgetRows";
-
-// The largest amount the server stores: domain.MaxAmountMinor. The server
-// refuses above it too; checking here lets the message name the field and the
-// figure instead of arriving as a generic error after the category writes
-// have already run.
-export const MAX_AMOUNT_MINOR = 100_000_000_000_000;
 
 export const INCOME_FIELD_ID = "budget-modal-income";
 
@@ -31,41 +26,6 @@ export type ValidatedBudget = {
   rowsWithCaps: { row: BudgetRow; capMinor: number }[];
 };
 
-type ParsedAmount =
-  | { kind: "ok"; minor: number }
-  | { kind: "notANumber" }
-  | { kind: "negative" }
-  | { kind: "tooLarge" };
-
-// parseBudgetAmount says what kind of figure was typed. Blank reads as 0; the
-// caller decides when blank means something else (income: none at all).
-//
-// toMinorUnits returns null both for "abc" and for a figure too long to hold
-// exactly (past Number.MAX_SAFE_INTEGER once in cents), so a null alone cannot
-// tell "type a number" from "that is too big". A null on something shaped like
-// a plain number, with no more decimals than the currency allows, is the
-// second. The negative check runs first because a huge negative figure is
-// also null from toMinorUnits, and "can't be negative" is the true problem.
-export function parseBudgetAmount(input: string, currency: string): ParsedAmount {
-  // Blank is tested before commas are removed: a lone "," is a typo, and
-  // reading it as blank would save a 0 nobody typed.
-  if (input.trim() === "") return { kind: "ok", minor: 0 };
-  const cleaned = input.trim().replace(/,/g, "");
-  if (/^-\d+(\.\d+)?$/.test(cleaned)) return { kind: "negative" };
-
-  const minor = toMinorUnits(cleaned, currency);
-  if (minor !== null) {
-    // Inclusive, as domain.CheckAmountWithinLimit is: the ceiling itself is
-    // a valid amount.
-    return minor > MAX_AMOUNT_MINOR ? { kind: "tooLarge" } : { kind: "ok", minor };
-  }
-
-  const plainNumber = /^\d+(?:\.(\d+))?$/.exec(cleaned);
-  const decimalsTyped = plainNumber?.[1]?.length ?? 0;
-  if (plainNumber && decimalsTyped <= inputDecimals(currency)) return { kind: "tooLarge" };
-  return { kind: "notANumber" };
-}
-
 // validateBudgetInputs checks income first, then each row from the top; within
 // a row, the name before the cap. It stops at the first problem, so the error
 // always names the field nearest the top of the dialog.
@@ -82,19 +42,19 @@ export function validateBudgetInputs(
   const refuse = (fieldId: string, message: string) => ({ ok: false as const, error: { fieldId, message } });
 
   let expectedIncomeMinor: number | null = null;
-  if (incomeInput.trim() !== "") {
-    const income = parseBudgetAmount(incomeInput, currency);
-    switch (income.kind) {
-      case "ok":
-        expectedIncomeMinor = income.minor;
-        break;
-      case "negative":
-        return refuse(INCOME_FIELD_ID, BUDGET_COPY.incomeNegative);
-      case "tooLarge":
-        return refuse(INCOME_FIELD_ID, tooLargeMessage());
-      case "notANumber":
-        return refuse(INCOME_FIELD_ID, BUDGET_COPY.incomeNotANumber);
-    }
+  const income = parseBudgetAmount(incomeInput, currency);
+  switch (income.kind) {
+    case "blank":
+      break;
+    case "ok":
+      expectedIncomeMinor = income.minor;
+      break;
+    case "negative":
+      return refuse(INCOME_FIELD_ID, BUDGET_COPY.incomeNegative);
+    case "tooLarge":
+      return refuse(INCOME_FIELD_ID, tooLargeMessage());
+    case "notANumber":
+      return refuse(INCOME_FIELD_ID, BUDGET_COPY.incomeNotANumber);
   }
 
   const rowsWithCaps: ValidatedBudget["rowsWithCaps"] = [];
@@ -103,6 +63,10 @@ export function validateBudgetInputs(
 
     const cap = parseBudgetAmount(row.capInput, currency);
     switch (cap.kind) {
+      // This dialog saves a line for every row it shows, so blank is a cap of 0.
+      case "blank":
+        rowsWithCaps.push({ row, capMinor: 0 });
+        break;
       case "ok":
         rowsWithCaps.push({ row, capMinor: cap.minor });
         break;

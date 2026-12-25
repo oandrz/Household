@@ -5,8 +5,8 @@ import { useEffect, useRef, useState } from "react";
 import { apiErrorMessage } from "../../api/errorMessage";
 import { Field } from "../../components/Field";
 import { FIELD_CONTROL_CLASS } from "../../components/fieldClasses";
+import { MAX_AMOUNT_MINOR, parseBudgetAmount } from "./budgetAmount";
 import { BUDGET_COPY } from "./budgetCopy";
-import { MAX_AMOUNT_MINOR, parseBudgetAmount } from "./budgetModalValidation";
 import type { BudgetMonthResponse, Category } from "./budgetSchemas";
 import { formatMoney } from "./formatMoney";
 import { LoadFailed } from "./LoadFailed";
@@ -128,8 +128,10 @@ function PreviewBody({
 
   function incomeProblem(): string | null {
     switch (income.kind) {
+      case "blank":
+        return null;
       case "ok":
-        return income.minor === 0 && typedIncome.trim() !== "" ? COPY.incomeZero : null;
+        return income.minor === 0 ? COPY.incomeZero : null;
       case "negative":
         return BUDGET_COPY.incomeNegative;
       case "tooLarge":

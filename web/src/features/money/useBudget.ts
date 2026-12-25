@@ -12,7 +12,7 @@
 // figures under another month's label (the very race a bare `data` slot
 // shared across months invites). Category writes live in useCategoryWrites.ts,
 // which refreshes every month's key.
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { type QueryFilters, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
 import { apiFetch, fetchAndParse } from "../../api/client";
 import { goalsQueryKey } from "./useGoals";
@@ -26,6 +26,16 @@ import {
 export type SaveBudgetBody = {
   expectedIncomeMinor: number | null;
   lines: { categoryId: string; capMinor: number }[];
+};
+
+// What PATCH /budgets/{month} changes: only what is named here. A cap or an
+// income left out keeps its value, so two owners saving different caps at the
+// same time both keep theirs.
+export type MergeBudgetBody = {
+  expectedIncomeMinor?: number;
+  clearExpectedIncome?: true;
+  caps?: { categoryId: string; capMinor: number }[];
+  clearCaps?: string[];
 };
 
 function budgetQueryKey(month: string) {
@@ -81,12 +91,11 @@ function previousMonth(month: string): string {
 }
 
 // useBudget(month) loads the whole Budget screen for one month and exposes
-// the month's own writes. Every write below invalidates the month's
-// query on success rather than patching local state from its own response
-// -- the month response is the one place every derived figure (spent,
-// remaining, percent used, over count...) is computed together, so
-// re-deriving them from a write's own response here would
-// duplicate BudgetService.Month's own math on the client.
+// the month's own writes. `save` and `rollOver` invalidate the month's query on
+// success, because their replies lack the figures the server works out (spent,
+// remaining, percent used, over count...) and deriving them here would
+// duplicate BudgetService.Month. `merge` is answered with the whole month, so
+// it stores that instead.
 // `enabled` exists for Overview, which renders for every member but may only
 // read a budget for an owner (GET /budgets/{month} is requireCapability(money)
 // AND requireOwner). A caller cannot skip the hook -- that breaks the rules of
@@ -122,6 +131,18 @@ export function useBudget(month: string, options: { enabled?: boolean } = {}) {
     enabled: enabled && query.data?.budget === null,
   });
 
+  // What every write to a month's budget makes stale. Every month, not only
+  // the one written: which month another can copy depends on which months have
+  // caps. History lists those months under a key of its own, which the
+  // ["budget"] prefix does not reach.
+  // `monthFilter` narrows which months; the default is all of them.
+  function refreshMonths(monthFilter: Pick<QueryFilters, "predicate"> = {}) {
+    return Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["budget"], ...monthFilter }),
+      queryClient.invalidateQueries({ queryKey: ["budget-history"] }),
+    ]);
+  }
+
   const saveMutation = useMutation({
     mutationFn: async (body: SaveBudgetBody) => {
       const raw = await apiFetch<unknown>(`/api/v1/budgets/${encodeURIComponent(month)}`, {
@@ -134,14 +155,33 @@ export function useBudget(month: string, options: { enabled?: boolean } = {}) {
       // hook touches putBudgetResponseSchema.
       return putBudgetResponseSchema.parse(raw);
     },
-    // Every month, not only this one: which month another can copy depends on
-    // which months have caps. History lists those months under a key of its
-    // own, which the ["budget"] prefix does not reach.
-    onSuccess: () =>
-      Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["budget"] }),
-        queryClient.invalidateQueries({ queryKey: ["budget-history"] }),
-      ]),
+    onSuccess: () => refreshMonths(),
+  });
+
+  // Changes only what it names, unlike `save`, which replaces the whole month.
+  const mergeMutation = useMutation({
+    // Saves with the same scope run one at a time, in the order they were
+    // made, whichever field each came from. Side by side, an older reply could
+    // land last and put an old amount back on screen.
+    scope: { id: "budget-merge" },
+    // The month travels with the change. Read from the hook instead, a save
+    // still waiting its turn when the page moved to another month would be
+    // written into that one.
+    mutationFn: ({ month: savedMonth, body }: { month: string; body: MergeBudgetBody }) =>
+      fetchAndParse(budgetMonthResponseSchema, `/api/v1/budgets/${encodeURIComponent(savedMonth)}`, {
+        method: "PATCH",
+        body: JSON.stringify(body),
+      }),
+    onSuccess: async (saved, { month: savedMonth }) => {
+      // The reply is the whole month, so it is shown as it is, with no GET.
+      // A GET already on its way may have been answered before this save, and
+      // would put the old amount back.
+      await queryClient.cancelQueries({ queryKey: budgetQueryKey(savedMonth) });
+      queryClient.setQueryData(budgetQueryKey(savedMonth), saved);
+      // Every month but this one, which the reply has just brought up to date.
+      // Not awaited: the next save waits for this function to finish.
+      void refreshMonths({ predicate: ({ queryKey }) => queryKey[1] !== savedMonth });
+    },
   });
 
   // Task 15: moves a closed month's unspent budget into a goal, as one
@@ -214,6 +254,10 @@ export function useBudget(month: string, options: { enabled?: boolean } = {}) {
     },
     save: async (body: SaveBudgetBody) => {
       await saveMutation.mutateAsync(body);
+    },
+    // Resolves once the month's cached copy holds the change; throws a refusal.
+    merge: async (body: MergeBudgetBody): Promise<void> => {
+      await mergeMutation.mutateAsync({ month, body });
     },
     rollOver: async (goalId: string) => {
       await rollOverMutation.mutateAsync(goalId);

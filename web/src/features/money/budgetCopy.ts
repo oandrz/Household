@@ -167,6 +167,13 @@ export const BUDGET_COPY = {
   amountTooLarge: (max: string) => `The most a cap can be is ${max}.`,
   categoryNeedsName: "Every category needs a name.",
 
+  // The page's own income bar. Budgeted there is the same figure, and the same
+  // word, as the card below it.
+  leftToBudget: "Left to budget",
+  overIncome: (amount: string) => `${amount} over your income`,
+  // Under an amount field whose save failed with no reason from the server.
+  amountSaveError: "Something went wrong. Please try again.",
+
   // The category field in the transaction and bill forms (CategoryPicker.tsx).
   categoryPicker: {
     listLabel: "Categories",

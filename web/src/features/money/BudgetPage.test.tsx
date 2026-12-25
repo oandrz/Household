@@ -7,7 +7,7 @@
 // so every test here fakes `Date` to a fixed day in the middle of July 2026.
 // The page then requests "GET /api/v1/budgets/2026-07" in any time zone, and
 // this file never has to guess which month the real clock would land on.
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderWithRouter } from "../../test/renderWithRouter";
 import { stubFetchRoutes, type RouteResponse } from "../../test/fetchStub";
@@ -141,6 +141,11 @@ function renderPage(
     ...extraRoutes,
   });
   return { fetchMock, ...renderWithRouter(<BudgetPage />) };
+}
+
+// The page and the Edit-budget dialog each have an Expected income field.
+async function dialogIncome() {
+  return within(await screen.findByRole("dialog")).findByLabelText("Expected income");
 }
 
 beforeEach(() => {
@@ -449,7 +454,7 @@ describe("BudgetPage", () => {
 
     // The real BudgetModal (Task 14): income and both lines land unchanged,
     // proving the handoff carries the real prefill rather than a stub count.
-    expect(await screen.findByLabelText("Expected income")).toHaveValue("5200.00");
+    expect(await dialogIncome()).toHaveValue("5200.00");
     expect(screen.getAllByTestId(/^budget-modal-row-/)).toHaveLength(2);
   });
 
@@ -502,7 +507,7 @@ describe("BudgetPage", () => {
     const createBlank = await screen.findByTestId("budget-create-blank");
     createBlank.click();
 
-    expect(await screen.findByLabelText("Expected income")).toHaveValue("");
+    expect(await dialogIncome()).toHaveValue("");
     expect(screen.queryAllByTestId(/^budget-modal-row-/)).toHaveLength(0);
   });
 
@@ -525,6 +530,128 @@ describe("BudgetPage", () => {
 // Edit-budget entry point for a month that already has a budget (a gap
 // BudgetModal.tsx's own header comment left for this task -- see this
 // suite's own "opens Edit budget" test).
+describe("BudgetPage expected income", () => {
+  const incomeField = () => screen.findByLabelText<HTMLInputElement>("Expected income");
+  const leftToBudget = () => screen.queryByText("Left to budget");
+
+  async function typeIncome(text: string) {
+    const input = await incomeField();
+    act(() => input.focus());
+    fireEvent.change(input, { target: { value: text } });
+    fireEvent.keyDown(input, { key: "Enter" });
+  }
+
+  function withIncome(expectedIncomeMinor: number | null, overrides: Partial<BudgetMonthResponse> = {}) {
+    return budgetFixture({ budget: { expectedIncomeMinor, lines: [] }, budgetedMinor: 520000, ...overrides });
+  }
+
+  it("shows the income, what is budgeted and what is left to budget", async () => {
+    renderPage(withIncome(800000));
+
+    expect(await incomeField()).toHaveValue("8000.00");
+    const bar = screen.getByTestId("budget-income-bar");
+    expect(bar).toHaveTextContent("BudgetedS$5,200.00");
+    expect(bar).toHaveTextContent("Left to budgetS$2,800.00");
+  });
+
+  it("says how far the caps are over the income", async () => {
+    renderPage(withIncome(500000));
+    expect(await screen.findByText("S$200.00 over your income")).toBeInTheDocument();
+  });
+
+  it("does not call caps that match the income exactly over it", async () => {
+    renderPage(withIncome(520000));
+    await incomeField();
+    expect(screen.getByTestId("budget-income-bar")).toHaveTextContent("Left to budgetS$0.00");
+  });
+
+  it("hides Left to budget when there is no income", async () => {
+    renderPage(withIncome(null));
+    expect(await incomeField()).toHaveValue("");
+    expect(leftToBudget()).not.toBeInTheDocument();
+  });
+
+  it("saves a typed income and shows what is left of it", async () => {
+    let patched: unknown;
+    renderPage(withIncome(null), {
+      "PATCH /api/v1/budgets/2026-07": {
+        status: 200,
+        body: withIncome(800000),
+        capture: (body) => {
+          patched = body;
+        },
+      },
+    });
+
+    await typeIncome("8,000");
+
+    expect(await screen.findByText("S$2,800.00")).toBeInTheDocument();
+    expect(patched).toEqual({ expectedIncomeMinor: 800000 });
+    expect(await incomeField()).toHaveValue("8000.00");
+  });
+
+  it("clears the income when the field is left blank", async () => {
+    let patched: unknown;
+    renderPage(withIncome(800000), {
+      "PATCH /api/v1/budgets/2026-07": {
+        status: 200,
+        body: withIncome(null),
+        capture: (body) => {
+          patched = body;
+        },
+      },
+    });
+
+    await typeIncome("");
+
+    await waitFor(() => expect(leftToBudget()).not.toBeInTheDocument());
+    expect(patched).toEqual({ clearExpectedIncome: true });
+  });
+
+  it.each([
+    ["abc", "Enter income as a number, or leave it blank."],
+    ["-1", "Expected income can't be negative."],
+    ["99999999999999999", "The most a cap can be is S$1,000,000,000,000.00."],
+  ])("refuses %s with its own message and sends nothing", async (typed, message) => {
+    // No PATCH is registered, so sending one would fail differently.
+    const { fetchMock } = renderPage(withIncome(800000));
+    await typeIncome(typed);
+    expect(await incomeField()).toHaveAccessibleDescription(message);
+    expect(fetchMock.mock.calls.filter(([, init]) => init?.method === "PATCH")).toEqual([]);
+  });
+
+  // Saving creates the month's budget, which swaps the empty page below the
+  // bar for the full one. The field must not be swapped with it.
+  it("takes an income on a month with no budget, and keeps the cursor in the field", async () => {
+    renderPage(budgetFixture({ budget: null }), {
+      "GET /api/v1/budgets/2026-06": { status: 200, body: budgetFixture({ budget: null, month: "2026-06" }) },
+      "PATCH /api/v1/budgets/2026-07": { status: 200, body: withIncome(800000) },
+    });
+    await screen.findByTestId("budget-empty-state");
+
+    await typeIncome("8000");
+
+    await screen.findByTestId("budget-stat-budgeted");
+    expect(await incomeField()).toHaveFocus();
+  });
+
+  it("does not carry typed text into another month", async () => {
+    renderPage(withIncome(800000), {
+      "GET /api/v1/budgets/2026-08": { status: 200, body: withIncome(700000, { month: "2026-08" }) },
+    });
+    // Visited once, so August is shown from the cache with no Loading between.
+    fireEvent.click(await screen.findByLabelText("Next month"));
+    await waitFor(async () => expect(await incomeField()).toHaveValue("7000.00"));
+    fireEvent.click(screen.getByLabelText("Previous month"));
+    await waitFor(async () => expect(await incomeField()).toHaveValue("8000.00"));
+
+    fireEvent.change(await incomeField(), { target: { value: "abc" } });
+    fireEvent.click(screen.getByLabelText("Next month"));
+
+    expect(await incomeField()).toHaveValue("7000.00");
+  });
+});
+
 describe("BudgetPage history modal and month picker", () => {
   const HISTORY_ROUTE = "GET /api/v1/budgets/history?months=6";
   const HISTORY_RESPONSE = {
@@ -609,7 +736,7 @@ describe("BudgetPage history modal and month picker", () => {
     await screen.findByTestId("budget-stat-budgeted");
     screen.getByTestId("budget-edit-button").click();
 
-    expect(await screen.findByLabelText("Expected income")).toHaveValue("5000.00");
+    expect(await dialogIncome()).toHaveValue("5000.00");
   });
 
   it("hides History and Edit budget from the header when the month has no budget yet", async () => {
@@ -942,7 +1069,7 @@ describe("BudgetPage saved-budget cards", () => {
     await waitFor(() => expect(card).not.toHaveAttribute("aria-disabled"));
     fireEvent.click(card);
 
-    expect(await screen.findByLabelText("Expected income")).toHaveValue("5200.00");
+    expect(await dialogIncome()).toHaveValue("5200.00");
     const rows = screen.getAllByTestId(/^budget-modal-row-/);
     expect(rows).toHaveLength(1);
     expect(within(rows[0]).getByDisplayValue("Groceries")).toBeInTheDocument();
@@ -1026,7 +1153,7 @@ describe("BudgetPage saved-budget cards", () => {
     expect(pendingCard).not.toHaveAttribute("aria-describedby");
     fireEvent.click(pendingCard);
     expect(screen.queryByTestId("budget-modal-loading")).not.toBeInTheDocument();
-    expect(screen.queryByLabelText("Expected income")).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     pending.unmount();
 
     // Failed: the roster answers 500 (the test QueryClient does not retry).
@@ -1050,7 +1177,7 @@ describe("BudgetPage saved-budget cards", () => {
     expect(failedCard).toHaveAttribute("aria-disabled", "true");
     fireEvent.click(failedCard);
     expect(screen.queryByTestId("budget-modal-loading")).not.toBeInTheDocument();
-    expect(screen.queryByLabelText("Expected income")).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     // A failure says why the card can't be used, and the card points at it.
     const reason = screen.getByRole("alert");
     expect(reason).toHaveTextContent(CATEGORIES_LOAD_ERROR);
@@ -1106,7 +1233,7 @@ describe("BudgetPage loading a saved budget in Edit budget", () => {
 
     pickHoliday();
 
-    expect(await screen.findByLabelText("Expected income")).toHaveValue("6000.00");
+    expect(await dialogIncome()).toHaveValue("6000.00");
     expect(rowNames()).toEqual(["Dining out"]);
     expect(within(screen.getByTestId("budget-modal-row-cat-dining")).getByDisplayValue("450.00")).toBeInTheDocument();
     const writes = fetchMock.mock.calls.filter(([, init]) => (init?.method ?? "GET").toUpperCase() !== "GET");
