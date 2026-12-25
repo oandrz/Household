@@ -1,17 +1,17 @@
 // The History modal (design spec's "Budget history" section): three summary
 // cards over closed months, then one row per month with a spent/budgeted
-// bar. Pure presentation, the same shape BudgetByPerson.tsx
-// takes -- `months` arrives already fetched (BudgetPage.tsx owns the
-// `useBudgetHistory` query, gated on this modal being open), and this file's
-// only job is the summary math and formatting.
+// bar. Pure presentation, the same shape BudgetByPerson.tsx takes -- `months`
+// arrives already fetched (BudgetPage.tsx owns the `useBudgetHistory` query,
+// gated on this modal being open), and this file's only job is the summary
+// math and formatting.
 //
 // The shared `components/Modal` primitive is fixed at `w-[420px]` (fifteen
 // other call sites depend on that; see Modal.tsx's own header comment on why
 // it exists as a shared primitive at all) -- narrower than the design's own
 // 660px, four-column history table. Rather than widen the primitive for one
 // caller, each row here stacks label/result above the bar above the spent
-// figure, instead of the design's
-// fixed `90px 1fr 96px 70px` grid, which has no room to breathe at 420px.
+// figure, instead of the design's fixed `90px 1fr 96px 70px` grid, which has
+// no room to breathe at 420px.
 import { BUDGET_COPY } from "./budgetCopy";
 import { formatMoney } from "./formatMoney";
 import { Modal } from "../../components/Modal";
@@ -41,10 +41,11 @@ function monthNameOnly(month: string): string {
   return new Date(year, monthNum - 1, 2).toLocaleDateString("en-US", { month: "long" });
 }
 
-// The bar's fill width. 0/0 must never reach the DOM as `NaN%`. `Math.min(100, ...)` caps the visual fill at 100% -- the design's
-// own mockup draws May's bar at `width:104%`, which this deliberately does
-// not copy: a bar wider than its own track is a mockup-only affordance, not
-// something a browser should ever render.
+// The bar's fill width. 0/0 must never reach the DOM as `NaN%`.
+// `Math.min(100, ...)` caps the visual fill at 100% -- the design's own mockup
+// draws May's bar at `width:104%`, which this deliberately does not copy: a
+// bar wider than its own track is a mockup-only affordance, not something a
+// browser should ever render.
 function barWidthPercent(spentMinor: number, budgetedMinor: number): number {
   if (budgetedMinor <= 0) return spentMinor > 0 ? 100 : 0;
   return Math.min(100, (spentMinor / budgetedMinor) * 100);

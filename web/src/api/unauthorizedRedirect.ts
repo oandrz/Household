@@ -30,7 +30,7 @@ import { PUBLIC_ROUTE_PREFIXES } from "../routes/publicRoutes";
 
 interface RedirectableRouter {
   state: { location: { pathname: string } };
-  navigate(opts: { to: string; replace?: boolean }): unknown;
+  navigate(opts: { to: string; replace?: boolean; ignoreBlocker?: boolean }): unknown;
 }
 
 interface ClearableQueryClient {
@@ -59,6 +59,8 @@ export function createUnauthorizedHandler(
     // replace: true, matching RequireAuth's own redirect for the identical
     // event -- otherwise a caller signed out while on "/" gets an extra
     // history entry and Back bounces them straight into another redirect.
-    router.navigate({ to: "/sign-in", replace: true });
+    // ignoreBlocker: a page may be holding moves back over something unsaved,
+    // and without a session it can never save it.
+    router.navigate({ to: "/sign-in", replace: true, ignoreBlocker: true });
   };
 }

@@ -22,12 +22,14 @@ import { BUDGET_COPY } from "./budgetCopy";
 import type { BudgetMonthResponse } from "./budgetSchemas";
 import { formatMoney } from "./formatMoney";
 import { LeaveUnsavedDialog } from "./LeaveUnsavedDialog";
-import { focusById } from "./sheetFields";
+import { COPY_MONTH_BUTTON_ID } from "./sheetFields";
 import { StartMonthBar } from "./StartMonthBar";
 import { TemplatesModal } from "./TemplatesModal";
 import { UnsavedAmountsProvider } from "./UnsavedAmounts";
 import { useBudget } from "./useBudget";
 import { useBudgetHistory } from "./useBudgetHistory";
+import { useCopyMonth } from "./useCopyMonth";
+import { useFocusWhenShown } from "./useFocusWhenShown";
 import { useLeaveGuard } from "./useLeaveGuard";
 
 const CATEGORIES_HEADING_ID = "budget-categories-heading";
@@ -71,6 +73,13 @@ function BudgetScreen({ month, onMonthChange }: BudgetPageProps) {
   // Asked for only while History is open.
   const history = useBudgetHistory(historyOpen);
   const [templatesOpen, setTemplatesOpen] = useState(false);
+  const focusWhenShown = useFocusWhenShown();
+  const copyMonth = useCopyMonth({
+    month,
+    copyFrom: budget.copyFrom,
+    onCopied: () => focusWhenShown(CATEGORIES_HEADING_ID, COPY_MONTH_BUTTON_ID),
+    onAmountRefused: (fieldId) => focusWhenShown(fieldId, COPY_MONTH_BUTTON_ID),
+  });
 
   if (budget.loading) {
     return <p className="p-9 text-xs text-muted">Loading…</p>;
@@ -99,6 +108,7 @@ function BudgetScreen({ month, onMonthChange }: BudgetPageProps) {
   }
 
   const data = budget.data;
+  const copy = copyMonth.current;
   const symbol = currencies.data?.currencies.find((c) => c.code === data.currency)?.symbol;
   // Not `data.budget !== null`: an income typed on its own, or caps that were
   // cleared again, leave a budget behind that has no caps in it.
@@ -121,10 +131,22 @@ function BudgetScreen({ month, onMonthChange }: BudgetPageProps) {
 
       <BudgetIncomeBar data={data} symbol={symbol} merge={budget.merge} />
 
-      {/* Only this line depends on whether there are caps. Put the list below
-          inside either side and the first cap saved would replace it, while
-          the person is still typing down it. */}
-      {hasCaps ? (
+      {/* Only these two depend on whether there are caps. Put the list below
+          inside either and the first cap saved would replace it, while the
+          person is still typing down it. */}
+      {(!hasCaps || copy !== null) && (
+        <StartMonthBar
+          month={data.month}
+          // Once the month has a cap the server offers no month to copy, and
+          // a copy that failed has to be tried again from the same one.
+          copyableMonth={copy?.sourceMonth ?? data.copyableMonth}
+          isCopying={copy?.isRunning ?? false}
+          problem={copy?.problem ?? null}
+          onCopy={copyMonth.start}
+          onOpenTemplates={() => setTemplatesOpen(true)}
+        />
+      )}
+      {hasCaps && (
         <BudgetStatCards
           currency={data.currency}
           symbol={symbol}
@@ -134,16 +156,6 @@ function BudgetScreen({ month, onMonthChange }: BudgetPageProps) {
           dailyPaceMinor={data.dailyPaceMinor}
           dailyPaceOk={data.dailyPaceOk}
           spentSoFar={!monthClosed}
-        />
-      ) : (
-        <StartMonthBar
-          // Another month starts with no message left over from this one.
-          key={data.month}
-          month={data.month}
-          copyableMonth={data.copyableMonth}
-          copyFrom={budget.copyFrom}
-          onCopied={() => focusById(CATEGORIES_HEADING_ID)}
-          onOpenTemplates={() => setTemplatesOpen(true)}
         />
       )}
 

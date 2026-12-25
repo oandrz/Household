@@ -18,11 +18,13 @@ export function useFocusWhenShown() {
     // Someone who has gone on to another field is left there. Moving them
     // would also save the half-typed number they were in the middle of.
     const focused = document.activeElement;
-    const isStillThere = focused === null || focused === document.body || focused.id === fromId;
+    const from = fromId === undefined ? null : document.getElementById(fromId);
+    const isStillThere = focused === null || focused === document.body || from?.contains(focused);
     if (isStillThere) focusById(id);
   });
 
-  // `fromId` is the control that was pressed, when it can still be on the page.
+  // `fromId` is the control that was pressed, or what it is part of, when that
+  // can still be on the page.
   return (id: string, fromId?: string) => {
     waiting.current = { id, fromId };
     // The control may be there already, with no other render to come.

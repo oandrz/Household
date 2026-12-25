@@ -9,7 +9,7 @@ import { useState } from "react";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderWithRouter } from "../../test/renderWithRouter";
-import { stubFetchRoutes, type RouteResponse } from "../../test/fetchStub";
+import { holdReplies, stubFetchRoutes, type RouteResponse } from "../../test/fetchStub";
 import { BudgetPage } from "./BudgetPage";
 import type { BudgetPreset } from "./budgetPresetSchemas";
 import type { BudgetMonthResponse } from "./budgetSchemas";
@@ -515,6 +515,140 @@ describe("BudgetPage on a month with no caps", () => {
     fireEvent.click(await copyMay());
     expect(await screen.findByRole("alert")).toHaveTextContent("May has no caps left to copy.");
     expect(patches).toEqual([]);
+  });
+
+  const groceriesCap = () => screen.getByLabelText<HTMLInputElement>("Cap for Groceries");
+  function typeIn(field: HTMLElement, text: string) {
+    act(() => field.focus());
+    fireEvent.change(field, { target: { value: text } });
+  }
+
+  // Everything saved from this page goes one at a time. A copy that read the
+  // months before it took its turn would write over what was saved meanwhile.
+  it.each([
+    [
+      "a cap",
+      "Cap for Groceries",
+      { caps: [{ categoryId: "cat-1", capMinor: 5000 }] },
+      { categories: [line("cat-1", "Groceries", 5000), line("cat-2", "Dining out", 0)] },
+    ],
+    [
+      "an income",
+      "Expected income",
+      { expectedIncomeMinor: 5000 },
+      { budget: { expectedIncomeMinor: 5000, lines: [] } },
+    ],
+  ])("keeps %s saved while Copy is still reading the months", async (_, field, typed, saved) => {
+    const patches: unknown[] = [];
+    const capture = (body: unknown) => patches.push(body);
+    const copied = budgetFixture({
+      budget: { expectedIncomeMinor: 700000, lines: [] },
+      categories: [line("cat-1", "Groceries", 80000), line("cat-2", "Dining out", 0)],
+    });
+    const { fetchMock } = renderNoCaps(noCaps(), {
+      [`PATCH ${MONTH_URL}`]: [
+        { status: 200, body: copied, capture },
+        { status: 200, body: { ...copied, ...saved }, capture },
+      ],
+    });
+    const copy = await copyMay();
+    const release = holdReplies((method) => method === "GET");
+    fireEvent.click(copy);
+    await waitFor(() => expect(fetchMock.mock.calls.map(([url]) => url)).toContain(MAY_URL));
+    typeIn(screen.getByLabelText(field), "50");
+    fireEvent.keyDown(screen.getByLabelText(field), { key: "Enter" });
+    await act(async () => release());
+
+    await waitFor(() => expect(patches).toHaveLength(2));
+    expect(patches[1]).toEqual(typed);
+    await waitFor(() => expect(screen.getByLabelText(field)).toHaveValue("50.00"));
+  });
+
+  it("does not hold up the next save when the copy fails", async () => {
+    const { patches } = renderNoCaps(noCaps(), { [`GET ${MAY_URL}`]: BROKEN });
+    fireEvent.click(await copyMay());
+    typeIn(groceriesCap(), "50");
+    fireEvent.keyDown(groceriesCap(), { key: "Enter" });
+    await waitFor(() => expect(patches).toEqual([{ caps: [{ categoryId: "cat-1", capMinor: 5000 }] }]));
+  });
+
+  // Leaving the field to press Copy saves the cap, and the month then has one.
+  describe("with a cap typed just before Copy is pressed", () => {
+    const oneCap = noCaps({ categories: [line("cat-1", "Groceries", 5000), UNCAPPED[1]], copyableMonth: null });
+    const ARCHIVED_SINCE = { ...MAY, categories: [line("cat-3", "Old hobby", 10000, true)] };
+
+    async function typeThenCopy(may: RouteResponse[]) {
+      renderNoCaps(noCaps(), {
+        [`GET ${MONTH_URL}`]: [
+          { status: 200, body: noCaps() },
+          { status: 200, body: oneCap },
+        ],
+        [`GET ${MAY_URL}`]: may,
+        [`PATCH ${MONTH_URL}`]: [
+          { status: 200, body: oneCap },
+          { status: 200, body: budgetFixture() },
+        ],
+        "GET /api/v1/budgets/2026-08": { status: 200, body: noCaps({ month: "2026-08" }) },
+      });
+      const copy = await copyMay();
+      typeIn(groceriesCap(), "50");
+      act(() => groceriesCap().blur());
+      fireEvent.click(copy);
+      await waitFor(() => expect(cards()).toBeInTheDocument());
+    }
+
+    it("says why the copy failed, and can be tried again", async () => {
+      await typeThenCopy([BROKEN, { status: 200, body: MAY }]);
+      expect(await screen.findByRole("alert")).toHaveTextContent("Something broke.");
+
+      fireEvent.click(await copyMay());
+      await waitFor(() => expect(screen.queryByTestId("budget-start-month")).not.toBeInTheDocument());
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    });
+
+    it("says so when there is nothing left to copy", async () => {
+      await typeThenCopy([{ status: 200, body: ARCHIVED_SINCE }]);
+      expect(await screen.findByRole("alert")).toHaveTextContent("May has no caps left to copy.");
+    });
+
+    it("says it on that month only", async () => {
+      await typeThenCopy([BROKEN]);
+      await screen.findByRole("alert");
+      fireEvent.click(screen.getByRole("button", { name: "Next month" }));
+      await screen.findByText("August 2026");
+      expect(await copyMay()).toBeEnabled();
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    });
+  });
+
+  // Moving the cursor out of a field saves it, half typed or not.
+  it("leaves someone in the cap they are typing when the copy finishes", async () => {
+    const { patches } = renderNoCaps(noCaps());
+    const copy = await copyMay();
+    const release = holdReplies((method) => method === "PATCH");
+    fireEvent.click(copy);
+    typeIn(groceriesCap(), "8");
+    await act(async () => release());
+
+    await waitFor(() => expect(cards()).toBeInTheDocument());
+    expect(groceriesCap()).toHaveFocus();
+    expect(groceriesCap()).toHaveValue("8");
+    expect(patches).toHaveLength(1);
+  });
+
+  it("leaves someone in the field they went on to when a save Copy waited for is refused", async () => {
+    renderNoCaps(noCaps(), { [`PATCH ${MONTH_URL}`]: BROKEN });
+    const copy = await copyMay();
+    const release = holdReplies((method) => method === "PATCH");
+    typeIn(groceriesCap(), "50");
+    act(() => groceriesCap().blur());
+    fireEvent.click(copy);
+    const diningOut = screen.getByLabelText("Cap for Dining out");
+    typeIn(diningOut, "4");
+    await act(async () => release());
+
+    await waitFor(() => expect(groceriesCap()).toHaveAccessibleDescription("Something broke."));
+    expect(diningOut).toHaveFocus();
   });
 
   it("names the year of a month to copy that is a year or more back", async () => {

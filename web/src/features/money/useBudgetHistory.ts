@@ -1,14 +1,14 @@
-// Fetch orchestration for the History modal (Task 15), kept out of
-// useBudget.ts on purpose: useBudget has a second caller
-// (MoneyCheckInPanel.tsx) that has no business carrying a history query along for the ride every time it
-// mounts. This hook exists only for BudgetPage.tsx and the modal it opens.
+// Fetch orchestration for the History modal, kept out of useBudget.ts on
+// purpose: useBudget has a second caller (MoneyCheckInPanel.tsx) that has no
+// business carrying a history query along for the ride every time it mounts.
+// This hook exists only for BudgetPage.tsx and the modal it opens.
 //
 // Built on the same TanStack Query house pattern useBudget.ts/useTransactions.ts
 // use, gated by an `enabled` flag the caller controls -- BudgetPage passes
-// `open` (whether the History modal is currently mounted). A
-// household that never opens History never spends a request finding out
-// what's in it, and reopening it within the query's staleness window reads
-// the cache instead of refetching.
+// `open` (whether the History modal is currently mounted). A household that
+// never opens History never spends a request finding out what's in it, and
+// reopening it within the query's staleness window reads the cache instead of
+// refetching.
 import { useQuery } from "@tanstack/react-query";
 import { fetchAndParse } from "../../api/client";
 import { budgetHistoryResponseSchema, type BudgetHistoryResponse } from "./budgetSchemas";

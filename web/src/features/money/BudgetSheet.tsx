@@ -8,7 +8,7 @@ import { formatMoney } from "./formatMoney";
 import { LoadFailed } from "./LoadFailed";
 import { NewCategoryRow } from "./NewCategoryRow";
 import { SHEET_HEADER_CLASS } from "./sheetClasses";
-import { capFieldId, categoryMenuId, focusById, restoreButtonId } from "./sheetFields";
+import { capFieldId, categoryMenuId, categoryRowId, focusById, restoreButtonId } from "./sheetFields";
 import { type MergeBudgetBody, useAllCategories } from "./useBudget";
 import { useFocusWhenShown } from "./useFocusWhenShown";
 
@@ -40,10 +40,10 @@ export function BudgetSheet({ data, symbol, merge }: BudgetSheetProps) {
   const archived = data.categories.filter((line) => line.archived);
   const incomeCategories = (roster.data ?? []).filter((category) => category.kind === "income");
 
-  function handleArchived(line: CategoryLine) {
-    // A row that stays, because the month used it, still has its menu.
-    if (isInMonth({ ...line, archived: true })) return;
-    focusWhenShown(ARCHIVED_TOGGLE_ID, categoryMenuId(line.categoryId));
+  // Moves on to where the category can be restored, when what was just saved
+  // takes its row off the month. A row that stays still has its controls.
+  function followToArchived(line: CategoryLine) {
+    if (!isInMonth(line)) focusWhenShown(ARCHIVED_TOGGLE_ID, categoryRowId(line.categoryId));
   }
 
   return (
@@ -63,12 +63,15 @@ export function BudgetSheet({ data, symbol, merge }: BudgetSheetProps) {
             month={data.month}
             currency={data.currency}
             symbol={symbol}
-            merge={merge}
+            merge={async (body) => {
+              await merge(body);
+              if (body.clearCaps) followToArchived({ ...line, hasCap: false });
+            }}
             onEnter={() => {
               const next = lines[index + 1];
               if (next) focusById(capFieldId(next.categoryId));
             }}
-            onArchived={() => handleArchived(line)}
+            onArchived={() => followToArchived({ ...line, archived: true })}
           />
         ))}
         {data.uncategorisedSpentMinor > 0 && (

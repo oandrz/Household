@@ -19,7 +19,9 @@ export function RequireAuth() {
   if (me.isError) {
     const status = me.error instanceof ApiError ? me.error.status : undefined;
     if (status === 401) {
-      return <Navigate to="/sign-in" replace />;
+      // ignoreBlocker: this has already taken the page off the screen, so a
+      // page that holds moves back over something unsaved could not ask.
+      return <Navigate to="/sign-in" replace ignoreBlocker />;
     }
     // A background refetch that fails keeps the data it already had. That
     // is still the right person, so the app stays: swapping it for this

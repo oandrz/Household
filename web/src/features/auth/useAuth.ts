@@ -72,6 +72,11 @@ function signedOut(queryClient: QueryClient) {
   queryClient.removeQueries();
 }
 
+// Where both sign-outs go. ignoreBlocker, because a page may be holding moves
+// back over something unsaved (money/useLeaveGuard.ts). The session has ended,
+// so it can neither save it nor be gone back to.
+const TO_SIGN_IN = { to: "/sign-in", ignoreBlocker: true } as const;
+
 export function useSignIn() {
   const queryClient = useQueryClient();
   return useMutation({
@@ -97,7 +102,7 @@ export function useSignOut() {
     mutationFn: () => apiFetch<void>("/api/v1/auth/sign-out", { method: "POST" }),
     onSuccess: () => {
       signedOut(queryClient);
-      navigate({ to: "/sign-in" });
+      navigate(TO_SIGN_IN);
     },
   });
 }
@@ -130,7 +135,7 @@ export function useSignOutEverywhere() {
     mutationFn: () => apiFetch<void>("/api/v1/auth/sign-out-everywhere", { method: "POST" }),
     onSuccess: () => {
       signedOut(queryClient);
-      navigate({ to: "/sign-in" });
+      navigate(TO_SIGN_IN);
     },
   });
 }

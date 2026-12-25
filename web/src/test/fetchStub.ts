@@ -63,3 +63,18 @@ export function stubFetchRoutes(routes: Record<string, RouteEntry>) {
   vi.stubGlobal("fetch", fetchMock);
   return fetchMock;
 }
+
+// Holds back the replies `isHeld` picks, until the function it answers is
+// called. Each request is still answered from the routes in the order it was
+// sent, so a held read says what the server knew when it was asked.
+export function holdReplies(isHeld: (method: string, url: string) => boolean): () => void {
+  let release!: () => void;
+  const released = new Promise<void>((resolve) => (release = resolve));
+  const reply = vi.mocked(fetch).getMockImplementation()!;
+  vi.mocked(fetch).mockImplementation(async (input, init) => {
+    const response = await reply(input, init);
+    if (isHeld((init?.method ?? "GET").toUpperCase(), String(input))) await released;
+    return response;
+  });
+  return release;
+}

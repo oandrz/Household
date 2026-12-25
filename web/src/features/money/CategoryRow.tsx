@@ -7,8 +7,9 @@ import { BUDGET_COPY } from "./budgetCopy";
 import { CategoryNameForm } from "./CategoryNameForm";
 import { CategoryRowMenu } from "./CategoryRowMenu";
 import { SHEET_ROW_CLASS } from "./sheetClasses";
-import { categoryMenuId, focusById } from "./sheetFields";
+import { categoryMenuId, categoryRowId } from "./sheetFields";
 import { useCategoryWrites } from "./useCategoryWrites";
+import { useFocusWhenShown } from "./useFocusWhenShown";
 
 const COPY = BUDGET_COPY.sheet;
 
@@ -22,6 +23,7 @@ type CategoryRowProps = {
 export function CategoryRow({ category, children, onArchived }: CategoryRowProps) {
   const { id, name, archived } = category;
   const writes = useCategoryWrites();
+  const focusWhenShown = useFocusWhenShown();
   const [isRenaming, setIsRenaming] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
   // A second press can come before the first is answered.
@@ -43,7 +45,7 @@ export function CategoryRow({ category, children, onArchived }: CategoryRowProps
 
   function endRename() {
     setIsRenaming(false);
-    focusById(categoryMenuId(id));
+    focusWhenShown(categoryMenuId(id));
   }
 
   // Archiving asks nothing first, because Restore is always one press away.
@@ -55,7 +57,7 @@ export function CategoryRow({ category, children, onArchived }: CategoryRowProps
       ];
 
   return (
-    <li data-testid="budget-category-row" className={SHEET_ROW_CLASS}>
+    <li id={categoryRowId(id)} data-testid="budget-category-row" className={SHEET_ROW_CLASS}>
       <div className="col-span-2 min-w-0 sm:col-span-1">
         {isRenaming ? (
           <CategoryNameForm

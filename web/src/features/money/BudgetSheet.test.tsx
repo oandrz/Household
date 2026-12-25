@@ -3,7 +3,7 @@
 // BudgetPage.test.tsx covers the page around it.
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { stubFetchRoutes, type RouteResponse } from "../../test/fetchStub";
+import { holdReplies, stubFetchRoutes, type RouteResponse } from "../../test/fetchStub";
 import { renderWithRouter } from "../../test/renderWithRouter";
 import { BudgetSheet } from "./BudgetSheet";
 import type { BudgetMonthResponse, Category } from "./budgetSchemas";
@@ -235,6 +235,45 @@ describe("a cap", () => {
   });
 });
 
+describe("clearing the last figure of an archived category", () => {
+  const HOBBY = line("cat-hobby", "Old hobby", { archived: true, hasCap: true, capMinor: 10000 });
+  const HOBBY_CLEARED = line("cat-hobby", "Old hobby", { archived: true });
+
+  async function clearHobbySlowly() {
+    await renderSheet(july([GROCERIES, HOBBY]), { [`PATCH ${MONTH}`]: ok(july([GROCERIES, HOBBY_CLEARED])) });
+    const release = holdReplies((method) => method === "PATCH");
+    typeCap("Old hobby", "");
+    pressEnter(cap("Old hobby"));
+    return release;
+  }
+
+  it("moves on to where it can be restored, because its row goes", async () => {
+    const release = await clearHobbySlowly();
+    await act(async () => release());
+    await waitFor(() => expect(button("Archived categories (1)")).toHaveFocus());
+    expect(rows()).toHaveLength(1);
+  });
+
+  it("leaves someone in the cap they went on to", async () => {
+    const release = await clearHobbySlowly();
+    typeCap("Groceries", "9");
+    await act(async () => release());
+    await waitFor(() => expect(rows()).toHaveLength(1));
+    expect(cap("Groceries")).toHaveFocus();
+    expect(cap("Groceries")).toHaveValue("9");
+  });
+
+  // Its spending keeps the row on the month.
+  it("stays in the cap when the row stays", async () => {
+    const spent = { spentMinor: 500 };
+    await renderSheet(july([{ ...HOBBY, ...spent }]), { [`PATCH ${MONTH}`]: ok(july([{ ...HOBBY_CLEARED, ...spent }])) });
+    typeCap("Old hobby", "");
+    pressEnter(cap("Old hobby"));
+    await waitFor(() => expect(within(row("Old hobby")).queryByTestId("budget-category-left")).not.toBeInTheDocument());
+    expect(cap("Old hobby")).toHaveFocus();
+  });
+});
+
 describe("+ New category", () => {
   const WITH_PETS = july([GROCERIES, line("cat-pets", "Pet food")]);
 
@@ -393,6 +432,38 @@ describe("the row menu", () => {
     await waitFor(() => expect(row("Food")).toBeInTheDocument());
     expect(writes()).toEqual([{ route: "PATCH /api/v1/categories/cat-groceries", body: { name: "Food" } }]);
     expect(menuButton("Food")).toHaveFocus();
+  });
+
+  async function renameGroceriesSlowly() {
+    const { writes } = await renderSheet([july([GROCERIES, DINING]), july([{ ...GROCERIES, name: "Food" }, DINING])], {
+      "PATCH /api/v1/categories/cat-groceries": ok({}),
+    });
+    openMenu("Groceries");
+    choose("Rename");
+    const release = holdReplies((method) => method === "PATCH");
+    const field = screen.getByLabelText("New name for Groceries");
+    fireEvent.change(field, { target: { value: "Food" } });
+    submitName(field);
+    return { writes, release };
+  }
+
+  // Moving the cursor out of a cap saves it, half typed or not.
+  it("leaves someone in the cap they went on to when the rename finishes", async () => {
+    const { writes, release } = await renameGroceriesSlowly();
+    typeCap("Dining out", "4");
+    await act(async () => release());
+
+    await waitFor(() => expect(row("Food")).toBeInTheDocument());
+    expect(cap("Dining out")).toHaveFocus();
+    expect(cap("Dining out")).toHaveValue("4");
+    expect(writes()).toHaveLength(1);
+  });
+
+  it("moves on to the menu when the rename was sent from its Save button", async () => {
+    const { release } = await renameGroceriesSlowly();
+    act(() => button("Cancel").focus());
+    await act(async () => release());
+    await waitFor(() => expect(menuButton("Food")).toHaveFocus());
   });
 
   it("sends nothing when the name is left as it was", async () => {

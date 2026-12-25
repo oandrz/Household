@@ -15,9 +15,11 @@ import {
 } from "@tanstack/react-router";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { setUnauthorizedHandler } from "../../api/client";
 import { createAppQueryClient } from "../../api/queryClient";
+import { createUnauthorizedHandler } from "../../api/unauthorizedRedirect";
 import { routeTree } from "../../routes/router";
-import { stubFetchRoutes, type RouteResponse } from "../../test/fetchStub";
+import { holdReplies, stubFetchRoutes, type RouteResponse } from "../../test/fetchStub";
 import { meRoute } from "../../test/meFixture";
 import type { Me } from "../auth/schemas";
 import type { BudgetMonthResponse } from "./budgetSchemas";
@@ -56,8 +58,9 @@ const ok = (body: unknown): RouteResponse => ({ status: 200, body });
 const REFUSED: RouteResponse = { status: 422, body: { error: { code: "INVALID", message: "The server said no." } } };
 
 // Signed in with the Money space, so the sidebar has links to leave by.
+const ME = meRoute("Asia/Singapore")["GET /api/v1/auth/me"].body as Me;
 const SIGNED_IN = ok({
-  ...(meRoute("Asia/Singapore")["GET /api/v1/auth/me"].body as Me),
+  ...ME,
   spaces: [{ id: "s1", key: "money", name: "Money", visibility: "household", position: 1, isBuiltin: true }],
 });
 
@@ -73,17 +76,24 @@ async function openBudget(
     "GET /api/v1/budgets/2026-06": ok(monthOf("2026-06", 60000)),
     "GET /api/v1/budgets/2026-07": ok(JULY),
     "GET /api/v1/budgets/2026-08": ok(AUGUST),
+    "GET /api/v1/budgets/2026-09": ok(monthOf("2026-09", 50000)),
+    "GET /api/v1/budgets/2026-10": ok(monthOf("2026-10", 40000)),
+    "GET /api/v1/budgets/2026-11": ok(monthOf("2026-11", 30000)),
     ...routes,
   });
   const router = createRouter({ routeTree, history });
+  const queryClient = createAppQueryClient();
+  // As the app does it, so a session that has ended is noticed here too.
+  setUnauthorizedHandler(createUnauthorizedHandler(router, queryClient));
   render(
-    <QueryClientProvider client={createAppQueryClient()}>
+    <QueryClientProvider client={queryClient}>
       <RouterProvider router={router} />
     </QueryClientProvider>,
   );
   await screen.findByLabelText("Cap for Groceries");
   return {
     router,
+    queryClient,
     address: () => router.state.location.href,
     writes: () =>
       fetchMock.mock.calls
@@ -122,6 +132,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  setUnauthorizedHandler(null);
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
@@ -210,6 +221,21 @@ describe("changing the month with a number typed", () => {
     expect(leaveQuestion()).not.toBeInTheDocument();
   });
 
+  // Moving the cursor out of a field saves it, half typed or not.
+  it("leaves someone in the field they went on to while the refused save was out", async () => {
+    await openBudget("/money/budget?month=2026-07", { [PATCH_JULY]: REFUSED });
+    const release = holdReplies((method) => method === "PATCH");
+    await typeCap("900");
+    nextMonth();
+    const income = screen.getByLabelText("Expected income");
+    act(() => income.focus());
+    fireEvent.change(income, { target: { value: "4" } });
+    await act(async () => release());
+    await waitFor(() => expect(cap()).toHaveAccessibleDescription("The server said no."));
+    expect(income).toHaveFocus();
+    expect(income).toHaveValue("4");
+  });
+
   // "800.0" is the saved amount, so there is nothing to save and nothing to
   // stop for. August comes from the cache, with no Loading between to clear
   // the field.
@@ -295,13 +321,90 @@ describe("leaving the page with a number typed", () => {
   });
 });
 
+// There is no one left to save an amount for, and the page that would ask about
+// it is already gone. Holding the move would leave the person on a dead page.
+describe("a session that ends with a number typed", () => {
+  const NO_SESSION: RouteResponse = {
+    status: 401,
+    body: { error: { code: "UNAUTHENTICATED", message: "Sign in required." } },
+  };
+  // A refresh of the page must be free to go too.
+  async function seesSignIn(address: () => string) {
+    expect(await screen.findByText("Welcome back.")).toBeInTheDocument();
+    expect(address()).toBe("/sign-in");
+    expect(leaveQuestion()).not.toBeInTheDocument();
+    const refresh = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(refresh);
+    expect(refresh.defaultPrevented).toBe(false);
+  }
+
+  it("goes to the sign-in page on Sign out, and asks nothing", async () => {
+    const { address } = await openBudget("/money/budget", {
+      "GET /api/v1/auth/me": [SIGNED_IN, NO_SESSION],
+      "POST /api/v1/auth/sign-out": { status: 204, body: null },
+    });
+    await typeCap("abc");
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    await seesSignIn(address);
+  });
+
+  it("goes there when another request finds the session has expired", async () => {
+    const { address } = await openBudget("/money/budget", {
+      "GET /api/v1/auth/me": [SIGNED_IN, NO_SESSION],
+      "GET /api/v1/budgets/history?months=6": NO_SESSION,
+    });
+    await typeCap("abc");
+    fireEvent.click(screen.getByTestId("budget-history-button"));
+    await seesSignIn(address);
+  });
+
+  // The save that finds it out must not be sent again by the move it causes.
+  it("goes there when the save itself finds it has expired", async () => {
+    const { address, writes } = await openBudget("/money/budget", {
+      "GET /api/v1/auth/me": [SIGNED_IN, NO_SESSION],
+      [PATCH_JULY]: NO_SESSION,
+    });
+    await typeCap("900");
+    await seesSignIn(address);
+    expect(writes()).toHaveLength(1);
+  });
+
+  it("goes there when only the account check finds it has expired", async () => {
+    const { address, queryClient } = await openBudget("/money/budget", {
+      "GET /api/v1/auth/me": [SIGNED_IN, NO_SESSION],
+    });
+    setUnauthorizedHandler(null);
+    await typeCap("abc");
+    act(() => void queryClient.invalidateQueries({ queryKey: ["me"] }));
+    await seesSignIn(address);
+  });
+
+  it("goes to the Overview when the person has lost the Money space", async () => {
+    const { address, queryClient } = await openBudget("/money/budget", {
+      "GET /api/v1/auth/me": [SIGNED_IN, ok({ ...ME, capabilities: [] })],
+    });
+    await typeCap("abc");
+    act(() => void queryClient.invalidateQueries({ queryKey: ["me"] }));
+    expect(await screen.findByRole("heading", { name: "Overview" })).toBeInTheDocument();
+    expect(address()).toBe("/");
+  });
+});
+
 describe("the browser's own controls", () => {
   let history: RouterHistory;
+  // Every address Back and Forward have put in the address bar, in order. A
+  // move that is held shows up twice: where it went, and where it was undone to.
+  let landedOn: string[];
+  const noteLanding = () => landedOn.push(window.location.search);
   beforeEach(() => {
     window.history.replaceState(null, "", "/money/budget?month=2026-07");
     history = createBrowserHistory();
+    landedOn = [];
+    window.addEventListener("popstate", noteLanding);
   });
   afterEach(() => {
+    window.removeEventListener("popstate", noteLanding);
+    vi.restoreAllMocks();
     // Takes its listeners off the window, or the next test would have two.
     history.destroy();
     window.history.replaceState(null, "", "/");
@@ -335,5 +438,126 @@ describe("the browser's own controls", () => {
     act(() => window.history.back());
     await waitFor(() => expect(cap()).toHaveValue("800.00"));
     expect(window.location.search).toBe("?month=2026-07");
+  });
+
+  const pressBack = () => act(() => window.history.back());
+  const pressForward = () => act(() => window.history.forward());
+  async function goTo(month: string, press: () => void) {
+    press();
+    await waitFor(() => expect(window.location.search).toBe(`?month=${month}`));
+    await waitFor(() => expect(history.location.search).toBe(`?month=${month}`));
+    await screen.findByLabelText("Cap for Groceries");
+  }
+  // Lands on September, with July and August behind it and `monthsAhead` more
+  // to go Forward to.
+  async function openInTheMiddle(monthsAhead: number) {
+    await openInBrowser();
+    await goTo("2026-08", nextMonth);
+    await goTo("2026-09", nextMonth);
+    const ahead = ["2026-10", "2026-11"].slice(0, monthsAhead);
+    for (const month of ahead) await goTo(month, nextMonth);
+    for (const month of ["2026-10", "2026-09"].slice(2 - monthsAhead)) await goTo(month, pressBack);
+    landedOn = [];
+  }
+  const landings = (count: number) => waitFor(() => expect(landedOn).toHaveLength(count));
+
+  it.each([1, 2])("Forward stays too, with %i months ahead, and the address with it", async (monthsAhead) => {
+    await openInTheMiddle(monthsAhead);
+    await typeCap("abc");
+    pressForward();
+    await waitFor(() => expect(landedOn).toEqual(["?month=2026-10", "?month=2026-09"]));
+    expect(cap()).toHaveValue("abc");
+
+    fireEvent.keyDown(cap(), { key: "Escape" });
+    await goTo("2026-08", pressBack);
+    expect(cap()).toHaveValue("700.00");
+  });
+
+  it("stays put when Back is pressed twice before a save is refused", async () => {
+    await openInTheMiddle(1);
+    const answer = holdPatch();
+    await typeCap("900");
+    pressBack();
+    await landings(1);
+    pressBack();
+    await landings(2);
+    await answer(REFUSED);
+
+    await landings(3);
+    expect(landedOn).toEqual(["?month=2026-08", "?month=2026-07", "?month=2026-09"]);
+    expect(cap()).toHaveValue("900");
+    fireEvent.keyDown(cap(), { key: "Escape" });
+    await goTo("2026-08", pressBack);
+  });
+
+  // Each press waits for what was unsaved when it was made, so the first can be
+  // told to stay while the second is still waiting.
+  it("stays put when the two presses of Back wait for different saves", async () => {
+    await openInTheMiddle(2);
+    let refuseCap!: () => void;
+    let refuseIncome!: () => void;
+    const others = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      if (init?.method !== "PATCH") return others(input, init);
+      const isIncome = String(init.body).includes("expectedIncomeMinor");
+      await new Promise<void>((resolve) => (isIncome ? (refuseIncome = resolve) : (refuseCap = resolve)));
+      return new Response(JSON.stringify(REFUSED.body), { status: REFUSED.status });
+    });
+    await typeCap("900");
+    pressBack();
+    await landings(1);
+    const income = screen.getByLabelText("Expected income");
+    act(() => income.focus());
+    fireEvent.change(income, { target: { value: "50" } });
+    await act(async () => income.blur());
+    pressBack();
+    await landings(2);
+
+    await act(async () => refuseCap());
+    await waitFor(() => expect(cap()).toHaveAccessibleDescription("The server said no."));
+    await waitFor(() => expect(refuseIncome).toBeDefined());
+    await act(async () => refuseIncome());
+    await waitFor(() => expect(income).toHaveAccessibleDescription(/The server said no\./));
+    await landings(3);
+    // Long enough for a second undo to show, if there were one.
+    await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 100))));
+    expect(landedOn).toEqual(["?month=2026-08", "?month=2026-07", "?month=2026-09"]);
+  });
+
+  it("goes back both months when the save is good", async () => {
+    await openInTheMiddle(1);
+    const answer = holdPatch();
+    await typeCap("900");
+    pressBack();
+    await landings(1);
+    pressBack();
+    await landings(2);
+    await answer(ok(monthOf("2026-09", 90000)));
+
+    await waitFor(() => expect(cap()).toHaveValue("800.00"));
+    expect(landedOn).toEqual(["?month=2026-08", "?month=2026-07"]);
+    await goTo("2026-08", nextMonth);
+  });
+
+  it.each([
+    ["is refused", REFUSED, "900"],
+    ["is good", ok(monthOf("2026-09", 90000)), "900.00"],
+  ])("does not reload when Forward takes Back back before a save that %s", async (_, reply, shown) => {
+    await openInTheMiddle(1);
+    const go = vi.spyOn(window.history, "go");
+    const answer = holdPatch();
+    await typeCap("900");
+    pressBack();
+    await landings(1);
+    pressForward();
+    await landings(2);
+    await answer(reply);
+
+    await waitFor(() => expect(cap()).toHaveValue(shown));
+    // The router undoes a held move with go(), and go(0) is a reload.
+    expect(go).not.toHaveBeenCalled();
+    expect(window.location.search).toBe("?month=2026-09");
+    fireEvent.keyDown(cap(), { key: "Escape" });
+    await goTo("2026-08", pressBack);
   });
 });

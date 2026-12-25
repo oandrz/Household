@@ -91,12 +91,15 @@ export function useAllCategories() {
   });
 }
 
-function budgetMonthQuery(month: string) {
-  return {
-    queryKey: budgetQueryKey(month),
-    queryFn: (): Promise<BudgetMonthResponse> =>
-      fetchAndParse(budgetMonthResponseSchema, `/api/v1/budgets/${encodeURIComponent(month)}`),
-  };
+function fetchMonth(month: string): Promise<BudgetMonthResponse> {
+  return fetchAndParse(budgetMonthResponseSchema, `/api/v1/budgets/${encodeURIComponent(month)}`);
+}
+
+function patchMonth(month: string, body: MergeBudgetBody): Promise<BudgetMonthResponse> {
+  return fetchAndParse(budgetMonthResponseSchema, `/api/v1/budgets/${encodeURIComponent(month)}`, {
+    method: "PATCH",
+    body: JSON.stringify(body),
+  });
 }
 
 // useBudget(month) loads the whole Budget screen for one month and exposes
@@ -115,7 +118,7 @@ export function useBudget(month: string, options: { enabled?: boolean } = {}) {
   const queryClient = useQueryClient();
   const enabled = options.enabled ?? true;
 
-  const query = useQuery({ ...budgetMonthQuery(month), enabled });
+  const query = useQuery({ queryKey: budgetQueryKey(month), queryFn: () => fetchMonth(month), enabled });
 
   // What every write to a month's budget makes stale. Every month, not only
   // the one written: which month another can copy depends on which months have
@@ -145,30 +148,39 @@ export function useBudget(month: string, options: { enabled?: boolean } = {}) {
     onSuccess: () => refreshMonths(),
   });
 
+  // The reply to a write is the whole month, so it is shown as it is, with no
+  // GET. A GET already on its way may have been answered before this save, and
+  // would put the old amount back.
+  async function showSaved(savedMonth: string, saved: BudgetMonthResponse) {
+    await queryClient.cancelQueries({ queryKey: budgetQueryKey(savedMonth) });
+    queryClient.setQueryData(budgetQueryKey(savedMonth), saved);
+    // Every month but this one, which the reply has just brought up to date.
+    // Not awaited: the next save waits for this function to finish.
+    void refreshMonths({ predicate: ({ queryKey }) => queryKey[1] !== savedMonth });
+  }
+
   // Changes only what it names, unlike `save`, which replaces the whole month.
   const mergeMutation = useMutation({
     ...MONTH_WRITE_OPTIONS,
-    mutationFn: ({ month: savedMonth, body }: MonthWrite<MergeBudgetBody>) =>
-      fetchAndParse(budgetMonthResponseSchema, `/api/v1/budgets/${encodeURIComponent(savedMonth)}`, {
-        method: "PATCH",
-        body: JSON.stringify(body),
-      }),
-    onSuccess: async (saved, { month: savedMonth }) => {
-      // The reply is the whole month, so it is shown as it is, with no GET.
-      // A GET already on its way may have been answered before this save, and
-      // would put the old amount back.
-      await queryClient.cancelQueries({ queryKey: budgetQueryKey(savedMonth) });
-      queryClient.setQueryData(budgetQueryKey(savedMonth), saved);
-      // Every month but this one, which the reply has just brought up to date.
-      // Not awaited: the next save waits for this function to finish.
-      void refreshMonths({ predicate: ({ queryKey }) => queryKey[1] !== savedMonth });
-    },
+    mutationFn: ({ month: savedMonth, body }: MonthWrite<MergeBudgetBody>) => patchMonth(savedMonth, body),
+    onSuccess: (saved, { month: savedMonth }) => showSaved(savedMonth, saved),
   });
 
-  // Reads a month again now, however fresh the copy on screen is. networkMode
-  // for the reason MONTH_WRITE_OPTIONS gives.
-  const readNow = (readMonth: string) =>
-    queryClient.fetchQuery({ ...budgetMonthQuery(readMonth), staleTime: 0, networkMode: "always" });
+  // Reads both months once its turn in the queue has come, not before joining
+  // it. Read earlier, a cap saved meanwhile would be missing from what it
+  // copies into, and the copy would write over it. It must not call `merge`
+  // from in here: that would wait for a turn that comes after this one.
+  const copyMutation = useMutation({
+    ...MONTH_WRITE_OPTIONS,
+    mutationFn: async ({ month: intoMonth, sourceMonth }: { month: string; sourceMonth: string }) => {
+      const [source, target] = await Promise.all([fetchMonth(sourceMonth), fetchMonth(intoMonth)]);
+      const body = copyMonthBody(source, target);
+      return body && patchMonth(intoMonth, body);
+    },
+    // Nothing to copy can mean the month was filled in on another device.
+    onSuccess: (saved, { month: intoMonth }) =>
+      saved ? showSaved(intoMonth, saved) : void refreshMonths(),
+  });
 
   // Task 15: moves a closed month's unspent budget into a goal, as one
   // contribution -- the manual half of the design's "Roll unspent into
@@ -230,16 +242,9 @@ export function useBudget(month: string, options: { enabled?: boolean } = {}) {
       await mergeMutation.mutateAsync({ month, body });
     },
     // Fills this month from an earlier one, once, because someone asked for it.
-    // Answers false, having sent nothing, when there is nothing to copy. Both
-    // months are read first, so what someone else has just set in this one is
-    // kept (copyMonthBody).
-    copyFrom: async (sourceMonth: string): Promise<boolean> => {
-      const [source, target] = await Promise.all([readNow(sourceMonth), readNow(month)]);
-      const body = copyMonthBody(source, target);
-      if (!body) return false;
-      await mergeMutation.mutateAsync({ month, body });
-      return true;
-    },
+    // Answers false, having changed nothing, when there is nothing to copy.
+    copyFrom: async (sourceMonth: string): Promise<boolean> =>
+      (await copyMutation.mutateAsync({ month, sourceMonth })) !== null,
     rollOver: async (goalId: string) => {
       await rollOverMutation.mutateAsync(goalId);
     },

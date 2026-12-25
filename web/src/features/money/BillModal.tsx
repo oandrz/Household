@@ -8,23 +8,22 @@
 // modal is open (BillsPage.tsx's own conditional render), so neither fires on
 // every Bills page load; CategoryPicker loads the categories the same way.
 // This is *unlike* TransactionModal, which takes `accounts`/`members` as
-// props already resolved by TransactionsPage: BillsPage.tsx fetches
-// neither today, and handing it two new queries just to pass down here
-// would be exactly the "a page grows a modal's worth of orchestration" shape
+// props already resolved by TransactionsPage: BillsPage.tsx fetches neither
+// today, and handing it two new queries just to pass down here would be
+// exactly the "a page grows a modal's worth of orchestration" shape
 // useBills.ts's own header comment already warns TransactionsPage.tsx fell
 // into.
 //
 // Split into an outer BillModal (the two queries, plus the one gate that
-// actually matters) and an inner BillModalForm (every useState hook):
-// a useState
-// initialiser that reads `accounts` before the query has resolved would seed
-// a default that never updates once the real list arrives, since an
+// actually matters) and an inner BillModalForm (every useState hook): a
+// useState initialiser that reads `accounts` before the query has resolved
+// would seed a default that never updates once the real list arrives, since an
 // initialiser only runs on a component's first mount. Only `accounts.data`
-// gates the split -- it is the one query a stateful default (the create
-// path's own Pay from account, and every Amount currency lookup) is derived
-// from. Members are NOT gated the same way: they seed no stateful default,
-// only an <option> list, so they are handed down as `data ?? []` and simply
-// render empty until their own query resolves.
+// gates the split -- it is the one query a stateful default (the create path's
+// own Pay from account, and every Amount currency lookup) is derived from.
+// Members are NOT gated the same way: they seed no stateful default, only an
+// <option> list, so they are handed down as `data ?? []` and simply render
+// empty until their own query resolves.
 import { type FormEvent, useState } from "react";
 import { Field } from "../../components/Field";
 import { FIELD_CONTROL_CLASS } from "../../components/fieldClasses";
@@ -70,10 +69,10 @@ export function BillModal(props: BillModalProps) {
   // Loading and failed are two states, not one. `!accounts.data` alone meant
   // a failed GET /accounts rendered "Loading…" for as long as the modal
   // stayed open -- react-query gives up retrying, so nothing ever arrives to
-  // replace it. There is no fallback list to degrade to
-  // here: this modal cannot offer a Pay from account, or know the currency
-  // an amount is being typed in, without accounts -- so it says so plainly
-  // instead of pretending to still be working.
+  // replace it. There is no fallback list to degrade to here: this modal
+  // cannot offer a Pay from account, or know the currency an amount is being
+  // typed in, without accounts -- so it says so plainly instead of pretending
+  // to still be working.
   if (accounts.isError) {
     return (
       <Modal open onClose={onClose} title={title}>
