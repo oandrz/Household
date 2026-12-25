@@ -145,7 +145,7 @@ type TransactionView struct {
 	BeforeToAccountOpening   *bool
 }
 
-// TransactionFilter is the design's five filters plus paging. An empty
+// TransactionFilter is the ledger's six filters plus paging. An empty
 // field means no filtering on it, the same "" <-> unset convention this
 // file uses elsewhere.
 //
@@ -307,7 +307,7 @@ type BudgetRepository interface {
 	// The month's row is created only when m sets something. A merge that
 	// only clears, on a month with no row, writes nothing and succeeds: what
 	// it asked for is already true. Clearing a cap the month does not hold
-	// succeeds for the same reason, whoever's category it names.
+	// succeeds for the same reason, whosever category it names.
 	//
 	// domain.ErrBudgetCategoryUnknown when SetCaps names a category that is
 	// not this household's, and then nothing is written. The caller must not

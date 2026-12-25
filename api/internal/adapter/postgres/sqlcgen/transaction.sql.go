@@ -443,10 +443,10 @@ type ListTransactionsRow struct {
 	BeforeToOpening   *bool
 }
 
-// ListTransactions serves the ledger and all five of its filters. Each is
+// ListTransactions serves the ledger and all six of its filters. Each is
 // written as `(sqlc.narg(x)::type IS NULL OR column = ...)`, so an unset
 // filter is a no-op inside one prepared statement rather than a separate
-// query per combination -- thirty-two hand-written variants would drift,
+// query per combination -- sixty-four hand-written variants would drift,
 // and a concatenated string would be an injection surface.
 //
 // uncategorised is a plain boolean, not a narg: false means "no filter",

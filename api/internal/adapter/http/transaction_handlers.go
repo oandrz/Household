@@ -203,7 +203,7 @@ func decodeCursor(raw string) (time.Time, string, bool) {
 	return date, id, true
 }
 
-// parseTransactionFilter reads the design's five filters plus paging. It
+// parseTransactionFilter reads the ledger's six filters plus paging. It
 // answers the month separately because the summary is always about a month
 // even when the ledger is not filtered to one -- an unfiltered ledger still
 // shows "247 in July".

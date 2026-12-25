@@ -111,9 +111,10 @@ type BudgetHistoryMonth struct {
 	Closed   bool // false only for the month containing `today`
 }
 
-// BudgetLineInput is one row Save receives: a category and its cap in minor
-// units. It carries no currency -- Save derives that from the household, the
-// same reason NewTransaction carries no currency field.
+// BudgetLineInput is one cap as Save, Merge and the templates receive it: a
+// category and its cap in minor units. It carries no currency -- the service
+// derives that from the household, the same reason NewTransaction carries no
+// currency field.
 type BudgetLineInput struct {
 	CategoryID string
 	CapMinor   int64
