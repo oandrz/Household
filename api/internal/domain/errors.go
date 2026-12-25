@@ -316,8 +316,8 @@ var (
 	// case collide: a household would not tell "Normal month" from "normal
 	// month" apart in a list. ErrBudgetPresetNameRequired is
 	// NormaliseBudgetPresetName refusing a name that is blank once trimmed.
-	ErrBudgetPresetNameTaken    = errors.New("a saved budget with that name already exists")
-	ErrBudgetPresetNameRequired = errors.New("a saved budget needs a name")
+	ErrBudgetPresetNameTaken    = errors.New("a template with that name already exists")
+	ErrBudgetPresetNameRequired = errors.New("a template needs a name")
 
 	// The goal sentinels. GoalService checks each before its repository call,
 	// following the per-field convention above rather than a generic

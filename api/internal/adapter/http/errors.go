@@ -701,7 +701,7 @@ var domainErrorResponses = []domainErrorResponse{
 		sentinels: []error{domain.ErrUnknownCategoryKind},
 		status:    http.StatusUnprocessableEntity,
 		code:      "INVALID_CATEGORY",
-		message:   "That category does not belong to this kind of transaction.",
+		message:   "A category's kind must be expense or income.",
 	},
 	{
 		sentinels: []error{domain.ErrCategoryNameTaken},

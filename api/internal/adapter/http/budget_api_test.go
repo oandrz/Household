@@ -1230,8 +1230,10 @@ func TestCategoryCreateTakesAKindAndRefusesAnUnknownOne(t *testing.T) {
 
 	rec := env.authed(t, http.MethodPost, "/api/v1/categories",
 		map[string]any{"name": "Kind spending", "kind": "spending"}, session, csrf)
-	if rec.Code != http.StatusUnprocessableEntity {
-		t.Fatalf("unknown kind: status = %d, want 422, body = %s", rec.Code, rec.Body.String())
+	refused := assertErrorResponse(t, rec, http.StatusUnprocessableEntity, "INVALID_CATEGORY")
+	// Someone creating a category has no transaction in hand.
+	if got, want := refused.Error.Message, "A category's kind must be expense or income."; got != want {
+		t.Fatalf("unknown kind: message = %q, want %q", got, want)
 	}
 }
 
