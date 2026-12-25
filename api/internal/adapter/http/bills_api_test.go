@@ -546,6 +546,38 @@ func TestBillsRefuseAnIncomeCategoryOnBothWritePaths(t *testing.T) {
 	assertErrorResponse(t, patchRec, http.StatusUnprocessableEntity, "INVALID_CATEGORY")
 }
 
+// TestBillsKeepTheirArchivedCategoryWhenEdited: archiving a category is one
+// click and must not lock the bills that use it. Editing such a bill, with
+// the category resent as BillModal does, succeeds; choosing a different
+// archived category is still refused.
+func TestBillsKeepTheirArchivedCategoryWhenEdited(t *testing.T) {
+	env := newTestEnv(t)
+	session, csrf := env.signIn(t, env.ownerEmail, env.ownerPassword)
+	accountID := env.mustCreateAccountID(t, session, csrf)
+	categoryID, _ := env.firstExpenseCategory(t, session)
+	created := env.mustCreateBill(t, session, csrf, map[string]any{
+		"name": "Internet", "amountMinor": 45_000, "cadence": "monthly",
+		"nextDue": farFutureDate(), "categoryId": categoryID, "payFromAccountId": accountID,
+	})
+	env.mustArchiveCategory(t, session, csrf, categoryID)
+	otherArchived := env.mustCreateArchivedExpenseCategory(t, session, csrf, "Gone too")
+
+	rec := env.authed(t, http.MethodPatch, "/api/v1/bills/"+created.Bill.ID, map[string]any{
+		"name": "Fibre", "categoryId": categoryID,
+	}, session, csrf)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("edit with the archived category resent: status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	if got := decodeBill(t, rec).Bill; got.Name != "Fibre" || got.CategoryID != categoryID {
+		t.Fatalf("got name %q category %q, want Fibre and the archived category kept", got.Name, got.CategoryID)
+	}
+
+	rec = env.authed(t, http.MethodPatch, "/api/v1/bills/"+created.Bill.ID, map[string]any{
+		"categoryId": otherArchived,
+	}, session, csrf)
+	assertErrorResponse(t, rec, http.StatusUnprocessableEntity, "INVALID_CATEGORY")
+}
+
 // TestBillsUpdateCurrencyMismatchNamesBothCurrencies realises
 // BillService.Update's own doc comment on the wire: the service returns the
 // bare domain.ErrBillCurrencyImmutable sentinel because naming both

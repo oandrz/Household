@@ -279,6 +279,55 @@ func TestListTransactionsFiltersToUncategorised(t *testing.T) {
 	assertErrorResponse(t, rec, http.StatusUnprocessableEntity, "INVALID_CATEGORY_FILTER")
 }
 
+// TestTransactionsKeepTheirArchivedCategoryWhenEdited: a corrected amount on a
+// transaction whose category was archived since must save, and choosing a
+// different archived category must still be refused.
+func TestTransactionsKeepTheirArchivedCategoryWhenEdited(t *testing.T) {
+	env := newTestEnv(t)
+	session, csrf := env.signIn(t, env.ownerEmail, env.ownerPassword)
+	accountID := env.mustCreateAccountID(t, session, csrf)
+	categoryID, _ := env.firstExpenseCategory(t, session)
+	day := time.Date(2026, 7, 10, 12, 0, 0, 0, time.UTC).Format(dayLayout)
+
+	rec := env.authed(t, http.MethodPost, "/api/v1/transactions", map[string]any{
+		"kind": "expense", "occurredOn": day, "description": "Weekly shop",
+		"categoryId": categoryID, "fromAccountId": accountID, "amountMinor": 1_000,
+	}, session, csrf)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create expense: status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	var created struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	path := "/api/v1/transactions/" + created.ID
+
+	env.mustArchiveCategory(t, session, csrf, categoryID)
+	otherArchived := env.mustCreateArchivedExpenseCategory(t, session, csrf, "Gone too")
+
+	rec = env.authed(t, http.MethodPatch, path, map[string]any{"amountMinor": 1_250}, session, csrf)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("correct the amount: status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	var updated struct {
+		Amount struct {
+			Amount int64 `json:"amountMinor"`
+		} `json:"amount"`
+		CategoryID string `json:"categoryId"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &updated); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if updated.Amount.Amount != 1_250 || updated.CategoryID != categoryID {
+		t.Fatalf("got %+v, want amount 1250 with the archived category kept", updated)
+	}
+
+	rec = env.authed(t, http.MethodPatch, path, map[string]any{"categoryId": otherArchived}, session, csrf)
+	assertErrorResponse(t, rec, http.StatusUnprocessableEntity, "INVALID_CATEGORY")
+}
+
 // dayLayout is the wire format POST /transactions takes for occurredOn.
 const dayLayout = "2006-01-02"
 

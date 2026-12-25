@@ -97,6 +97,30 @@ func (env *testEnv) mustCreateExpense(t *testing.T, session, csrf *http.Cookie, 
 	}
 }
 
+// mustArchiveCategory archives categoryID through the API, the way the Budget
+// page's one-click archive does.
+func (env *testEnv) mustArchiveCategory(t *testing.T, session, csrf *http.Cookie, categoryID string) {
+	t.Helper()
+	rec := env.authed(t, http.MethodPost, "/api/v1/categories/"+categoryID+"/archive", nil, session, csrf)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("archive category: status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+}
+
+// mustCreateArchivedExpenseCategory makes a new expense category and archives
+// it at once: a category nobody uses yet, which must still be refused as a
+// choice.
+func (env *testEnv) mustCreateArchivedExpenseCategory(t *testing.T, session, csrf *http.Cookie, name string) string {
+	t.Helper()
+	rec := env.authed(t, http.MethodPost, "/api/v1/categories", map[string]any{"name": name}, session, csrf)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create category: status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	id := decodeCategoryBody(t, rec).Category.ID
+	env.mustArchiveCategory(t, session, csrf, id)
+	return id
+}
+
 // mustPutBudget PUTs body to path and fails the test if the save itself did
 // not succeed.
 func (env *testEnv) mustPutBudget(t *testing.T, session, csrf *http.Cookie, path string, body map[string]any) {

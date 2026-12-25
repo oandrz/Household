@@ -143,7 +143,7 @@ func (s *TransactionService) CreateOrReplay(ctx context.Context, in NewTransacti
 	if in.ReceivedAmountMinor != nil {
 		t.ReceivedAmount = &domain.Money{Amount: *in.ReceivedAmountMinor}
 	}
-	if err := s.validate(ctx, &t); err != nil {
+	if err := s.validate(ctx, &t, ""); err != nil {
 		return domain.Transaction{}, false, err
 	}
 	if err := refuseFutureDate(t.OccurredOn, today); err != nil {
@@ -256,7 +256,7 @@ func (s *TransactionService) Update(ctx context.Context, householdID, id string,
 		t.ReceivedAmount = &domain.Money{Amount: *patch.ReceivedAmountMinor}
 	}
 
-	if err := s.validate(ctx, &t); err != nil {
+	if err := s.validate(ctx, &t, view.Transaction.CategoryID); err != nil {
 		return domain.Transaction{}, err
 	}
 	if dateChanged {
@@ -276,9 +276,13 @@ func (s *TransactionService) Update(ctx context.Context, householdID, id string,
 // by Create and Update so a rule can't be fixed at one call site and missed
 // in its sibling -- the defect class this project keeps hitting.
 //
+// storedCategoryID is the category the record already has ("" on Create). It
+// lets Update say what is unchanged without forking the validation: see
+// validateCategory.
+//
 // The date is the one rule not in here: Create checks it always and Update
 // only when the date changed (see Update).
-func (s *TransactionService) validate(ctx context.Context, t *domain.Transaction) error {
+func (s *TransactionService) validate(ctx context.Context, t *domain.Transaction, storedCategoryID string) error {
 	kind, err := domain.ParseTransactionKind(string(t.Kind))
 	if err != nil {
 		return err
@@ -353,7 +357,7 @@ func (s *TransactionService) validate(ctx context.Context, t *domain.Transaction
 		return err
 	}
 
-	if err := s.validateCategory(ctx, t); err != nil {
+	if err := s.validateCategory(ctx, t, storedCategoryID); err != nil {
 		return err
 	}
 
@@ -401,19 +405,26 @@ func (s *TransactionService) validateReceivedAmount(t *domain.Transaction, fromC
 
 // validateCategory keeps the ledger's promise that a category feeds Budget
 // spend: a transfer is not spend, and an income is not Groceries.
-func (s *TransactionService) validateCategory(ctx context.Context, t *domain.Transaction) error {
+//
+// A category the record already has is not checked for being live: archiving
+// keeps it on existing records, so refusing it would make every edit of an old
+// record fail. The kind rules above and below still run, so keeping an
+// archived expense category while turning the record into income is refused.
+func (s *TransactionService) validateCategory(ctx context.Context, t *domain.Transaction, storedCategoryID string) error {
 	if t.CategoryID == "" {
 		return nil
 	}
 	if t.Kind == domain.TransactionTransfer {
 		return domain.ErrCategoryKindMismatch
 	}
-	ok, err := s.d.Categories.BelongsToHousehold(ctx, t.HouseholdID, t.CategoryID)
-	if err != nil {
-		return err
-	}
-	if !ok {
-		return domain.ErrCategoryKindMismatch
+	if t.CategoryID != storedCategoryID {
+		ok, err := s.d.Categories.BelongsToHousehold(ctx, t.HouseholdID, t.CategoryID)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return domain.ErrCategoryKindMismatch
+		}
 	}
 	kind, err := s.d.Categories.Kind(ctx, t.HouseholdID, t.CategoryID)
 	if err != nil {

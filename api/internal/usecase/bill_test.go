@@ -58,6 +58,12 @@ func withArchivedAccount(id, currency string) billServiceOption {
 	}
 }
 
+// withArchivedCategory archives categories in the CategoryLookup double, for a
+// test about a bill whose category was archived after the bill was made.
+func withArchivedCategory(ids ...string) billServiceOption {
+	return func(f *billServiceFixture) { f.categories.archive(ids...) }
+}
+
 // withMembership registers membershipID as belonging to householdID in the
 // AccountLookup double's memberships map, for a test proving
 // PaidByMembershipID is validated against the CALLER's household, not just
@@ -108,6 +114,7 @@ func newBillService(t *testing.T, repo *fakeBillRepo, opts ...billServiceOption)
 		// wrong-kind and wrong-household cases with no extra wiring.
 		categories: &fakeCategoryLookup{kinds: map[string]domain.CategoryKind{
 			"cat-utilities": domain.CategoryExpense,
+			"cat-dining":    domain.CategoryExpense,
 			"cat-salary":    domain.CategoryIncome,
 		}},
 		fx:    newFXDouble(),
@@ -1197,6 +1204,52 @@ func TestUpdateValidatesTheCategory(t *testing.T) {
 	if updated.Bill.CategoryID != "cat-utilities" {
 		t.Fatalf("category = %q, want cat-utilities", updated.Bill.CategoryID)
 	}
+}
+
+// TestBillKeepsItsArchivedCategoryWhenEdited: archiving a category must not
+// lock the bills that already use it. Only CHOOSING an archived category is
+// refused.
+func TestBillKeepsItsArchivedCategoryWhenEdited(t *testing.T) {
+	ctx := context.Background()
+	today := day("2026-08-09")
+	setup := func() (*fakeBillRepo, *usecase.BillService) {
+		repo := &fakeBillRepo{}
+		repo.add(bill("SP utilities", "2026-08-08", 14230))
+		return repo, newBillService(t, repo, withArchivedCategory("cat-utilities", "cat-dining"))
+	}
+
+	t.Run("resending the same category with a new name succeeds", func(t *testing.T) {
+		_, svc := setup()
+		name, same := "SP Group", "cat-utilities"
+		updated, err := svc.Update(ctx, "h1", "bill-1", usecase.BillPatch{Name: &name, CategoryID: &same}, today)
+		if err != nil {
+			t.Fatalf("Update: %v", err)
+		}
+		if updated.Bill.Name != "SP Group" || updated.Bill.CategoryID != "cat-utilities" {
+			t.Fatalf("got name %q category %q, want renamed and still cat-utilities", updated.Bill.Name, updated.Bill.CategoryID)
+		}
+	})
+
+	t.Run("a patch without a category succeeds", func(t *testing.T) {
+		_, svc := setup()
+		name := "SP Group"
+		updated, err := svc.Update(ctx, "h1", "bill-1", usecase.BillPatch{Name: &name}, today)
+		if err != nil {
+			t.Fatalf("Update: %v", err)
+		}
+		if updated.Bill.CategoryID != "cat-utilities" {
+			t.Fatalf("category = %q, want cat-utilities kept", updated.Bill.CategoryID)
+		}
+	})
+
+	t.Run("moving to a different archived category is refused", func(t *testing.T) {
+		_, svc := setup()
+		other := "cat-dining"
+		_, err := svc.Update(ctx, "h1", "bill-1", usecase.BillPatch{CategoryID: &other}, today)
+		if !errors.Is(err, domain.ErrCategoryKindMismatch) {
+			t.Fatalf("err = %v, want domain.ErrCategoryKindMismatch", err)
+		}
+	})
 }
 
 func TestUpdateRefusesRepointingToADifferentCurrencyAccount(t *testing.T) {

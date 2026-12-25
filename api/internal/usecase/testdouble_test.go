@@ -3084,12 +3084,27 @@ func (f *fakeTransactionRepo) MonthTotals(_ context.Context, householdID string,
 // fakeCategoryLookup answers the two questions validation asks, and nothing
 // else -- the narrow port it stands in for.
 type fakeCategoryLookup struct {
-	kinds map[string]domain.CategoryKind // category id -> kind, for one household
+	kinds    map[string]domain.CategoryKind // category id -> kind, for one household
+	archived map[string]bool                // category ids archived since they were made
 }
 
+// BelongsToHousehold answers false for an archived category, as the Postgres
+// adapter does: it means "a category somebody may choose now", not "a
+// category that exists". Kind still answers for an archived one.
 func (f *fakeCategoryLookup) BelongsToHousehold(_ context.Context, _, categoryID string) (bool, error) {
 	_, ok := f.kinds[categoryID]
-	return ok, nil
+	return ok && !f.archived[categoryID], nil
+}
+
+// archive marks categories archived, the way the Budget page's one-click
+// archive does after records already use them.
+func (f *fakeCategoryLookup) archive(ids ...string) {
+	if f.archived == nil {
+		f.archived = map[string]bool{}
+	}
+	for _, id := range ids {
+		f.archived[id] = true
+	}
 }
 
 func (f *fakeCategoryLookup) Kind(_ context.Context, _, categoryID string) (domain.CategoryKind, error) {

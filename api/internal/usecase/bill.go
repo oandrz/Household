@@ -525,7 +525,7 @@ func (s *BillService) Create(ctx context.Context, in NewBill, today time.Time) (
 		}
 	}
 
-	if err := s.validateCategory(ctx, in.HouseholdID, in.CategoryID); err != nil {
+	if err := s.validateCategory(ctx, in.HouseholdID, in.CategoryID, ""); err != nil {
 		return BillView{}, err
 	}
 	if err := refuseAtCap(ctx, s.deps.Usage, in.HouseholdID, domain.LimitBills); err != nil {
@@ -625,7 +625,8 @@ func (s *BillService) Update(ctx context.Context, householdID, billID string, pa
 		// Checked again here: a patch can name a DIFFERENT category than
 		// the one Create validated. ClearCategory above needs no check --
 		// "" is always valid (uncategorised).
-		if err := s.validateCategory(ctx, householdID, *patch.CategoryID); err != nil {
+		// b.CategoryID is still the stored one here.
+		if err := s.validateCategory(ctx, householdID, *patch.CategoryID, b.CategoryID); err != nil {
 			return BillView{}, err
 		}
 		b.CategoryID = *patch.CategoryID
@@ -887,16 +888,24 @@ func billStartOfDay(t time.Time) time.Time {
 //
 // "" is uncategorised, always valid -- the same convention
 // PaidByMembershipID's own check above uses.
-func (s *BillService) validateCategory(ctx context.Context, householdID, categoryID string) error {
+//
+// storedCategoryID is what the bill already has ("" on Create). Archiving a
+// category keeps it on the bills that use it, so resending that same id must
+// not be refused because it is archived now: BelongsToHousehold means "may be
+// chosen today", which is the wrong question for a category the bill already
+// holds. Don't skip the kind check too: it is cheap and still true.
+func (s *BillService) validateCategory(ctx context.Context, householdID, categoryID, storedCategoryID string) error {
 	if categoryID == "" {
 		return nil
 	}
-	ok, err := s.deps.Categories.BelongsToHousehold(ctx, householdID, categoryID)
-	if err != nil {
-		return err
-	}
-	if !ok {
-		return domain.ErrCategoryKindMismatch
+	if categoryID != storedCategoryID {
+		ok, err := s.deps.Categories.BelongsToHousehold(ctx, householdID, categoryID)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return domain.ErrCategoryKindMismatch
+		}
 	}
 	kind, err := s.deps.Categories.Kind(ctx, householdID, categoryID)
 	if err != nil {
