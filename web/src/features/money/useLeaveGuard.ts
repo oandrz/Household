@@ -61,6 +61,16 @@ export function useLeaveGuard(): LeaveGuard {
     // Back or Forward has moved the browser, and has not been answered yet.
     isBrowserAhead: false,
   });
+  const isMounted = useRef(true);
+
+  // Set again in the set-up: StrictMode runs the clean-up once, in development,
+  // while the page is still there.
+  useEffect(() => {
+    isMounted.current = true;
+    return () => {
+      isMounted.current = false;
+    };
+  }, []);
 
   // Answers whether to stop the move. The newest press decides, and one that
   // has been overtaken never moves the page.
@@ -94,8 +104,12 @@ export function useLeaveGuard(): LeaveGuard {
 
       if (isBrowserMove) {
         // Never answered when a newer Back or Forward is waiting: that one is
-        // put back by the whole distance, and both would go too far.
-        if (press !== presses.current.newestBrowserMove) return new Promise<never>(() => {});
+        // put back by the whole distance, and both would go too far. Nor once
+        // this page has gone, as when the session ends during the save: the
+        // address belongs to the sign-in page by then, and undoing the move
+        // would put this page's back.
+        const isOvertaken = press !== presses.current.newestBrowserMove;
+        if (isOvertaken || !isMounted.current) return new Promise<never>(() => {});
         presses.current.isBrowserAhead = false;
       }
       if (press !== presses.current.count) return true;

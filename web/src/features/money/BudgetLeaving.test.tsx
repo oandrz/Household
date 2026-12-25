@@ -14,6 +14,7 @@ import {
   type RouterHistory,
 } from "@tanstack/react-router";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { type ExoticComponent, Fragment, type ReactNode, StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { setUnauthorizedHandler } from "../../api/client";
 import { createAppQueryClient } from "../../api/queryClient";
@@ -57,6 +58,10 @@ const AUGUST = monthOf("2026-08", 70000);
 const PATCH_JULY = "PATCH /api/v1/budgets/2026-07";
 const ok = (body: unknown): RouteResponse => ({ status: 200, body });
 const REFUSED: RouteResponse = { status: 422, body: { error: { code: "INVALID", message: "The server said no." } } };
+const NO_SESSION: RouteResponse = {
+  status: 401,
+  body: { error: { code: "UNAUTHENTICATED", message: "Sign in required." } },
+};
 
 // Signed in with the Money space, so the sidebar has links to leave by.
 const ME = meRoute("Asia/Singapore")["GET /api/v1/auth/me"].body as Me;
@@ -69,6 +74,7 @@ async function openBudget(
   path: string,
   routes: Record<string, RouteResponse | RouteResponse[]> = {},
   history: RouterHistory = createMemoryHistory({ initialEntries: [path] }),
+  Mode: ExoticComponent<{ children?: ReactNode }> = Fragment,
 ) {
   const fetchMock = stubFetchRoutes({
     "GET /api/v1/auth/me": SIGNED_IN,
@@ -87,9 +93,11 @@ async function openBudget(
   // As the app does it, so a session that has ended is noticed here too.
   setUnauthorizedHandler(createUnauthorizedHandler(router, queryClient));
   render(
-    <QueryClientProvider client={queryClient}>
-      <RouterProvider router={router} />
-    </QueryClientProvider>,
+    <Mode>
+      <QueryClientProvider client={queryClient}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>
+    </Mode>,
   );
   await screen.findByLabelText("Cap for Groceries");
   return {
@@ -335,10 +343,6 @@ describe("leaving the page with a number typed", () => {
 // There is no one left to save an amount for, and the page that would ask about
 // it is already gone. Holding the move would leave the person on a dead page.
 describe("a session that ends with a number typed", () => {
-  const NO_SESSION: RouteResponse = {
-    status: 401,
-    body: { error: { code: "UNAUTHENTICATED", message: "Sign in required." } },
-  };
   // A refresh of the page must be free to go too.
   async function seesSignIn(address: () => string) {
     expect(await screen.findByText("Welcome back.")).toBeInTheDocument();
@@ -420,7 +424,8 @@ describe("the browser's own controls", () => {
     history.destroy();
     window.history.replaceState(null, "", "/");
   });
-  const openInBrowser = () => openBudget("/money/budget?month=2026-07", {}, history);
+  const openInBrowser = (routes: Record<string, RouteResponse | RouteResponse[]> = {}) =>
+    openBudget("/money/budget?month=2026-07", routes, history);
 
   it.each([
     ["warns", "abc", true],
@@ -434,8 +439,14 @@ describe("the browser's own controls", () => {
     expect(refresh.defaultPrevented).toBe(isWarned);
   });
 
-  it("Back stays on the month while its number is bad, and works once it is not", async () => {
-    await openInBrowser();
+  // StrictMode is how the app runs in development. It takes every effect down
+  // and puts it up again, which must not leave the guard thinking the page has
+  // gone.
+  it.each([
+    ["", Fragment],
+    [" in StrictMode", StrictMode],
+  ])("Back stays on the month while its number is bad, and works once it is not%s", async (_, Mode) => {
+    await openBudget("/money/budget?month=2026-07", {}, history, Mode);
     nextMonth();
     await waitFor(() => expect(cap()).toHaveValue("700.00"));
     await typeCap("abc");
@@ -461,8 +472,8 @@ describe("the browser's own controls", () => {
   }
   // Lands on September, with July and August behind it and `monthsAhead` more
   // to go Forward to.
-  async function openInTheMiddle(monthsAhead: number) {
-    const page = await openInBrowser();
+  async function openInTheMiddle(monthsAhead: number, routes?: Record<string, RouteResponse | RouteResponse[]>) {
+    const page = await openInBrowser(routes);
     await goTo("2026-08", nextMonth);
     await goTo("2026-09", nextMonth);
     const ahead = ["2026-10", "2026-11"].slice(0, monthsAhead);
@@ -595,6 +606,45 @@ describe("the browser's own controls", () => {
   const BUDGET = on("/money/budget", "July 2026");
   const answerQuestion = (name: string) =>
     fireEvent.click(within(leaveQuestion()!).getByRole("button", { name }));
+
+  // The sign-in page has taken over the address by the time the save is
+  // answered. Undoing the Back then would put a Budget address on it, or leave
+  // the router ignoring the next Back.
+  describe("a Back waiting for a save when the session ends", () => {
+    const SIGN_IN = on("/sign-in", "another page");
+    async function backWhileSaving() {
+      await openInTheMiddle(1, {
+        "GET /api/v1/auth/me": [SIGNED_IN, NO_SESSION],
+        "POST /api/v1/auth/sign-out": { status: 204, body: null },
+      });
+      const answer = holdPatch();
+      await typeCap("900");
+      pressBack();
+      await landings(1);
+      return answer;
+    }
+    async function staysOnSignIn() {
+      expect(await everywhere()).toEqual(SIGN_IN);
+      expect(screen.getByText("Welcome back.")).toBeInTheDocument();
+      // Back to a month finds no session either, and is sent here again.
+      pressBack();
+      expect(await everywhere()).toEqual(SIGN_IN);
+    }
+
+    it("is left alone when the save itself finds it has ended", async () => {
+      const answer = await backWhileSaving();
+      await answer(NO_SESSION);
+      await staysOnSignIn();
+    });
+
+    it("is left alone when Sign out is pressed before the save is answered", async () => {
+      const answer = await backWhileSaving();
+      fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+      expect(await screen.findByText("Welcome back.")).toBeInTheDocument();
+      await answer(NO_SESSION);
+      await staysOnSignIn();
+    });
+  });
 
   describe("with the question about leaving open", () => {
     // On Budget, with Transactions behind it and perhaps a month ahead.
