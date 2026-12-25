@@ -10,9 +10,40 @@ in three months or someone new.
 
 ## 1. Where things stand
 
-> **Saved budgets, and four Budget fixes from the persona test. Built,
-> reviewed and walked in a real browser on branch `feat/saved-budgets`,
-> 2026-12-21. Pull request open; not merged, not deployed.**
+> **Budget is one page you edit in place. Built on branch
+> `feat/budget-sheet`, 2026-12-25. Not merged, not deployed.**
+> The product owner said "I can't add my own category" and "I can't create my
+> own budget": both were possible, but only inside the Edit budget dialog. That
+> dialog is gone. Caps and income are typed on the page and save themselves,
+> categories are managed in the rows, and any category field can create one. A
+> month with no caps offers Copy, Use my usual spending and Templates (the new
+> name for saved budgets). The Uncategorised row has "Sort these". New routes:
+> `PATCH /budgets/{month}` and `GET /budgets/{month}/suggestions`. **No
+> migration and nothing to configure.** How it works:
+> `docs/SYSTEM_DESIGN.md` §5, "Budget — typing a cap on the page".
+> **Next:** the full browser walk of the finished branch, then the pull request.
+> **To try on a real phone**, because every check so far was Chromium on a
+> computer: type three caps in a row and watch that the keyboard does not cover
+> the next one; press ⋯ on a lower row straight after typing a cap; type `abc`
+> in a cap, then open another page from the menu, and try both Stay and Leave
+> without saving; press Back with a cap half typed; start next month with Copy;
+> sort a few uncategorised expenses, where the keyboard may open by itself on
+> the next row. On an iPhone and in Safari on a Mac if possible: Safari's Tab
+> key skips "Use it" there, which is known. A screen reader has not been tried
+> at all.
+> **Known gaps** are in the tracker's 🟡 rows. One is wider than Budget: in nine
+> other dialogs a late save can close a dialog that was reopened (tracker §2).
+> `NewSectionModal` is the worst and the one to fix first.
+> **Do not** fill a new month automatically (the owner refused it twice); send a
+> `PUT` for a single cap (it would undo what the other owner just changed);
+> treat a blank cap as 0; or go back to `useBlocker` or a move held open while a
+> question is asked (`useLeaveGuard.ts` says why).
+
+> **Saved budgets, and four Budget fixes from the persona test. Merged to
+> `main` as #123 (`0aca080`), 2026-12-21. Not confirmed as deployed: check the
+> build on the box; migration `00029` runs on deploy.** *Saved budgets are
+> called Templates, and the Edit budget dialog described here is gone, once the
+> branch above merges.*
 > A household can save a month's income and caps under a name ("Normal
 > month") and reuse it for any month: as a card on an empty month, through
 > "Load a saved budget" in Edit budget, or "Save as a named budget…" from the
@@ -24,13 +55,11 @@ in three months or someone new.
 > The four fixes: category names get their own line on a phone, History says
 > "over"/"under" in words, an Uncategorised row makes the categories add up
 > to Spent, and a refused cap or income says what is wrong under that field.
-> **Next:** merge, deploy (the migration runs on deploy), then close the five
-> known gaps named in the tracker's 🟡 Saved budgets row — the silent empty
-> month when saved budgets fail to load first. The persona Playwright tests in
+> **Next:** deploy (the migration runs on deploy). The five known gaps this
+> shipped with are closed on the branch above. The persona Playwright tests in
 > `web-agent-testers/tests` were not replayed: `@playwright/test` is not
-> installed in the project. Older and unrelated: an already-archived category
-> row in Edit budget still offers "Archive".
-> **Do not** make "Save as a named budget…" save the month too, or let a
+> installed in the project.
+> **Do not** make saving a named budget save the month too, or let a
 > saved budget cap an archived category: both were the product owner's
 > explicit choices (spec `docs/superpowers/specs/2026-12-20-saved-budgets-and-budget-fixes-design.md`).
 
@@ -307,7 +336,7 @@ test driving the three transactions write routes without a CSRF token.
 | 0 — Skeleton | Clean-architecture layout, Docker, Compose, Make, migrations, health endpoints | **Done** |
 | 1 — Household & identity | Sign-in, magic link, invite acceptance, lockout, members, roles, capabilities, spaces, Settings | **Done** |
 | — Self-serve sign-up | Sign-up, household provisioning, an ISO 4217 currency allowlist and list endpoint, `adminctl prune`, a per-IP rate limiter | **Done, browser walk 15/15** (2026-07-30) |
-| 2 — Money | **Accounts**: manual entry, net worth, assets/liabilities breakdown, archive and restore — **done, browser walk 15/15**. **Transactions**: ledger, categories, filters, keyset paging, month-to-date spend — **done, browser walk 15/15**. **Budget**: envelope per category with pace, empty state and templates, Edit-budget modal with category create/rename/archive, History modal and month picker — **done, browser walk 15/15** (2026-07-31, two defects found at criterion 9 and fixed mid-walk; see `docs/superpowers/plans/2026-07-30-hearth-budget-verification.md`). **Goals**: savings targets whose progress is a contributions ledger (not an account balance), the New/Edit goal modal, contributions add/delete/list by source, the Monthly contributions card, and Budget's own manual rollover into a goal — **done, browser walk 15/15** (2026-08-01, one defect found at criterion 12 and fixed mid-walk: archive and restore shipped with no way to *archive* — every layer existed and no screen called `useGoals.archiveGoal`, so "Show archived" and every Restore button led out of a state no household could enter, `82453ff`; see `docs/superpowers/plans/2026-08-01-hearth-goals-verification.md` and `docs/LEARNING.md` pattern 15). **Bills**: recurring bills on a one-off/monthly/quarterly/yearly cadence, Mark paid writing a real expense transaction and its undo reversing all three writes, archive and restore, a subscriptions rollup — **done, browser walk 15/15** (2026-08-10, one defect found at criterion 14 and swept for the class rather than fixed as one instance: `BillsPage.tsx` answered a limited member's routine "not the owner" 403 with the same red alert a genuine server failure gets, where sibling `GoalsPage.tsx` already distinguishes the two — and the identical gap turned out to be sitting in `BudgetPage.tsx` and `TransactionsPage.tsx` too, fixed the same walk; see `docs/superpowers/plans/2026-08-09-hearth-bills-verification.md` and `docs/LEARNING.md` pattern 1). Accounts, Transactions, Budget, Goals, Bills all built and walked; **slice 2 (Money) is done** | **Done** |
+| 2 — Money | **Accounts**: manual entry, net worth, assets/liabilities breakdown, archive and restore — **done, browser walk 15/15**. **Transactions**: ledger, categories, filters, keyset paging, month-to-date spend — **done, browser walk 15/15**. **Budget**: envelope per category with pace, empty state and templates, Edit-budget modal with category create/rename/archive (replaced by editing on the page, 2026-12-25, top of this section), History modal and month picker — **done, browser walk 15/15** (2026-07-31, two defects found at criterion 9 and fixed mid-walk; see `docs/superpowers/plans/2026-07-30-hearth-budget-verification.md`). **Goals**: savings targets whose progress is a contributions ledger (not an account balance), the New/Edit goal modal, contributions add/delete/list by source, the Monthly contributions card, and Budget's own manual rollover into a goal — **done, browser walk 15/15** (2026-08-01, one defect found at criterion 12 and fixed mid-walk: archive and restore shipped with no way to *archive* — every layer existed and no screen called `useGoals.archiveGoal`, so "Show archived" and every Restore button led out of a state no household could enter, `82453ff`; see `docs/superpowers/plans/2026-08-01-hearth-goals-verification.md` and `docs/LEARNING.md` pattern 15). **Bills**: recurring bills on a one-off/monthly/quarterly/yearly cadence, Mark paid writing a real expense transaction and its undo reversing all three writes, archive and restore, a subscriptions rollup — **done, browser walk 15/15** (2026-08-10, one defect found at criterion 14 and swept for the class rather than fixed as one instance: `BillsPage.tsx` answered a limited member's routine "not the owner" 403 with the same red alert a genuine server failure gets, where sibling `GoalsPage.tsx` already distinguishes the two — and the identical gap turned out to be sitting in `BudgetPage.tsx` and `TransactionsPage.tsx` too, fixed the same walk; see `docs/superpowers/plans/2026-08-09-hearth-bills-verification.md` and `docs/LEARNING.md` pattern 1). Accounts, Transactions, Budget, Goals, Bills all built and walked; **slice 2 (Money) is done** | **Done** |
 | 3 — Marriage | Retros, Vision, Agreements | **Retros**: code-complete and reviewed clean across fifteen code tasks, `docs/FEATURE_TRACKER.md`'s Marriage rows updated — **its own browser walk has run and passed, 15 of 15** (2026-08-18, Task 17), recorded in `docs/superpowers/plans/2026-08-16-hearth-retros-verification.md`. **Vision**: real end to end — `VisionPage.tsx` (task 11 of a 15-task plan) renders the theme, pillars and milestones `useVision` exposes, and `VisionModal.tsx` (task 12) is the whole-document editor all three of its entry points now open (the header's Edit vision button, "+ Add milestone" and the empty state's own call to action), so a household can set a year's vision, not only see it. **Vision's own browser walk (task 15) has run and passed, 15 of 15** (2026-08-29), recorded in `docs/superpowers/plans/2026-08-28-hearth-vision-verification.md`; no product defect needed a code fix, and one latent defect the final whole-branch review re-classified out of "accepted trade-off" is recorded rather than fixed here — editing a vision whose linked goal was deleted resets that measure to a typed `0 of 1`, dormant only because Goals has no `DELETE` route to reach it through the product, so the fix belongs to whoever builds that route. Merged as `6c48f6f`. **Agreements, Marriage's last feature, is code-complete, reviewed across eighteen tasks, and walked** — the whole-branch review was run against `f1631a4` on branch `agreements-spec`, and the branch is **merged to `main` as `a969f39`, [PR #20](https://github.com/oandrz/Household/pull/20)** (2026-09-06; its own fix wave's commits sit between the two): four tables (`agreement_sections`, `agreement_proposals`, `agreements`, `agreement_signatures`, the last two naming each other in a cycle closed by an `ALTER TABLE`), `AgreementRepository` and `AgreementService`, seven routes joining Retros' and Vision's own route group, and the frontend — `AgreementsPage.tsx`, its three modals, and the read-only "To discuss" block `RetrosPage.tsx` now mounts unconditionally. The propose → sign lifecycle is the first flow in this product with two authors and a gap in time between them: every change needs every **current** owner's signature (decision 4), the proposer signs implicitly in the same transaction that writes the proposal (decision 5), and signing locks the target agreement row, not the proposal (decision 12) — see `docs/SYSTEM_DESIGN.md` §5. Nothing is ever deleted (decision 9): a removal is a stamp, and Restore is an ordinary add proposal pre-filled with the removed wording (decision 18). It was blocked until 2026-09-05 on what "both sign" means in a household with one owner — **settled: fewer than two owners, no Agreements** — and the spec written the same day carries 22 numbered decisions in full. **Agreements' own fifteen-criterion browser walk ran 2026-09-06 and passed 15 of 15**, recorded in `docs/superpowers/plans/2026-09-05-hearth-agreements-verification.md`, moving eight of `docs/FEATURE_TRACKER.md`'s Agreements rows from 🟡 to ✅. **The walk found and fixed one real product defect**: `ProposeAgreementModal.tsx` computed `previousBody` by reading it live off the `sections` prop at send time rather than snapshotting it when the target was chosen, so the first background refetch reaching an open modal after any edit or remove landed on its target (an edit or remove always retires the old row's id, decision 9) made that live lookup return `""` for a `targetId` that no longer resolved to anything — a shape the database's own `agreement_proposals_shape` CHECK refuses outright, surfacing as a dead-end generic error instead of the conflict banner this exact situation was built to show. Fixed, mutation-checked, re-verified live (`1325197`). **With the walk passed, slice 3 (Marriage) is done**: Retros, Vision and Agreements are all code-complete, reviewed, and each walked 15/15 in a real browser. |
 | 4 — Family | Calendar | **Out of this release — deferred by the product owner, 2026-09-07.** Not cut and not blocked: its dependency on Bills (bill dates on the month grid) was satisfied on 2026-08-10 and nothing about it proved unbuildable. All three of `docs/FEATURE_TRACKER.md` §7's rows are 🚫, and the two deferred ones say what would bring them back. The dark-shipped `GET /api/v1/family/calendar` stub (`router.go:208-209`, behind `domain.FlagFamilyCalendar`, default off) **stays** — it is the flags spec's own dark-shipping proof, not calendar work |
 | 5 — Overview | Read-only aggregation across 2–4 | **Interim page built** (2026-08-01, grown 2026-08-10, 2026-08-16) — `/` carries five of the design's **seven** cards (counted off `design/Household Dashboard.dc.html`'s own Overview screen — the money row of four, Marriage's "Next retro", "This week" and "Vision 2026"; its header "+ Add" is a button, not a card) that Money and Marriage can supply (net worth, this month's budget, goals on track, the next bill due, and — added by Retros — the next retro with its open action count), a setup checklist and a four-entry "+ Add" (Transaction, Account, Savings goal, Bill). The M2 walk on the first two cards and the two-entry menu ran **14 of 14**, one real defect found and fixed mid-walk; the goals card and its menu entry were covered by Goals' own walk at its criterion 11 (2026-08-01); the next-bill card by Bills' own Task 18 walk. **The next-retro card is new since and has now been checked for overflow, not for content** — Retros' own Task 17 walk (2026-08-18, 15/15) verified it at all four widths (criterion 15: 305/305, 360/360, 768/768, 1440/1440, no overflow), but unlike Goals' criterion 11 and Bills' Task 18 walk, no criterion in Task 17 exercised the card's own figures — `openActionCount` was already pinned by its own fix and test beforehand, not by this walk. **Vision's own two surfaces shipped 2026-08-29** (Vision task 13): the `Vision 2026` card (`VisionCard.tsx`, one line per pillar showing that pillar's first measure with live figures) and the Vision check-in strip inside `NextRetroCard.tsx`, both covered by Vision's own 15/15 walk — so `/` now carries **six** of the seven, not five. The one remaining card ("This week" agenda) needs Family — **which is out of this release as of 2026-09-07, so Overview closes this release at six of seven cards.** That row stays ⬜ rather than 🚫 in the tracker: the owner deferred the calendar, not this card. The page grows into the designed one rather than being replaced |
@@ -1267,7 +1296,7 @@ curl -s -i http://oink.my.id/ | head -2   # a 302 to .../urlblock.php means stil
 Until then, the two household members on Singtel use Wi-Fi, or turn Mobile
 Protect off in the My Singtel app.
 
-### Mobile: eight things measured and deliberately left
+### Mobile: seven things measured and deliberately left
 
 None of these blocks use of the product on a phone; each was measured, and each
 was left for a reason worth reading before "fixing" it.
@@ -1281,10 +1310,6 @@ was left for a reason worth reading before "fixing" it.
   ~40px left block, and doing it properly needs the row restructure the spec
   forbids); and `BudgetRolloverCard`'s "Move into goal", which is genuinely
   inline mid-sentence so `min-height` does not apply to it at all.
-- **`BudgetPage`'s `‹`/`›` month arrows were raised on height only** (`h-11`,
-  no `w-11`) because the full square wraps "Edit budget" onto two lines in that
-  row's real state. The restored desktop arrow is 3.94 × 19.5px — a
-  pre-existing small target this round declined to widen, not one it created.
 - **`<main>` stays `inert` if the viewport crosses `lg` while the drawer is
   open** — the hamburger and backdrop are both `lg:hidden` by then. Recovery is
   Escape *or* any sidebar click (`<nav>` is a sibling of `<main>` and never
