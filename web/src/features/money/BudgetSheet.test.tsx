@@ -2,6 +2,7 @@
 // behind it: every test asserts the request the server would get.
 // BudgetPage.test.tsx covers the page around it.
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { holdReplies, stubFetchRoutes, type RouteResponse } from "../../test/fetchStub";
 import { renderWithRouter } from "../../test/renderWithRouter";
@@ -272,6 +273,28 @@ describe("Sort these", () => {
     await screen.findByRole("combobox");
     fireEvent.click(button("Close"));
     await waitFor(() => expect(button("Sort these")).toHaveFocus());
+  });
+
+  // The browser's Back works while a dialog is open.
+  it("closes when the page moves to another month, and stays closed on the way back", async () => {
+    stubFetchRoutes({ [ROSTER]: ok({ categories: [expense(GROCERIES)] }), ...ROUTES });
+    let showMonth!: (month: string) => void;
+    function SheetForAnyMonth() {
+      const [month, setMonth] = useState("2026-07");
+      showMonth = setMonth;
+      return (
+        <UnsavedAmountsProvider>
+          <BudgetSheet data={{ ...BEFORE, month }} suggestions={NO_SUGGESTIONS} merge={async () => {}} />
+        </UnsavedAmountsProvider>
+      );
+    }
+    renderWithRouter(<SheetForAnyMonth />);
+    fireEvent.click(await screen.findByRole("button", { name: "Sort these" }));
+    await screen.findByRole("combobox");
+    act(() => showMonth("2026-06"));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    act(() => showMonth("2026-07"));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
   it("leaves a cap that could not be saved as it was typed", async () => {

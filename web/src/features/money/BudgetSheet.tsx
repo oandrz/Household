@@ -59,8 +59,10 @@ export function BudgetSheet({ data, symbol, suggestions, merge }: BudgetSheetPro
   }
 
   const hasUncategorised = data.uncategorisedSpentMinor > 0;
-  // The month being sorted, so that Back to another month closes the dialog.
+  // The month being sorted, not just "open": the browser's Back works while the
+  // dialog is up. It closes on another month, and coming back must not open it.
   const [sortingMonth, setSortingMonth] = useState<string | null>(null);
+  if (sortingMonth !== null && sortingMonth !== data.month) setSortingMonth(null);
   const isOnSortButton = useRef(false);
 
   function closeSorting() {
@@ -141,7 +143,7 @@ export function BudgetSheet({ data, symbol, suggestions, merge }: BudgetSheetPro
       )}
       {/* Not inside the Uncategorised row, which goes when the last one is
           sorted, while the dialog still has "All sorted" to say. */}
-      {sortingMonth === data.month && <SortUncategorisedModal month={data.month} onClose={closeSorting} />}
+      {sortingMonth !== null && <SortUncategorisedModal month={data.month} onClose={closeSorting} />}
     </div>
   );
 }
