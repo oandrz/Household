@@ -264,7 +264,8 @@ income is optional.
   **Archived categories** at the bottom and press **Restore**.
 
 You can also make a category while adding a transaction or a bill. Type its
-name in the category box and choose **+ Create "…"**.
+name in the category box and choose **+ Create "…"**. A line above the list
+reminds you.
 
 ### Start a new month
 
@@ -366,7 +367,8 @@ any of these; they are there so the service stays quick for everyone.
 - **People** — 30 members, 20 invites waiting at once, 20 API tokens in use.
 - **Text** — names up to 80 characters, a transaction description up to 200,
   notes up to 500. The boxes stop you typing past the limit.
-- **Budgets** — any month from January 2000 to two years ahead.
+- **Budgets** — any month from January 2000 to two years ahead. Other months
+  open to look at only, and say so at the top.
 - **Budget templates** — 200 of your own. Deleting one frees its place.
 
 At a limit the form says which one, for example "This household has reached

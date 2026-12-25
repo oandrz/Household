@@ -3208,7 +3208,7 @@ sequenceDiagram
         Svc->>Repo: LatestWithCapsBefore(householdID, month)
         Repo-->>Svc: a month to offer, or ErrNotFound for none
     end
-    Svc-->>H: BudgetMonthView{ budget, spent, totals,<br/>by-category with hasCap, uncategorised amount and count,<br/>by-person, excludedNoRate, copyableMonth, rolloverAmountMinor }
+    Svc-->>H: BudgetMonthView{ budget, spent, totals,<br/>by-category with hasCap, uncategorised amount and count,<br/>by-person, excludedNoRate, editable, copyableMonth, rolloverAmountMinor }
     H-->>B: 200 — same shape whether or not a budget exists, and no budget was stored
 
     B->>H: PATCH /api/v1/budgets/{month} { caps, clearCaps, income }
@@ -3279,6 +3279,14 @@ a currency the household does not have.
 **`hasCap` tells "no cap" from "a cap of 0".** `capMinor` is 0 for both. No
 cap means the category is not budgeted. A cap of 0 means "spend nothing here",
 so any spending shows as over. Never test `capMinor > 0`.
+
+**`editable` says whether the month may be changed at all.** It is
+`domain.BudgetMonthAllowed`, the same check that makes every write answer `422
+BUDGET_MONTH_OUT_OF_RANGE`, so the page and the server cannot disagree. A month
+outside the window can still be read, because a transaction can have any date.
+The page then says so at the top, makes its amounts read-only and offers no
+Copy, usual spending or Templates. Categories belong to the household, not the
+month, so they can still be added and changed there.
 
 **`copyableMonth` is an offer.** It is the latest earlier month that has a cap
 on a category still in use, however long ago, and only for a month that has no

@@ -64,6 +64,11 @@ type BudgetMonthView struct {
 	ExcludedNoRate []ExcludedTransaction
 	OverCount      int
 
+	// Editable is whether this month's caps and income may be changed:
+	// domain.BudgetMonthAllowed, the rule every write is refused by. A month
+	// outside it can still be read, because money can be spent on any date.
+	Editable bool
+
 	// CopyableMonth is the latest earlier month whose caps could be copied
 	// into this one. It is only ever offered, never applied: reading a month
 	// stores no caps. nil when this month already has caps, or no earlier
@@ -293,6 +298,7 @@ func (s *BudgetService) Month(ctx context.Context, householdID string, month, to
 		ByPerson:            byPerson,
 		ExcludedNoRate:      tally.excluded,
 		OverCount:           overCount,
+		Editable:            domain.BudgetMonthAllowed(month, today),
 		CopyableMonth:       copyableMonth,
 		RolledOverAt:        rolledOverAt,
 		RolloverGoalID:      rolloverGoalID,

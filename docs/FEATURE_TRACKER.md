@@ -1748,7 +1748,9 @@ whatever its capitals, archived and income categories included.
 **A new category can also be made where one is needed (2026-12-25).** The
 category field in the transaction form, the bill form and "Sort these" is one
 that filters as you type (`CategoryPicker.tsx`). Text that matches nothing
-offers "Create …"; the name of an archived category offers "Restore …". The
+offers "Create …"; the name of an archived category offers "Restore …". While
+the list is open a line above it says "Type a new name to add a category.",
+because testers who only opened the list did not find this. The
 new category is real at once, even if the form is then cancelled. A form will
 not save while the field holds text that names no category, so nothing is
 quietly saved as uncategorised. Before this, a household looking for its own
@@ -1797,6 +1799,10 @@ gone, and with it the "Edit budget" and "Import last month" buttons.
   rest.
 - **The month is in the address** (`/money/budget?month=2027-01`), so Back, a
   reload and a shared link all work.
+- **A month no budget can be set for says so as it opens** (before January
+  2000, or more than two years ahead). Its amounts are grey and cannot be typed
+  in, and Copy, "Use my usual spending", "Use it" and Templates are not
+  offered. What was spent still shows, and categories can still be managed.
 
 Two owners editing different caps at the same time both keep theirs, because
 each save names only what changed. How it works is in

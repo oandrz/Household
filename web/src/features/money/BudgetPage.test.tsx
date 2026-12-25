@@ -79,6 +79,7 @@ function budgetFixture(overrides: Partial<BudgetMonthResponse> = {}): BudgetMont
     excludedNoRate: 0,
     overCount: 1,
     copyableMonth: null,
+    editable: true,
     uncategorisedCount: 0,
     uncategorisedSpentMinor: 0,
     rolledOverAt: null,
@@ -689,6 +690,47 @@ describe("BudgetPage on a month with no caps", () => {
   it("names the year of a month to copy that is a year or more back", async () => {
     renderNoCaps(noCaps({ copyableMonth: "2025-07" }));
     expect(await screen.findByRole("button", { name: "Copy July 2025" })).toBeInTheDocument();
+  });
+});
+
+describe("BudgetPage on a month no budget can be set for", () => {
+  const NOTICE = "No budget can be set for July 2026. Budgets go from January 2000 up to two years ahead.";
+  const locked = () => budgetFixture({ editable: false, copyableMonth: "2026-05" });
+
+  it("says so at once, and offers no way to fill the month", async () => {
+    renderPage({ ...locked(), budget: null, categories: locked().categories.map((c) => ({ ...c, hasCap: false, capMinor: 0 })) }, {
+      "GET /api/v1/budgets/2026-07/suggestions": {
+        status: 200,
+        body: { suggestions: [{ categoryId: "cat-1", capMinor: 5000 }] },
+      },
+    });
+
+    expect(await screen.findByRole("status")).toHaveTextContent(NOTICE);
+    expect(screen.queryByTestId("budget-start-month")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Use it" })).toBeNull();
+    const templates = screen.getByRole("button", { name: "Templates" });
+    expect(templates).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(templates);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("still shows the month, in fields that cannot be typed in", async () => {
+    renderPage(locked());
+
+    const income = await screen.findByRole("textbox", { name: "Expected income" });
+    expect(income).toHaveAttribute("readonly");
+    expect(income).toHaveValue("5000.00");
+    const cap = screen.getByRole("textbox", { name: "Cap for Groceries" });
+    expect(cap).toHaveAttribute("readonly");
+    expect(cap).not.toHaveAttribute("placeholder");
+    // Money can be spent on any date, so what was spent is still told.
+    expect(screen.getAllByTestId("budget-category-spent")[0]).toHaveTextContent("S$640.00");
+  });
+
+  it("says nothing on a month that can be changed", async () => {
+    renderPage(budgetFixture());
+    expect(await screen.findByRole("textbox", { name: "Expected income" })).not.toHaveAttribute("readonly");
+    expect(screen.queryByRole("status")).toBeNull();
   });
 });
 

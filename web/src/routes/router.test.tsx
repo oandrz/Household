@@ -526,6 +526,7 @@ describe("the real route tree", () => {
           excludedNoRate: 0,
           overCount: 0,
           copyableMonth: null,
+          editable: true,
           uncategorisedCount: 0,
           uncategorisedSpentMinor: 0,
           rolledOverAt: null,

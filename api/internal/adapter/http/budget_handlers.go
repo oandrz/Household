@@ -92,6 +92,10 @@ type budgetMonthResponse struct {
 	ExcludedNoRate int `json:"excludedNoRate"`
 	OverCount      int `json:"overCount"`
 
+	// Editable is false for a month no budget can be set for. The page then
+	// says so before anything is typed, and does not repeat the limit itself.
+	Editable bool `json:"editable"`
+
 	// CopyableMonth is "YYYY-MM" of an earlier month whose caps could be
 	// copied here, or null. It is an offer only: the GET stores no caps.
 	CopyableMonth *string `json:"copyableMonth"`
@@ -396,6 +400,7 @@ func toBudgetMonthResponse(view usecase.BudgetMonthView) budgetMonthResponse {
 		ByPerson:            make([]budgetPersonDTO, 0, len(view.ByPerson)),
 		ExcludedNoRate:      len(view.ExcludedNoRate),
 		OverCount:           view.OverCount,
+		Editable:            view.Editable,
 		RolledOverAt:        view.RolledOverAt,
 		RolloverAmountMinor: view.RolloverAmountMinor,
 

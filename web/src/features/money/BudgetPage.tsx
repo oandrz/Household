@@ -28,6 +28,7 @@ import { StartMonthBar } from "./StartMonthBar";
 import { TemplatesModal } from "./TemplatesModal";
 import { UnsavedAmountsProvider } from "./UnsavedAmounts";
 import { useBudget } from "./useBudget";
+import { monthLabel } from "./month";
 import { monthHasCaps } from "./monthHasCaps";
 import { useBudgetHistory } from "./useBudgetHistory";
 import { useBudgetSuggestions } from "./useBudgetSuggestions";
@@ -163,12 +164,21 @@ function BudgetScreen({ month, onMonthChange }: BudgetPageProps) {
     <PageContainer data-testid="budget-page">
       {header}
 
+      {!data.editable && (
+        <p
+          role="status"
+          className="rounded-xl border border-callout-border bg-callout px-5 py-3 text-[13px] text-accent-dark"
+        >
+          {BUDGET_COPY.monthNotEditable(monthLabel(data.month))}
+        </p>
+      )}
+
       <BudgetIncomeBar data={data} symbol={symbol} merge={budget.merge} />
 
       {/* Only these two depend on whether there are caps. Put the list below
           inside either and the first cap saved would replace it, while the
           person is still typing down it. */}
-      {(!hasCaps || started !== null) && (
+      {data.editable && (!hasCaps || started !== null) && (
         <StartMonthBar
           month={data.month}
           copyableMonth={copyableMonth}

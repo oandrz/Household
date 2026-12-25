@@ -93,6 +93,9 @@ function CategoryCombobox({
   const rows = isOpen && roster.data ? (savingRows ?? buildRows()) : [];
   const activeRow = rows.find((row) => row.key === movedToKey) ?? startingRow();
   const isListShown = rows.length > 0;
+  // "+ Create" only appears once a new name is typed, so say that one can be.
+  // Not tied to the rows: with no category to list, it matters most.
+  const isHintShown = isOpen && roster.data !== undefined;
 
   const selected = roster.data?.find((c) => c.id === value);
   const selectedName = selected ? (selected.archived ? COPY.archivedName(selected.name) : selected.name) : "";
@@ -106,6 +109,7 @@ function CategoryCombobox({
 
   const listId = `${id}-list`;
   const messageId = `${id}-message`;
+  const hintId = `${id}-hint`;
   const rowId = (row: Row) => `${id}-option-${row.key}`;
   const activeRowId = activeRow ? rowId(activeRow) : undefined;
 
@@ -360,7 +364,8 @@ function CategoryCombobox({
         aria-expanded={isListShown}
         aria-controls={isListShown ? listId : undefined}
         aria-activedescendant={activeRowId}
-        aria-describedby={[message && messageId, describedById].filter(Boolean).join(" ") || undefined}
+        // Why a name was refused is read out instead of the hint, not after it.
+        aria-describedby={[message ? messageId : isHintShown && hintId, describedById].filter(Boolean).join(" ") || undefined}
         aria-busy={isLocked || undefined}
         // readOnly rather than disabled, which would throw focus out of the
         // field while the category is being created or the choice saved.
@@ -378,6 +383,14 @@ function CategoryCombobox({
         }}
         className={FIELD_CONTROL_CLASS}
       />
+      {isHintShown && (
+        // Above the list, which can fill what is left of a phone's screen. It
+        // stays while typing: going would move the rows up under a finger. And
+        // it is not one of the rows, or Enter could pick it.
+        <p id={hintId} onMouseDown={(event) => event.preventDefault()} className="text-xs leading-snug text-muted">
+          {COPY.newNameHint}
+        </p>
+      )}
       {isListShown && (
         // In the normal flow, not floating over the form: a dialog clips what
         // floats past its edge, but can always scroll to what is inside it.

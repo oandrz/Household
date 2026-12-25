@@ -43,6 +43,7 @@ function july(categories: Line[], overrides: Partial<BudgetMonthResponse> = {}):
     excludedNoRate: 0,
     overCount: 0,
     copyableMonth: null,
+    editable: true,
     uncategorisedCount: 0,
     uncategorisedSpentMinor: 0,
     rolledOverAt: null,

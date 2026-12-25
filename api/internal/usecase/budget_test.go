@@ -1093,7 +1093,16 @@ func TestBudgetsAreSavedOnlyInsideTheMonthWindow(t *testing.T) {
 		{time.Date(2028, 11, 1, 0, 0, 0, 0, time.UTC), false},
 	}
 	for _, c := range cases {
-		_, err := f.svc.Save(context.Background(), "house-1", c.month, nil, lines, today)
+		// The page is told before anything is typed, by the same rule.
+		view, err := f.svc.Month(context.Background(), "house-1", c.month, today)
+		if err != nil {
+			t.Fatalf("%s: read: %v", c.month.Format("2006-01"), err)
+		}
+		if view.Editable != c.ok {
+			t.Errorf("%s: Editable = %t, want %t", c.month.Format("2006-01"), view.Editable, c.ok)
+		}
+
+		_, err = f.svc.Save(context.Background(), "house-1", c.month, nil, lines, today)
 		if c.ok && err != nil {
 			t.Errorf("%s: %v", c.month.Format("2006-01"), err)
 		}

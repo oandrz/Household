@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/andreasoentoro/hearth/api/internal/domain"
 )
 
 // --- Budget month, save and history routes ---------------------------------
@@ -352,6 +354,36 @@ func TestBudgetMonthReportsUncategorisedSpend(t *testing.T) {
 	}
 	if *body.UncategorisedSpentMinor != 100 || body.SpentMinor != 100 {
 		t.Fatalf("uncategorisedSpentMinor = %d, spentMinor = %d; want both 100", *body.UncategorisedSpentMinor, body.SpentMinor)
+	}
+}
+
+// TestBudgetMonthSaysWhetherItCanBeChanged: a pointer, so that a field missing
+// from the body is not read as false. The months are two either side of the
+// limit, so the test cannot fail at midnight on the last day of a month.
+func TestBudgetMonthSaysWhetherItCanBeChanged(t *testing.T) {
+	env := newTestEnv(t)
+	session, _ := env.signIn(t, env.ownerEmail, env.ownerPassword)
+	now := time.Now().UTC()
+	thisMonth := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
+
+	for _, c := range []struct {
+		month time.Time
+		want  bool
+	}{
+		{thisMonth.AddDate(0, domain.BudgetMonthsAhead-2, 0), true},
+		{thisMonth.AddDate(0, domain.BudgetMonthsAhead+2, 0), false},
+		{time.Date(1999, 12, 1, 0, 0, 0, 0, time.UTC), false},
+	} {
+		rec := env.authedGet(t, monthPath(c.month), session)
+		var body struct {
+			Editable *bool `json:"editable"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+			t.Fatalf("%s: decode: %v (body = %s)", monthPath(c.month), err, rec.Body.String())
+		}
+		if body.Editable == nil || *body.Editable != c.want {
+			t.Errorf("%s: editable = %v, want %t (body = %s)", monthPath(c.month), body.Editable, c.want, rec.Body.String())
+		}
 	}
 }
 

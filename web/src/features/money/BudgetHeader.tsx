@@ -24,7 +24,10 @@ export function BudgetHeader({ month, data, onMonthChange, onOpenHistory, onOpen
   const monthName = monthLabel(month);
   // Both dialogs are about the month. aria-disabled, not disabled: that would
   // take the keyboard off History, which gets it back when a month is picked.
-  const needsMonth = (open: () => void) => ({ "aria-disabled": !data, onClick: () => data && open() });
+  const opensWhen = (canOpen: boolean, open: () => void) => ({
+    "aria-disabled": !canOpen,
+    onClick: () => canOpen && open(),
+  });
   return (
     // Both rows wrap: on a phone the controls do not fit beside the title, nor
     // on one line, and without wrapping their labels break in two instead.
@@ -57,12 +60,14 @@ export function BudgetHeader({ month, data, onMonthChange, onOpenHistory, onOpen
         <button
           type="button"
           data-testid="budget-history-button"
-          {...needsMonth(onOpenHistory)}
+          {...opensWhen(data !== undefined, onOpenHistory)}
           className={HEADER_BUTTON_CLASS}
         >
           {BUDGET_COPY.history}
         </button>
-        <button type="button" {...needsMonth(onOpenTemplates)} className={HEADER_BUTTON_CLASS}>
+        {/* A template fills the month in, so one that cannot be changed has no
+            use for it. */}
+        <button type="button" {...opensWhen(data?.editable === true, onOpenTemplates)} className={HEADER_BUTTON_CLASS}>
           {BUDGET_COPY.templates.title}
         </button>
       </div>

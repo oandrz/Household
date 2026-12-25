@@ -30,6 +30,8 @@ type BudgetSheetRowProps = {
   month: string;
   currency: string;
   symbol?: string;
+  // The month's caps cannot be changed. Its categories still can.
+  isReadOnly: boolean;
   // What is usually spent on this category, if anything is.
   usualMinor: number | undefined;
   merge(body: MergeBudgetBody): Promise<void>;
@@ -43,6 +45,7 @@ export function BudgetSheetRow({
   month,
   currency,
   symbol,
+  isReadOnly,
   usualMinor,
   merge,
   onEnter,
@@ -80,6 +83,7 @@ export function BudgetSheetRow({
         placeholder={COPY.setCap}
         valueMinor={line.hasCap ? line.capMinor : null}
         currency={currency}
+        isReadOnly={isReadOnly}
         suggestion={suggestion}
         messageFor={messageFor}
         onSave={(minor) =>

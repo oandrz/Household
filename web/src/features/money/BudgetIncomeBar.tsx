@@ -37,6 +37,7 @@ export function BudgetIncomeBar({ data, symbol, merge }: BudgetIncomeBarProps) {
           label={BUDGET_COPY.expectedIncome}
           valueMinor={incomeMinor}
           currency={data.currency}
+          isReadOnly={!data.editable}
           messageFor={(problem) => {
             switch (problem) {
               case "notANumber":

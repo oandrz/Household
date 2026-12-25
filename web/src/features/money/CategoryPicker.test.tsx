@@ -15,6 +15,7 @@ const PET_FOOD: Category = { id: "cat-pet", name: "Pet food", kind: "expense", a
 const GIFTS: Category = { id: "cat-gifts", name: "Gifts", kind: "expense", archived: false };
 const SALARY: Category = { id: "cat-salary", name: "Salary", kind: "income", archived: false };
 const TOYS: Category = { id: "cat-toys", name: "Toys", kind: "expense", archived: false };
+const HINT = "Type a new name to add a category.";
 const ALL = [GROCERIES, RENT, PET_FOOD, GIFTS, SALARY];
 
 function roster(categories: Category[]): RouteResponse {
@@ -177,6 +178,24 @@ describe("CategoryPicker", () => {
     expect(optionNames()).toEqual(["No category", "Groceries", "Rent", "Gifts"]);
     expect(field()).toHaveAttribute("aria-expanded", "true");
     expect(field()).toHaveAttribute("aria-controls", screen.getByRole("listbox").id);
+  });
+
+  it("says that a new name can be typed for as long as the list is open", async () => {
+    renderPicker();
+    await waitFor(() => expect(field()).toHaveAttribute("placeholder", "No category"));
+    expect(screen.queryByText(HINT)).toBeNull();
+    await openList();
+
+    expect(field()).toHaveAccessibleDescription(HINT);
+    // Above the list, which can be taller than what is left of a phone's screen.
+    const hintIsFirst = screen.getByText(HINT).compareDocumentPosition(screen.getByRole("listbox"));
+    expect(hintIsFirst & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // It stays while typing: going would move the rows up under a finger.
+    type("gro");
+    expect(screen.getByText(HINT)).toBeInTheDocument();
+
+    fireEvent.keyDown(field(), { key: "Escape" });
+    expect(screen.queryByText(HINT)).toBeNull();
   });
 
   it("filters as text is typed, and starts on the first matching category", async () => {
@@ -688,6 +707,13 @@ describe("CategoryPicker with no way to choose none", () => {
     fireEvent.keyDown(field(), { key: "ArrowDown" });
     fireEvent.keyDown(field(), { key: "ArrowDown" });
     expect(activeOption()).toBe("Groceries");
+  });
+
+  it("says that a new name can be typed when there is no category to list", async () => {
+    renderPicker({ mustPick: true, routes: { [ROSTER_ROUTE]: roster([]) } });
+    fireEvent.click(field());
+    expect(await screen.findByText(HINT)).toBeInTheDocument();
+    expect(screen.queryByRole("listbox")).toBeNull();
   });
 });
 

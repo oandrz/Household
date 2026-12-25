@@ -99,6 +99,9 @@ export const budgetMonthResponseSchema = z.object({
   byPerson: z.array(budgetPersonSchema),
   excludedNoRate: z.number(),
   overCount: z.number(),
+  // false for a month no budget can be set for. Every change to its caps or
+  // income would be refused, so the page does not offer one.
+  editable: z.boolean(),
   // "YYYY-MM" of an earlier month whose caps could be copied into this one,
   // or null. An offer only: reading a month stores no caps.
   copyableMonth: z.string().nullable(),

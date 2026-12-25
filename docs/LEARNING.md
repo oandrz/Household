@@ -3946,6 +3946,28 @@ backgrounded.
   has done nothing yet.** And walk every new page once from sign-up, not from
   the seed.
 
+- **"+ Create" only showed to people who already knew, 2026-12-25.** The
+  category field in the transaction and bill forms could create a category, but
+  the choice appeared only after a new name was typed. The open list showed
+  only existing categories. Two of the four persona testers missed it, and one
+  decided it was not possible: the owner's first complaint again, in another
+  place. Now a line above the list says "Type a new name to add a category."
+  **When a control's best feature appears only after the right input, say so
+  before it.**
+
+- **The Budget page offered what the server was going to refuse, 2026-12-25.**
+  No budget can be set more than two years ahead, or before 2000. The rule was
+  checked only on saving, so such a month opened with fields, "Use it",
+  templates and Copy, and every one of them failed after the person had done
+  the work. Now the month's answer carries `editable`, from the same function
+  that refuses the save, and the page says so at once. **A rule that refuses a
+  whole screen's work belongs in what the screen loads, not only in what it
+  sends.** Two things on the way: the first draft of the "no Use it button"
+  test stubbed the suggestions with a wrong field name, so there was never a
+  button to hide (pattern 2: prove a thing appears before testing that it is
+  gone). And `readOnly` fields still looked like boxes to type in, which only a
+  screenshot showed.
+
 ### 16. A claim about the code is not evidence until someone checks it against the code
 
 - **The net worth trend's plan, 2026-08-19.** `docs/FEATURE_TRACKER.md`'s own

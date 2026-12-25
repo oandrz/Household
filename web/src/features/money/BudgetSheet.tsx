@@ -96,6 +96,7 @@ export function BudgetSheet({ data, symbol, suggestions, merge }: BudgetSheetPro
             month={data.month}
             currency={data.currency}
             symbol={symbol}
+            isReadOnly={!data.editable}
             usualMinor={suggestions.get(line.categoryId)}
             merge={async (body) => {
               await merge(body);

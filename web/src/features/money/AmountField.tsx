@@ -24,6 +24,8 @@ type AmountFieldProps = {
   valueMinor: number | null; // null for no amount, which is not the same as 0
   currency: string;
   placeholder?: string;
+  // Shows the amount without letting it be changed.
+  isReadOnly?: boolean;
   suggestion?: AmountSuggestion | null;
   messageFor(problem: AmountProblem): string;
   // Must reject when the save is refused. null means the field was left blank.
@@ -37,7 +39,7 @@ type AmountFieldProps = {
   noteClassName?: string;
 };
 
-export function AmountField({ placeholder, suggestion, onEnter, noteClassName, ...amount }: AmountFieldProps) {
+export function AmountField({ placeholder, isReadOnly = false, suggestion, onEnter, noteClassName, ...amount }: AmountFieldProps) {
   const { id, label } = amount;
   const { text, problem, edit, revert, pick, commit, hasProblem } = useAmountDraft(amount);
   const [isFocused, setIsFocused] = useState(false);
@@ -68,7 +70,7 @@ export function AmountField({ placeholder, suggestion, onEnter, noteClassName, .
 
   // Both take up a line under the field.
   const notes = useSteadyWhilePressed({
-    suggestion: suggestion && (suggestion.isAlwaysShown || isFocused) ? suggestion : null,
+    suggestion: suggestion && !isReadOnly && (suggestion.isAlwaysShown || isFocused) ? suggestion : null,
     problem,
   });
   const isOffered = notes.suggestion !== null;
@@ -99,11 +101,15 @@ export function AmountField({ placeholder, suggestion, onEnter, noteClassName, .
         aria-label={label}
         aria-invalid={problem !== null}
         aria-describedby={describedBy || undefined}
-        placeholder={placeholder}
+        // readOnly rather than disabled: other parts of the page move focus
+        // here, and a disabled field would drop it.
+        readOnly={isReadOnly}
+        placeholder={isReadOnly ? undefined : placeholder}
         value={text}
         onChange={(event) => edit(event.target.value)}
         onKeyDown={handleKeyDown}
-        className={`${problem ? FIELD_CONTROL_INVALID_CLASS : FIELD_CONTROL_CLASS} w-full min-w-0`}
+        // An empty white box looks like one to type in.
+        className={`${problem ? FIELD_CONTROL_INVALID_CLASS : FIELD_CONTROL_CLASS} w-full min-w-0 read-only:cursor-default read-only:bg-canvas`}
       />
       {notes.suggestion && (
         <div className={`flex flex-wrap items-center gap-x-1.5 text-xs text-muted ${noteClassName ?? ""}`}>

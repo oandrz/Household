@@ -117,6 +117,11 @@ export const BUDGET_COPY = {
   incomeNegative: "Expected income can't be negative.",
   amountTooLarge: (max: string) => `The most a cap can be is ${max}.`,
 
+  // A month that can be looked at and not changed. The server decides which;
+  // this only says its rule in words.
+  monthNotEditable: (month: string) =>
+    `No budget can be set for ${month}. Budgets go from January 2000 up to two years ahead.`,
+
   // The page's own income bar. Budgeted there is the same figure, and the same
   // word, as the card below it.
   leftToBudget: "Left to budget",
@@ -198,6 +203,7 @@ export const BUDGET_COPY = {
   // The category field in the transaction and bill forms (CategoryPicker.tsx).
   categoryPicker: {
     listLabel: "Categories",
+    newNameHint: "Type a new name to add a category.",
     choose: "Choose a category",
     loading: "Loading…",
     create: (name: string) => `+ Create "${name}"`,
