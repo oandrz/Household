@@ -11,7 +11,7 @@ export type PickerAction =
   | null;
 
 // The server compares names the same way: trimmed, ignoring capitals.
-function comparable(name: string): string {
+export function comparable(name: string): string {
   return name.trim().toLowerCase();
 }
 

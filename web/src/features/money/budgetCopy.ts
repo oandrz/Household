@@ -174,7 +174,12 @@ export const BUDGET_COPY = {
     loading: "Loading…",
     create: (name: string) => `+ Create "${name}"`,
     restore: (name: string) => `Restore "${name}"`,
+    creating: "Creating…",
+    restoring: "Restoring…",
     archivedName: (name: string) => `${name} (archived)`,
+    // A category is chosen but its name is not known, usually because the
+    // list could not be loaded. Never the "no category" text: that is untrue.
+    keptUnnamed: "Current category kept",
     nameClash: (name: string, kind: "expense" | "income") =>
       `"${name}" is already an ${kind} category. Choose another name.`,
     notSaved: (text: string) => `"${text}" was not saved as a category. Open the list to pick it or create it.`,

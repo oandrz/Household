@@ -10,7 +10,7 @@ import { apiErrorMessage } from "../../api/errorMessage";
 import { MAX_NAME_LENGTH } from "../../api/textLimits";
 import { FIELD_CONTROL_CLASS } from "../../components/fieldClasses";
 import { BUDGET_COPY } from "./budgetCopy";
-import { matchCategories, type PickerAction } from "./categoryMatch";
+import { comparable, matchCategories, type PickerAction } from "./categoryMatch";
 import { useAllCategories } from "./useBudget";
 import { useCategoryWrites } from "./useCategoryWrites";
 
@@ -56,7 +56,11 @@ function CategoryCombobox({ id, kind, value, onChange, noneLabel, onBusyChange }
   // Why the last attempt did not pick a category: the server refused it, or
   // the field was left with a name that is not one.
   const [notice, setNotice] = useState<string | null>(null);
-  const [isBusy, setIsBusy] = useState(false);
+  // The list as it stood when a create or restore began, shown until that
+  // ends. The refreshed list arrives a moment earlier, and without this the
+  // row being saved would vanish and another would become active.
+  const [savingRows, setSavingRows] = useState<Row[] | null>(null);
+  const isBusy = savingRows !== null;
 
   // A ref beside isBusy because a second Enter can arrive before React has
   // re-rendered with the state the first one set.
@@ -70,14 +74,17 @@ function CategoryCombobox({ id, kind, value, onChange, noneLabel, onBusyChange }
   const isOpen = draft !== null;
   const typed = draft ?? "";
   const { options, action } = matchCategories(roster.data ?? [], kind, typed);
-  const rows = isOpen && roster.data ? buildRows() : [];
+  const rows = isOpen && roster.data ? (savingRows ?? buildRows()) : [];
   const activeRow = rows.find((row) => row.key === movedToKey) ?? startingRow();
   const isListShown = rows.length > 0;
 
   const selected = roster.data?.find((c) => c.id === value);
   const selectedName = selected ? (selected.archived ? COPY.archivedName(selected.name) : selected.name) : "";
   const loadError = roster.isError ? COPY.loadError : null;
-  const message = notice ?? loadError ?? (isOpen ? clashMessage(action) : null);
+  // With no list at all, the load error comes first: a notice would advise
+  // opening a list that cannot open.
+  const message =
+    (roster.data ? null : loadError) ?? notice ?? loadError ?? (isOpen ? clashMessage(action) : null);
 
   const listId = `${id}-list`;
   const messageId = `${id}-message`;
@@ -92,18 +99,25 @@ function CategoryCombobox({ id, kind, value, onChange, noneLabel, onBusyChange }
     return rows[0];
   }
 
+  function placeholder(): string {
+    if (value === "") return noneLabel;
+    if (roster.isPending) return COPY.loading;
+    return selectedName || COPY.keptUnnamed;
+  }
+
   function buildRows(): Row[] {
     const found = options.map((c) => ({ key: c.id, label: c.name, pick: () => choose(c.id) }));
     if (typed.trim() === "") return [{ key: "none", label: noneLabel, pick: () => choose("") }, ...found];
     if (action?.kind === "create") {
       const { name } = action;
-      const create = () => void chooseAfter(async () => (await writes.create(name, kind)).id);
+      const create = () =>
+        void chooseAfter("create", COPY.creating, async () => (await writes.create(name, kind)).id);
       return [...found, { key: "create", label: COPY.create(name), pick: create }];
     }
     if (action?.kind === "restore") {
       const { category } = action;
       const restore = () =>
-        void chooseAfter(async () => {
+        void chooseAfter("restore", COPY.restoring, async () => {
           await writes.restore(category.id);
           return category.id;
         });
@@ -131,13 +145,19 @@ function CategoryCombobox({ id, kind, value, onChange, noneLabel, onBusyChange }
     if (categoryId !== value) onChange(categoryId);
   }
 
+  // Every pick by the person comes through here. While a category is being
+  // saved it is already the choice, so a second one is refused rather than
+  // shown and then overwritten when the save ends.
+  function pickRow(row: Row) {
+    if (!isWriting.current) row.pick();
+  }
+
   // Runs a create or restore, then picks the category it answers.
-  async function chooseAfter(write: () => Promise<string>) {
-    if (isWriting.current) return;
+  async function chooseAfter(rowKey: string, savingLabel: string, write: () => Promise<string>) {
     isWriting.current = true;
-    setIsBusy(true);
+    setSavingRows(rows.map((row) => (row.key === rowKey ? { ...row, label: savingLabel } : row)));
+    setMovedToKey(rowKey);
     setNotice(null);
-    onBusyChange?.(true);
     try {
       const categoryId = await write();
       if (isMounted.current) choose(categoryId);
@@ -145,8 +165,7 @@ function CategoryCombobox({ id, kind, value, onChange, noneLabel, onBusyChange }
       setNotice(apiErrorMessage(err, COPY.saveError));
     } finally {
       isWriting.current = false;
-      setIsBusy(false);
-      onBusyChange?.(false);
+      setSavingRows(null);
     }
   }
 
@@ -173,7 +192,7 @@ function CategoryCombobox({ id, kind, value, onChange, noneLabel, onBusyChange }
       // a repeat is refused even then.
       event.preventDefault();
       if (event.repeat) return;
-      if (activeRow) activeRow.pick();
+      if (activeRow) pickRow(activeRow);
       else if (typed.trim() === "") close();
     } else if (event.key === "Escape" && isOpen) {
       // Refusing the key is what stops the browser cancelling the dialog.
@@ -187,15 +206,19 @@ function CategoryCombobox({ id, kind, value, onChange, noneLabel, onBusyChange }
   // dropped and the field shows what is really chosen, so say so. Answers
   // whether a typed name was dropped.
   function leaveField(): boolean {
+    // The typed name is on its way in, and is picked when the save ends.
+    if (isWriting.current) {
+      close();
+      return false;
+    }
     const text = typed.trim();
-    const named = options.find((c) => c.name.toLowerCase() === text.toLowerCase());
+    const named = options.find((c) => comparable(c.name) === comparable(text));
     if (named) {
       choose(named.id);
       return false;
     }
     close();
-    // While a create or restore is running, the typed name is on its way in.
-    if (text === "" || isWriting.current) return false;
+    if (text === "") return false;
     setNotice(COPY.notSaved(text));
     return true;
   }
@@ -212,6 +235,15 @@ function CategoryCombobox({ id, kind, value, onChange, noneLabel, onBusyChange }
       isMounted.current = false;
     };
   }, []);
+
+  // The clean-up is what reports idle, so it is reported once however the
+  // save ends: finished, refused, or the field removed halfway. A field that
+  // is gone then says nothing more about the one that replaced it.
+  useEffect(() => {
+    if (!isBusy) return;
+    onBusyChange?.(true);
+    return () => onBusyChange?.(false);
+  }, [isBusy, onBusyChange]);
 
   // A dialog can be cancelled with no key press to refuse: Android's Back
   // button does it. Listening in the capture phase runs before the dialog's
@@ -306,7 +338,7 @@ function CategoryCombobox({ id, kind, value, onChange, noneLabel, onBusyChange }
         readOnly={isBusy}
         maxLength={MAX_NAME_LENGTH}
         value={draft ?? selectedName}
-        placeholder={value !== "" && roster.isPending ? COPY.loading : selectedName || noneLabel}
+        placeholder={placeholder()}
         onChange={(event) => open(event.target.value)}
         onClick={() => {
           if (!isOpen && !isBusy) open("");
@@ -336,7 +368,7 @@ function CategoryCombobox({ id, kind, value, onChange, noneLabel, onBusyChange }
               id={rowId(row)}
               role="option"
               aria-selected={row === activeRow}
-              onClick={row.pick}
+              onClick={() => pickRow(row)}
               className={`flex min-h-11 cursor-pointer items-center px-3.5 py-2 text-[13.5px] lg:min-h-0 ${
                 row === activeRow ? "bg-accent text-white" : "text-ink hover:bg-canvas"
               }`}

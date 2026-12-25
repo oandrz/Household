@@ -36,7 +36,7 @@ function renderPicker({
   const onSubmit = vi.fn();
   const fetchMock = stubFetchRoutes({ [ROSTER_ROUTE]: roster(ALL), ...routes });
 
-  function Form() {
+  function Form({ kind }: { kind: "expense" | "income" }) {
     const [value, setValue] = useState(initialValue);
     return (
       <Modal open onClose={onClose} title="A form">
@@ -66,12 +66,22 @@ function renderPicker({
   }
 
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const view = render(
+  const form = (kind: "expense" | "income") => (
     <QueryClientProvider client={queryClient}>
-      <Form />
-    </QueryClientProvider>,
+      <Form kind={kind} />
+    </QueryClientProvider>
   );
-  return { ...view, onChange, onBusyChange, onClose, onSubmit, fetchMock };
+  const view = render(form(kind));
+  return {
+    ...view,
+    switchTo: (kind: "expense" | "income") => view.rerender(form(kind)),
+    queryClient,
+    onChange,
+    onBusyChange,
+    onClose,
+    onSubmit,
+    fetchMock,
+  };
 }
 
 function field() {
@@ -101,6 +111,26 @@ function activeOption() {
 
 function requests(fetchMock: ReturnType<typeof stubFetchRoutes>, method: string) {
   return fetchMock.mock.calls.filter(([, init]) => init?.method === method).map(([url]) => String(url));
+}
+
+// Holds every POST until the test answers it, so that it can look at the field
+// while a category is being saved. Everything else is still answered at once.
+function holdPosts(fetchMock: ReturnType<typeof stubFetchRoutes>) {
+  const answers: ((response: Response) => void)[] = [];
+  vi.stubGlobal("fetch", (url: string, init?: RequestInit) =>
+    init?.method === "POST"
+      ? new Promise<Response>((resolve) => answers.push(resolve))
+      : fetchMock(url, init),
+  );
+  return {
+    sent: (count: number) => waitFor(() => expect(answers).toHaveLength(count)),
+    // Answers one POST, then lets the refresh that follows it finish.
+    answer: (index: number, body: unknown) =>
+      act(async () => {
+        answers[index](new Response(JSON.stringify(body), { status: 201 }));
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }),
+  };
 }
 
 // What a browser does with Escape in a dialog: the key goes to the focused
@@ -311,6 +341,76 @@ describe("CategoryPicker", () => {
     await waitFor(() => expect(onChange).toHaveBeenCalledWith("cat-toys"));
     expect(requests(fetchMock, "POST")).toEqual(["/api/v1/categories"]);
     expect(secondReachedTheBrowser).toBe(false);
+  });
+
+  it("refuses every other choice while a category is being created", async () => {
+    const GRO: Category = { ...TOYS, id: "cat-gro", name: "gro" };
+    const { onChange, queryClient, fetchMock } = renderPicker({
+      routes: { [ROSTER_ROUTE]: [roster(ALL), roster([...ALL, GRO])] },
+    });
+    await openList();
+    type("gro");
+    const posts = holdPosts(fetchMock);
+    fireEvent.click(screen.getByRole("option", { name: '+ Create "gro"' }));
+    await posts.sent(1);
+
+    fireEvent.click(screen.getByRole("option", { name: "Groceries" }));
+    expect(onChange).not.toHaveBeenCalled();
+    expect(field()).toHaveValue("gro");
+
+    // The refreshed list can arrive before the save is over. It has no create
+    // row any more, and Enter must not fall to another one.
+    act(() => queryClient.setQueryData(["categories", { includeArchived: true }], [...ALL, GRO]));
+    expect(activeOption()).toBe("Creating…");
+    fireEvent.keyDown(field(), { key: "Enter" });
+    expect(onChange).not.toHaveBeenCalled();
+
+    await posts.answer(0, { category: GRO });
+    expect(onChange).toHaveBeenCalledExactlyOnceWith("cat-gro");
+    expect(field()).toHaveValue("gro");
+  });
+
+  it.each([
+    ["Creating…", "Toys", '+ Create "Toys"', TOYS],
+    ["Restoring…", "pet food", 'Restore "Pet food"', { ...PET_FOOD, archived: false }],
+  ])("says %s on the row being saved", async (saving, typed, row, category) => {
+    const { fetchMock } = renderPicker();
+    await openList();
+    type(typed);
+    const posts = holdPosts(fetchMock);
+
+    fireEvent.click(screen.getByRole("option", { name: row }));
+    await posts.sent(1);
+    expect(optionNames()).toEqual([saving]);
+
+    await posts.answer(0, { category });
+    expect(screen.queryByText(saving)).not.toBeInTheDocument();
+  });
+
+  // Save is held back only while onBusyChange says so. The field left behind
+  // by the switch must not speak for the one that replaced it.
+  it("stays busy for its own create when one from before a change of kind finishes", async () => {
+    const BONUS: Category = { ...SALARY, id: "cat-bonus", name: "Bonus" };
+    const { switchTo, onChange, onBusyChange, fetchMock } = renderPicker();
+    await openList();
+    const posts = holdPosts(fetchMock);
+    type("Toys");
+    fireEvent.keyDown(field(), { key: "Enter" });
+    await posts.sent(1);
+    expect(onBusyChange).toHaveBeenLastCalledWith(true);
+
+    switchTo("income");
+    expect(onBusyChange).toHaveBeenLastCalledWith(false);
+    type("Bonus");
+    fireEvent.keyDown(field(), { key: "Enter" });
+    await posts.sent(2);
+
+    await posts.answer(0, { category: TOYS });
+    expect(onBusyChange).toHaveBeenLastCalledWith(true);
+
+    await posts.answer(1, { category: BONUS });
+    expect(onBusyChange).toHaveBeenLastCalledWith(false);
+    expect(onChange).toHaveBeenCalledExactlyOnceWith("cat-bonus");
   });
 
   it("restores an archived category instead of creating a second one", async () => {
@@ -548,13 +648,25 @@ describe("CategoryPicker", () => {
     expect(optionNames()).not.toContain("Pet food");
   });
 
-  it("says so when the categories cannot be loaded, and offers nothing to create", async () => {
-    renderPicker({
+  it.each([
+    ["the chosen one is kept", "cat-rent", "Current category kept"],
+    ["none is chosen", "", "No category"],
+  ])("says so when the categories cannot be loaded, and that %s", async (_case, value, placeholder) => {
+    const { onSubmit } = renderPicker({
+      value,
       routes: { [ROSTER_ROUTE]: { status: 500, body: { error: { code: "INTERNAL", message: "Broken." } } } },
     });
 
     expect(await screen.findByText("Couldn't load your categories.")).toBeInTheDocument();
+    expect(field()).toHaveAttribute("placeholder", placeholder);
     type("Toys");
     expect(optionNames()).toEqual([]);
+
+    // There is no list to open, so the advice to open it would be wrong. The
+    // press that dropped the text is still held back.
+    press(screen.getByRole("button", { name: "Save" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("Couldn't load your categories.");
+    expect(field()).toHaveValue("");
+    expect(onSubmit).not.toHaveBeenCalled();
   });
 });
