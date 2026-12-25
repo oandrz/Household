@@ -137,7 +137,7 @@ func TestRenamingPastEightyCharactersIsRefused(t *testing.T) {
 	t.Run("category", func(t *testing.T) {
 		repo := &fakeCategoryRepo{}
 		svc := usecase.NewCategoryService(repo, newUsageDouble())
-		created, err := svc.Create(ctx, "house-1", "Groceries", domain.CategoryExpense)
+		created, err := svc.Create(ctx, "house-1", "Pet food", domain.CategoryExpense)
 		if err != nil {
 			t.Fatal(err)
 		}

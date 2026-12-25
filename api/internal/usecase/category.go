@@ -31,10 +31,8 @@ func NewCategoryService(repo CategoryRepository, usage HouseholdUsage) *Category
 // EnsureSeeded is idempotent and concurrency-safe (see its port doc), so
 // calling it on every read costs one cheap count and nothing else.
 //
-// Create does NOT seed -- it depends on every UI path populating a list via
-// List first (the transaction modal's dropdown, Budget's "Edit categories"
-// screen). A household whose first-ever category action bypassed List and
-// called Create directly would get one category and never the starter set.
+// Create seeds too, before it checks a name, so a household whose first
+// category action is Create still gets the whole set.
 func (s *CategoryService) List(ctx context.Context, householdID string) ([]domain.Category, error) {
 	return s.ListFiltered(ctx, householdID, false)
 }
@@ -53,15 +51,23 @@ func (s *CategoryService) ListFiltered(ctx context.Context, householdID string, 
 // Create adds one category of either kind to a household's list.
 //
 // Names are unique ignoring capitals, archived rows included: "Pet food" and
-// "pet food" would read as one category on screen. The database's unique
-// index compares exactly, so this check is what enforces the rule; a race
-// between two creates is still caught there as an exact collision.
+// "pet food" would read as one category on screen. The starter set is seeded
+// before the check, or a new household could create "groceries" and find the
+// starter "Groceries" beside it later.
+//
+// This check is all that enforces the rule: the database's unique index
+// compares names exactly. Two creates in the same instant whose names differ
+// only in capitals can therefore both succeed. That is accepted: it is rare,
+// and the household can rename or archive one of them.
 //
 // kind must already be a parsed domain.CategoryKind. The service does not
 // default it, so a caller that forgets to choose fails to compile.
 func (s *CategoryService) Create(ctx context.Context, householdID, name string, kind domain.CategoryKind) (domain.Category, error) {
 	name, err := validateCategoryName(name)
 	if err != nil {
+		return domain.Category{}, err
+	}
+	if err := s.repo.EnsureSeeded(ctx, householdID, domain.StarterCategories()); err != nil {
 		return domain.Category{}, err
 	}
 	if err := s.refuseTakenName(ctx, householdID, name, ""); err != nil {

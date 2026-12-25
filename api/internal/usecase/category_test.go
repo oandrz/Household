@@ -45,6 +45,29 @@ func TestListDoesNotReseedAHouseholdThatAlreadyHasCategories(t *testing.T) {
 	}
 }
 
+// TestCreateSeedsTheStarterSetBeforeItChecksTheName: a household whose very
+// first act is to create "groceries" must not end up with "Groceries" beside
+// it once the starter set arrives.
+func TestCreateSeedsTheStarterSetBeforeItChecksTheName(t *testing.T) {
+	ctx := context.Background()
+	repo := &fakeCategoryRepo{}
+	svc := usecase.NewCategoryService(repo, newUsageDouble())
+
+	if _, err := svc.Create(ctx, "house-1", "groceries", domain.CategoryExpense); !errors.Is(err, domain.ErrCategoryNameTaken) {
+		t.Fatalf("create %q first of all: err = %v, want ErrCategoryNameTaken", "groceries", err)
+	}
+	if _, err := svc.Create(ctx, "house-1", "Pet food", domain.CategoryExpense); err != nil {
+		t.Fatalf("create a name of its own: %v", err)
+	}
+	all, err := svc.List(ctx, "house-1")
+	if err != nil {
+		t.Fatalf("list: %v", err)
+	}
+	if want := len(domain.StarterCategories()) + 1; len(all) != want {
+		t.Fatalf("got %d categories, want the starter set and one more: %d", len(all), want)
+	}
+}
+
 // TestCreateTrimsWhitespaceAndRefusesEmptyName mirrors
 // AccountService.validate: trim before the empty check, so "  " and "" are
 // both refused rather than saving a blank-named category.
@@ -152,10 +175,10 @@ func TestCreateCategoryCollisionPassesThroughUntranslated(t *testing.T) {
 	svc := usecase.NewCategoryService(repo, newUsageDouble())
 	ctx := context.Background()
 
-	if _, err := svc.Create(ctx, "house-1", "Groceries", domain.CategoryExpense); err != nil {
+	if _, err := svc.Create(ctx, "house-1", "Pet food", domain.CategoryExpense); err != nil {
 		t.Fatalf("first create: %v", err)
 	}
-	if _, err := svc.Create(ctx, "house-1", "Groceries", domain.CategoryExpense); !errors.Is(err, domain.ErrCategoryNameTaken) {
+	if _, err := svc.Create(ctx, "house-1", "Pet food", domain.CategoryExpense); !errors.Is(err, domain.ErrCategoryNameTaken) {
 		t.Fatalf("second create: err = %v, want ErrCategoryNameTaken", err)
 	}
 }
@@ -173,12 +196,12 @@ func TestRenameTrimsWhitespaceAndRefusesEmptyName(t *testing.T) {
 		t.Fatalf("create: %v", err)
 	}
 
-	got, err := svc.Rename(ctx, "house-1", created.ID, "  Subscriptions  ")
+	got, err := svc.Rename(ctx, "house-1", created.ID, "  Podcasts  ")
 	if err != nil {
 		t.Fatalf("rename: %v", err)
 	}
-	if got.Name != "Subscriptions" {
-		t.Fatalf("name = %q, want trimmed %q", got.Name, "Subscriptions")
+	if got.Name != "Podcasts" {
+		t.Fatalf("name = %q, want trimmed %q", got.Name, "Podcasts")
 	}
 
 	if _, err := svc.Rename(ctx, "house-1", created.ID, "   "); !errors.Is(err, domain.ErrCategoryNameRequired) {
