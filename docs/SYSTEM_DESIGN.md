@@ -5619,7 +5619,7 @@ web/src/
   api/queryClient.ts   createAppQueryClient -- the app's cache settings in
                        one place (no retry, answers fresh for 30 seconds).
                        main.tsx builds its client from it, and so does any
-                       test about what the cache keeps: the library default
+                       test about what the cache keeps: TanStack Query's default
                        refetches on every mount and hides exactly the bugs
                        that need a still-fresh answer to appear
   components/          generic primitives only: Modal (native <dialog>),
