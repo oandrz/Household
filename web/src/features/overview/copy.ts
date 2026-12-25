@@ -32,7 +32,10 @@ export const OVERVIEW_COPY = {
   // thing, and the Budget page this links to treats them alike.
   budgetNoCaps: "No caps set yet",
   budgetSetUp: "Set a budget",
+  // Under the percentage, which says what the first amount is.
   budgetOf: (spent: string, budgeted: string) => `${spent} of ${budgeted}`,
+  // On its own, when there is no percentage.
+  budgetSpentOf: (spent: string, budgeted: string) => `${spent} spent of ${budgeted} budgeted`,
 
   // NextBillCard.tsx. amountLabel/dateLabel are pre-formatted by the caller
   // (formatMoney/monthDayLabel), the same split BudgetCard's own budgetOf

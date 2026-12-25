@@ -48,7 +48,7 @@ export function BudgetCard({ month }: { month: BudgetMonthResponse }) {
             </p>
           )}
           <p className={month.percentOk ? "mt-1 text-[11.5px] text-muted" : "mt-1.5 text-[15px] text-ink"}>
-            {OVERVIEW_COPY.budgetOf(
+            {(month.percentOk ? OVERVIEW_COPY.budgetOf : OVERVIEW_COPY.budgetSpentOf)(
               formatMoney(month.spentMinor, month.currency, symbol),
               formatMoney(month.budgetedMinor, month.currency, symbol),
             )}

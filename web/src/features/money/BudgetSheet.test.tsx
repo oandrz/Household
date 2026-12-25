@@ -115,6 +115,14 @@ const pressEnter = (element: HTMLElement) => fireEvent.keyDown(element, { key: "
 // "submit" event.
 const submitName = (field: HTMLElement) => fireEvent.submit(field);
 
+// A reason above the buttons would push them away from the finger pressing one.
+function expectReasonBelowButtons(field: HTMLElement, submit: string) {
+  const reason = document.getElementById(field.getAttribute("aria-describedby")!)!;
+  for (const name of [submit, "Cancel"]) {
+    expect(button(name).compareDocumentPosition(reason)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  }
+}
+
 describe("a row", () => {
   it("offers Set cap, and says nothing about what is left, when there is no cap", async () => {
     await renderSheet(july([PETS]));
@@ -506,6 +514,7 @@ describe("+ New category", () => {
     submitName(field);
     await waitFor(() => expect(field).toHaveAccessibleDescription("A category with that name already exists."));
     expect(field).toHaveValue("Pet food");
+    expectReasonBelowButtons(field, "Add");
   });
 
   it("closes on Escape and gives the focus back to its button", async () => {
@@ -637,6 +646,7 @@ describe("the row menu", () => {
     await waitFor(() => expect(field).toHaveAccessibleDescription("A category with that name already exists."));
     expect(field).toHaveValue("Dining out");
     expect(cap("Groceries")).toHaveValue("abc");
+    expectReasonBelowButtons(field, "Save name");
   });
 
   it("archives a category, whose row then goes, and moves on to where it can be restored", async () => {

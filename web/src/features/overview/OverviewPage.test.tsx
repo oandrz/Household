@@ -622,8 +622,8 @@ describe("OverviewPage", () => {
   // Nothing can be measured against a budget of 0, so the server sends no
   // percentage (percentOk is false) whatever has been spent.
   it.each([
-    ["nothing", 0, "S$0.00 of S$0.00"],
-    ["S$12.00", 1200, "S$12.00 of S$0.00"],
+    ["nothing", 0, "S$0.00 spent of S$0.00 budgeted"],
+    ["S$12.00", 1200, "S$12.00 spent of S$0.00 budgeted"],
   ])("shows a month whose only cap is 0, with %s spent, as amounts and no percentage", async (_, spentMinor, amounts) => {
     renderOverview({
       "GET /api/v1/auth/me": { status: 200, body: meBody() },

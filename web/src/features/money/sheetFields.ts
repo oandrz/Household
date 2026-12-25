@@ -29,6 +29,12 @@ export function focusById(id: string): boolean {
   const target = document.getElementById(id);
   if (!target) return false;
   target.focus();
-  if (target instanceof HTMLInputElement) target.select();
+  if (target instanceof HTMLInputElement) {
+    target.select();
+    // Safari scrolls to a focused field a moment later, and selecting its text
+    // calls that off. Other browsers have it in view by now.
+    const { top, bottom } = target.getBoundingClientRect();
+    if (top < 0 || bottom > window.innerHeight) target.scrollIntoView({ block: "center" });
+  }
   return true;
 }

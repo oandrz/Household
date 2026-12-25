@@ -99,11 +99,6 @@ export function CategoryNameForm<Saved>({
         }}
         className={`${problem ? FIELD_CONTROL_INVALID_CLASS : FIELD_CONTROL_CLASS} w-full min-w-0`}
       />
-      {problem && (
-        <p id={problemId} role="alert" className="break-words text-xs leading-snug text-danger">
-          {problem}
-        </p>
-      )}
       <div className="flex flex-wrap gap-2">
         <button type="submit" disabled={!canSave} className={`${TEMPLATE_ACCENT_BUTTON_CLASS} min-w-0 break-words`}>
           {submitLabel(name)}
@@ -112,6 +107,12 @@ export function CategoryNameForm<Saved>({
           {BUDGET_COPY.cancel}
         </button>
       </div>
+      {/* Below the buttons, so that they stay put when it comes and goes. */}
+      {problem && (
+        <p id={problemId} role="alert" className="break-words text-xs leading-snug text-danger">
+          {problem}
+        </p>
+      )}
     </form>
   );
 }
