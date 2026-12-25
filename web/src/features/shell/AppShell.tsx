@@ -21,9 +21,9 @@ export function AppShell() {
   const pathname = useRouterState({ select: (state) => state.location.pathname });
 
   // A tapped link must land the household on the new page, not behind an
-  // overlay still covering it. Keyed on the pathname rather than on the link
-  // press, so a route change from anywhere -- a redirect, a programmatic
-  // navigate -- closes it too.
+  // overlay still covering it. Keyed on the pathname, so a route change from
+  // anywhere -- a redirect, a programmatic navigate -- closes it too. NavDrawer
+  // closes itself on a link press, for the presses that change no pathname.
   useEffect(() => {
     setNavOpen(false);
   }, [pathname]);

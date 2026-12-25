@@ -40,7 +40,7 @@
 // is a CSS rule, so it responds to the viewport without any JavaScript
 // needing to know the width. An aria-hidden attribute would have to be
 // driven from JS and would wrongly hide the visible desktop sidebar.
-import { type ReactNode, useEffect, useRef } from "react";
+import { type MouseEvent, type ReactNode, useEffect, useRef } from "react";
 
 export function NavDrawer({
   open,
@@ -60,6 +60,13 @@ export function NavDrawer({
   useEffect(() => {
     onCloseRef.current = onClose;
   }, [onClose]);
+
+  // Pressing a link closes the drawer even if the page then stays where it is:
+  // the Budget page can hold a move back over an unsaved amount, and a link to
+  // the page already open goes nowhere. AppShell's pathname effect sees neither.
+  function handleClick(event: MouseEvent) {
+    if (open && event.target instanceof Element && event.target.closest("a")) onClose();
+  }
 
   useEffect(() => {
     if (!open) return;
@@ -98,6 +105,7 @@ export function NavDrawer({
         ref={panelRef}
         tabIndex={-1}
         data-testid="nav-drawer"
+        onClick={handleClick}
         className={`fixed left-0 top-0 z-50 flex h-dvh w-[236px] flex-col overflow-y-auto transition-transform lg:contents ${
           open ? "visible translate-x-0" : "invisible -translate-x-full lg:visible"
         }`}

@@ -248,6 +248,20 @@ describe("leaving the page with a number typed", () => {
     expect(cap()).toHaveFocus();
   });
 
+  // On a phone the sidebar is a drawer over the page. Left open, it would cover
+  // the number the person has just chosen to go back to.
+  it("closes the phone's navigation drawer, so Stay lands on the page", async () => {
+    await openBudget("/money/budget");
+    await typeCap("abc");
+    fireEvent.click(screen.getByRole("button", { name: "Open navigation" }));
+    expect(screen.getByTestId("nav-drawer-backdrop")).toBeInTheDocument();
+    pressTransactions();
+    const dialog = await askedToLeave("Your cap for Groceries isn't saved.");
+    fireEvent.click(dialog.getByRole("button", { name: "Stay" }));
+    await waitFor(() => expect(cap()).toHaveFocus());
+    expect(screen.queryByTestId("nav-drawer-backdrop")).not.toBeInTheDocument();
+  });
+
   it("goes when told to leave without saving", async () => {
     const { address, writes } = await openBudget("/money/budget");
     await typeCap("abc");
