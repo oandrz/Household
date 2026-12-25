@@ -23,10 +23,11 @@ gets rebuilt.
 
 ### 1. Fixing an instance rarely fixes the class
 
-This happened **twenty-seven times** — one bullet each below, and the count is
+This happened **thirty-two times** — one bullet each below, and the count is
 the number of bullets, so recount it when you add one (it had already drifted
 by one before the UX-repair round noticed, and again on 2026-10-01: the count
-read twenty-four over twenty-five bullets). Almost every time, the fix was
+read twenty-four over twenty-five bullets, and on 2026-12-25 twenty-seven over
+thirty-one). Almost every time, the fix was
 correct and the sibling kept the bug; two of them are the variant where
 nothing was broken at all until a field's or a product's meaning moved under
 a reader nobody thought to look at, and one is the variant where an earlier
@@ -550,6 +551,17 @@ count stays the number of bullets.)
   prints its name, so adding or renaming one left the cached report short a row
   or labelling one with a dead name. Found by grepping for the shape of the
   first fix, which is checklist step 3, rather than by hitting it: `dacc4c1`.
+- **Changing the currency refreshed Cashflow and not Budget (2026-12-25).**
+  `useUpdateHousehold` marked the household, `me` and Cashflow as out of date.
+  Budget kept showing the old currency for up to 30 seconds more. The new line in
+  Settings, "Check them after changing currency", sends people to Budget in just
+  that time. Renaming a category had the same fault: Transactions
+  and Bills kept the old name. Found by listing every query key that
+  holds a budget figure or a category name, then asking of each write whether it
+  refreshes them all. No test, review or tester had met it. The first account of
+  this one was itself wrong: it said a typed cap would be saved a hundred times
+  too large. Trying it in the browser showed otherwise, because every currency
+  is stored in hundredths. Reproduce a fault before writing down what it costs.
 - **Overflow was guarded at two places it could happen and left open at the
   third, and the fix for the third left a fourth (QA ISSUE-001,
   2026-10-01).** `Money.Add` refuses to wrap, and so does `Rate.Apply` (see

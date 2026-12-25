@@ -17,14 +17,18 @@ const REFRESHED_KEYS = [
   ["budget", "2026-07"],
 ];
 
+// Screens that print a category's name beside a row of their own.
+const NAMED_ON_KEYS = [["transactions", {}], ["bills", { includeArchived: false }]];
+
 function renderWrites(routes: Record<string, RouteResponse>) {
   const fetchMock = stubFetchRoutes(routes);
   const queryClient = new QueryClient();
-  for (const key of REFRESHED_KEYS) queryClient.setQueryData(key, {});
+  for (const key of [...REFRESHED_KEYS, ...NAMED_ON_KEYS]) queryClient.setQueryData(key, {});
   const { result } = renderHook(() => useCategoryWrites(), {
     wrapper: ({ children }) => createElement(QueryClientProvider, { client: queryClient }, children),
   });
-  const staleKeys = () => REFRESHED_KEYS.filter((key) => queryClient.getQueryState(key)?.isInvalidated);
+  const staleKeys = () =>
+    [...REFRESHED_KEYS, ...NAMED_ON_KEYS].filter((key) => queryClient.getQueryState(key)?.isInvalidated);
   return { result, fetchMock, staleKeys };
 }
 
@@ -53,7 +57,7 @@ describe("useCategoryWrites", () => {
     expect(staleKeys()).toEqual(REFRESHED_KEYS);
   });
 
-  it("rename PATCHes the name and refreshes every month", async () => {
+  it("rename PATCHes the name and refreshes every month and every screen that prints it", async () => {
     let patchBody: unknown;
     const { result, staleKeys } = renderWrites({
       "PATCH /api/v1/categories/cat-2": {
@@ -68,7 +72,7 @@ describe("useCategoryWrites", () => {
     await act(() => result.current.rename("cat-2", "Housing"));
 
     expect(patchBody).toEqual({ name: "Housing" });
-    expect(staleKeys()).toEqual(REFRESHED_KEYS);
+    expect(staleKeys()).toEqual([...REFRESHED_KEYS, ...NAMED_ON_KEYS]);
   });
 
   it.each(["archive", "restore"] as const)("%s POSTs to its own route and refreshes every month", async (write) => {

@@ -43,7 +43,14 @@ export function useCategoryWrites() {
         body: JSON.stringify({ name }),
       });
     },
-    onSettled: refresh,
+    // These lists print the category's name beside each row. Only a rename
+    // changes that; creating or archiving a category leaves their rows alone.
+    onSettled: () =>
+      Promise.all([
+        refresh(),
+        queryClient.invalidateQueries({ queryKey: ["transactions"] }),
+        queryClient.invalidateQueries({ queryKey: ["bills"] }),
+      ]),
   });
 
   const archiveMutation = useMutation({

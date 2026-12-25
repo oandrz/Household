@@ -5374,7 +5374,8 @@ Notes that are not obvious from the shapes:
   already documents, restated here rather than "fixed" by adding a column no
   other monetary-plan table in this schema has either. Settings says so before
   the change: "Budget caps keep their numbers. Check them after changing
-  currency."
+  currency." The save (`useUpdateHousehold`) also refreshes every budget query
+  in the browser, so those caps are shown in the new currency.
 - **A `budgets` row does not mean the month has caps.** The row holds the
   expected income, so it exists as soon as someone types only an income, and
   it stays, empty, after every cap is cleared again. Nothing deletes it. So

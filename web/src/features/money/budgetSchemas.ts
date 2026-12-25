@@ -100,7 +100,7 @@ export const budgetMonthResponseSchema = z.object({
   excludedNoRate: z.number(),
   overCount: z.number(),
   // "YYYY-MM" of an earlier month whose caps could be copied into this one,
-  // or null. An offer only: reading a month stores nothing.
+  // or null. An offer only: reading a month stores no caps.
   copyableMonth: z.string().nullable(),
   // Expense spend saved with no category. The categories' spentMinor plus
   // this equals spentMinor; it has no cap and is not part of budgetedMinor.

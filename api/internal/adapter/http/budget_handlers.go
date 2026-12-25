@@ -93,7 +93,7 @@ type budgetMonthResponse struct {
 	OverCount      int `json:"overCount"`
 
 	// CopyableMonth is "YYYY-MM" of an earlier month whose caps could be
-	// copied here, or null. It is an offer only: the GET stores nothing.
+	// copied here, or null. It is an offer only: the GET stores no caps.
 	CopyableMonth *string `json:"copyableMonth"`
 
 	// UncategorisedSpentMinor is the expense spend saved with no category:

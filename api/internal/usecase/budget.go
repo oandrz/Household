@@ -66,7 +66,7 @@ type BudgetMonthView struct {
 
 	// CopyableMonth is the latest earlier month whose caps could be copied
 	// into this one. It is only ever offered, never applied: reading a month
-	// stores nothing. nil when this month already has caps, or no earlier
+	// stores no caps. nil when this month already has caps, or no earlier
 	// month has any.
 	CopyableMonth *time.Time
 

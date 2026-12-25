@@ -5,7 +5,8 @@
 // and which month to show is the route's: it is in the address, so Back and a
 // reload keep it.
 //
-// Opening a month never writes to it, and never fills it from another month.
+// Opening a month never changes its caps or income, and never fills it from
+// another month.
 import { useState } from "react";
 import { ApiError } from "../../api/client";
 import { Modal } from "../../components/Modal";

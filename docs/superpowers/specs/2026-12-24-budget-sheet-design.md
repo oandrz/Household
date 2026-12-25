@@ -226,7 +226,9 @@ their numbers. Check them after changing currency."
 
 ### Services
 
-- `BudgetService.Month` stays a pure read: looking at a month never writes.
+- `BudgetService.Month` never writes a budget: looking at a month stores no caps and no income.
+  (Amended 2026-12-25: for a household with no categories yet it creates the starter ones, once,
+  as `GET /categories` does. Without that, a new household's first Budget page was empty.)
 - `BudgetService.Suggestions`, separate from `Month`, because Overview, the digest and Retros
   all call `Month` and none of them needs it.
 - `CategoryService.Create` takes a kind. Create and Rename refuse a name that matches another
