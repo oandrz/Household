@@ -21,9 +21,15 @@ in three months or someone new.
 > `PATCH /budgets/{month}` and `GET /budgets/{month}/suggestions`. **No
 > migration and nothing to configure.** How it works:
 > `docs/SYSTEM_DESIGN.md` §5, "Budget — typing a cap on the page".
-> **Next:** the full browser walk of the finished branch, then the pull request.
-> **To try on a real phone**, because every check so far was Chromium on a
-> computer: type three caps in a row and watch that the keyboard does not cover
+> **Next:** the pull request. The full browser walk is done, and what it found
+> is fixed; the worst was a new household whose Budget page had no rows.
+> **One question for the owner:** "Remaining" and "% used" count everything
+> spent in the month, also in categories with no cap. Right after the first cap
+> of S$100 in a month with S$2,000 of spending, they read far over budget. That
+> is how it was before this branch too. Should they count only the categories
+> that have a cap?
+> **To try on a real phone**, because every check so far was on a
+> computer (Chromium, and a little of WebKit): type three caps in a row and watch that the keyboard does not cover
 > the next one; press ⋯ on a lower row straight after typing a cap; type `abc`
 > in a cap, then open another page from the menu, and try both Stay and Leave
 > without saving; press Back with a cap half typed; start next month with Copy;
@@ -55,7 +61,7 @@ in three months or someone new.
 > The four fixes: category names get their own line on a phone, History says
 > "over"/"under" in words, an Uncategorised row makes the categories add up
 > to Spent, and a refused cap or income says what is wrong under that field.
-> **Next:** deploy (the migration runs on deploy). The five known gaps this
+> **Next:** confirm the deploy. The five known gaps this
 > shipped with are closed on the branch above. The persona Playwright tests in
 > `web-agent-testers/tests` were not replayed: `@playwright/test` is not
 > installed in the project.
@@ -1315,9 +1321,9 @@ was left for a reason worth reading before "fixing" it.
   Escape *or* any sidebar click (`<nav>` is a sibling of `<main>` and never
   inert). Reachable by tablet rotation; fixing it properly means reintroducing
   the JS viewport-watching `NavDrawer`'s design comment deliberately avoids.
-- **Two pre-existing `md:` breakpoints survive** in `BudgetStatCards.tsx` and
-  `FinancesPage.tsx`, against the two-breakpoint (`sm`/`lg`) convention the
-  rest of the app follows.
+- **A pre-existing `md:` breakpoint survives** in `FinancesPage.tsx`, against
+  the two-breakpoint (`sm`/`lg`) convention most of the app follows. (The one in
+  `BudgetStatCards.tsx` is gone; its four columns start at `xl` now.)
 - **`NewSpaceModal`'s pill row stays `grid-cols-2` unconditionally.** Measured
   at 320px with no overflow; it holds two short pills.
 

@@ -28,6 +28,10 @@ needed them to exist (see "Where things stand" below).
 > Partial **164**, denominator **178**. Recounted by script before and after
 > the edit; the first run reproduced the previous table (138/23/14/5 = 180)
 > exactly.
+> *Later the same day the last fixes went in (a new household's empty Budget
+> page, a template wiping an income just typed, keyboard focus, Safari). One of
+> the two gaps in "Templates" is closed; no row changed its mark, so the counts
+> stand.*
 
 > **Recounted 2026-12-20 (saved budgets, and the Budget fixes)**. Two rows
 > the design does not draw are added to Money's Budget table:
@@ -735,7 +739,7 @@ Transactions adds two more under **Categories**: the list and its
 first-use seeding (needed before Budget existed, for the transaction modal's
 own dropdown), and — added by the Budget update — renaming, creating and
 archiving a category, which the design's spec folds into the Edit-budget
-modal rather than a dedicated screen the dc.html mockup never drew. Goals
+modal (gone since 2026-12-25) rather than a dedicated screen the dc.html mockup never drew. Goals
 adds two more of its own, under **Goals** below: contributions — add,
 delete, list by source — and archive/restore, neither of which the design's
 mockup draws beyond the cards and the contributions summary themselves.
@@ -1417,8 +1421,9 @@ dialog that is now open and what was typed there is gone. It affects
 The last is the worst: its late answer opens the Propose dialog even when
 nothing was reopened. The cause is `await save(); onClose()`, which runs after
 the dialog has gone. `mutate(…, { onSuccess: onClose })` does not. Found
-2026-12-25 while fixing the same fault in Templates, by reading each dialog;
-only `HoldingModal` was made to do it. Not fixed. This is a note and not a row
+2026-12-25 while fixing the same fault in Templates. Reproduced in a test only
+for `HoldingModal` (the test was not kept); the other eight are from reading the
+code. None is fixed. This is a note and not a row
 because it is a fault in features that already have rows, not a feature.
 
 ## 3 · Household settings
@@ -1759,12 +1764,12 @@ and look at the end of a dropdown.
 | Spending by person | ✅ |
 | Unattributed row on Spending by person (no mockup — see below) | ✅ |
 | Uncategorised row on the category list (no mockup — see below) | ✅ |
-| Edit the budget on the page: caps, income and categories, saved as you go (replaces the design's modal) | 🟡 *(not tried on a real phone or with a screen reader; checked only in Chromium on a computer, at phone and desktop widths)* |
+| Edit the budget on the page: caps, income and categories, saved as you go (replaces the design's modal) | 🟡 *(not tried in Firefox, in desktop Safari, on a real phone or with a screen reader; walked in Chromium at phone and desktop widths, and in part in WebKit, Safari's engine, at 320px)* |
 | Suggested caps from what the household usually spends (no mockup — see below) | 🟡 *(in Safari, Tab skips "Use it" unless the Mac is set to tab to buttons, so someone using only the keyboard goes past it)* |
 | Sort uncategorised spending, from the Uncategorised row (no mockup — see below) | 🟡 *(three known gaps: when two people sort the same expense the later choice wins, and neither is told; closing the dialog while a new category is still being created leaves that expense uncategorised; a save refused after the dialog was closed is not announced)* |
 | Budget history (modal) | 🟡 *(Export CSV deferred — `apiFetch`'s JSON-only contract, transactions decision 7)* |
 | Roll unspent into savings | 🟡 *(the manual move ships; the design's automatic month-end toggle does not)* |
-| Templates — save a month's caps under a name and use them for any month; called "Saved budgets" until 2026-12-25 (no mockup — see below) | 🟡 *(the five gaps this row used to name are closed; two smaller ones are left: a save refused after the dialog was closed is not announced; and at 200 templates, saving under a name in use before the list has loaded says "limit of 200" instead of asking "Replace?" — a second try asks)* |
+| Templates — save a month's caps under a name and use them for any month; called "Saved budgets" until 2026-12-25 (no mockup — see below) | 🟡 *(the five gaps this row used to name are closed; a smaller one is left: a save refused after the dialog was closed is not announced)* |
 
 **The Budget page is the editor (2026-12-25).** Until then this area was marked
 ✅ while its owner said "I can't create my own budget" and "I can't add my own
@@ -1776,6 +1781,10 @@ gone, and with it the "Edit budget" and "Import last month" buttons.
   saves it and moves to the next cap; leaving the field saves it; Escape puts
   the old value back. Blank means "no cap" and `0` means "spend nothing here".
   A refused number keeps what was typed and says what is wrong under the field.
+- **A new household finds its rows there.** The twelve starter categories are
+  created by the first thing that needs them, and that can be this page: until
+  2026-12-25 a household that pressed "Set a budget" straight after sign-up
+  found no rows at all.
 - **Expected income is typed at the top**, with "Left to budget" beside it, or
   how far the caps go over the income.
 - **"+ New category" adds a row** and puts the cursor in its cap. The ⋯ menu
@@ -1783,7 +1792,9 @@ gone, and with it the "Edit budget" and "Import last month" buttons.
   sections at the bottom.
 - **Nothing typed is lost on the way out.** Changing month or leaving the page
   saves first. If a number cannot be saved the page says so, and asks "Leave
-  this page?" when the person was going somewhere else.
+  this page?" when the person was going somewhere else. A save the server does
+  not answer is given up after 30 seconds and says so, so it cannot hold up the
+  rest.
 - **The month is in the address** (`/money/budget?month=2027-01`), so Back, a
   reload and a shared link all work.
 
@@ -1897,8 +1908,9 @@ the routes (`docs/CLI.md`).
 rename refused after Cancel no longer brings its message back
 (`RenameTemplateForm` holds its own error and goes with the form). A delete
 answered 404 says so and the row goes. A list that fails to load says so with
-"Try again". Saving under a name in use asks "Replace?" at 200 templates too,
-once the list has loaded. The count and total on a card leave out archived
+"Try again". Saving under a name in use asks "Replace?" at 200 templates too:
+Save waits for the list, because only the list can say the name is taken when
+the household is at the limit. The count and total on a card leave out archived
 categories.
 
 **Goals**
@@ -2331,7 +2343,7 @@ the design drew it. Decision and shape in
 | Household access list — every member's tokens and chats (no mockup) | ✅ | Not in the design at all: previously an owner could not answer "who and what can get into our household right now?" without a terminal, and could not see a partner's token or chat at all. New route `GET /api/v1/household/access`, **browser session only** (`requireCookieSession` — a leaked API token must never be able to enumerate every member's token prefixes and chat usernames). The handler reads the caller's role and picks the scope itself: an **owner** gets `AccessListService.ForHousehold` (every member's tokens and chats); a **limited member** gets `ForMember` (their own only) — the frontend never decides this. `telegramEnabled` is true only when a bot is configured **and** the household's `telegram_sign_in` flag is on; false hides the Linked chats group and withholds chat data entirely. `AccessPanel.tsx` renders both groups plus a one-line pointer to the pending-invites list already in Members (not repeated here, spec decision 2). Spec: `docs/superpowers/specs/2026-09-23-hearth-household-access-list-design.md`. **Walked 2026-09-23 — 14 of 14**, in real Chromium with owner, partner and limited-member sessions: `docs/superpowers/plans/2026-09-23-hearth-household-access-list-m3-verification.md` |
 | Telegram chat commands — `/spend`, `/income`, `/balance`, `/recent`, `/help` | ✅ | [ADR 8](adr/0008-authorisation-at-each-channels-inbound-edge.md), spec `docs/superpowers/specs/2026-09-08-hearth-telegram-commands-design.md`. A fixed grammar with quoted names; amounts parsed in the account's currency with integer arithmetic (`domain.ParseAmount`, JPY 0 places, BHD 3); account defaults to the household's only cash account or is refused with the list; categories offered by kind; dated today, paid by the sender; the update id is the idempotency key so Telegram's redelivery replays. The guard — owner **and** money, chat resolved to a membership first — is the adapter's `Commander`, the channel's edge, not a service. Nineteen tests across domain, usecase and adapter, including the poller dispatching only with `WithCommands`. **Walked live on 2026-09-08** against a development bot (`@HearthOinkDevBot`) once the owner created one — the shared production token had made the dev poller lose every update to the other consumer (`terminated by other getUpdates request`). The owner sent `/balance`, `/spend 4.50 coffee` and `/recent` from their already-linked chat; the ledger holds `expense 450 coffee` with idempotency key `telegram-update-172668165`. Not walked by hand: the unlinked-chat refusal and the limited-member refusal (both need a second Telegram account; covered by adapter tests) |
 | Telegram free text — "spent 84.50 on groceries", read by a language model, written on `/yes` | ✅ | Stage 5b of the same spec. `usecase.IntentParser` port; `adapter/anthropic` implements it with `claude-opus-5` at effort low, one strict `log_transaction` tool, the household's names in the prompt, and a fail-closed read (no tool call, a refusal, or an unknown kind is "none"). **Never a write on its own**: the Commander shows the reading back and holds it five minutes; `/yes` writes it keyed by the sentence's update id, `/no` discards, a stale or second `/yes` writes nothing. The guard runs before the parser, so a stranger's sentence never reaches the API. Off unless `ANTHROPIC_API_KEY` is set — the bot says "commands only". Tested against a fake Messages API that pins the request shape, plus the confirm flow end to end with mutations for "write before /yes" and "/yes after expiry". **Now OpenRouter only:** an open-weight model through `adapter/openrouter` (plain `net/http`, forced tool call, `OPENROUTER_API_KEY` + up to three `OPENROUTER_MODEL` ids tried in order), with prompt, schema and the fail-closed reader in `adapter/intent`; every parser call capped at 30 s by the Commander. Built first on Claude; the owner's first call was refused for lack of credits, they chose free models, and the Claude adapter was removed (04c4da9 holds it). **Walked live on 2026-09-08** from the owner's chat on `@HearthOinkDevBot` with the three-model free list: "spent 12.30 on lunch" read back and written on `/yes` — the ledger holds `expense 1230 lunch` keyed `telegram-update-172668172`, once; "hello there" answered "could not read that as an expense or income" and wrote nothing. Two earlier attempts failed on a single model's `429` and on a four-id list (OpenRouter caps it at three), both now refused or routed around at boot. **Known, accepted:** no per-chat ceiling on parser calls for an authorised owner yet (a stranger's or limited member's sentence never reaches the API, and is not even answered); on free models that costs nothing, so it waits for a paid one |
-| Daily digest — the bot speaks first: bills due within three days, budget lines past 80% | ✅ | Stage 6, spec `docs/superpowers/specs/2026-09-08-hearth-nudges-design.md`, [ADR 9](adr/0009-scheduled-work-runs-inside-the-api.md). Rules, not a model; one message per linked owner-with-Money per household per day; autopay bills excluded; nothing to say means no message. At-most-once by a claimed `nudge_deliveries` row (migration `00017`), released on a failed send. Scheduler in-process on a 15-minute tick; `NUDGES_AT` + `NUDGES_TIMEZONE`, both or neither, refused without Telegram. The recipients query is ADR 8's outbound half (owner **and** Money). **Walked live 2026-09-08**: a bill due in two days, `nudge sent` in the log (Telegram accepted the send), one ledger row, and a restart that sent nothing; the rendered message and a live `/nudges off` → `on` are still to be seen by the owner. **Known gap:** one time zone for the whole install; the column belongs on `households` when a second zone signs up |
+| Daily digest — the bot speaks first: bills due within three days, budget lines past 80% | ✅ | Stage 6, spec `docs/superpowers/specs/2026-09-08-hearth-nudges-design.md`, [ADR 9](adr/0009-scheduled-work-runs-inside-the-api.md). Rules, not a model; one message per linked owner-with-Money per household per day; autopay bills excluded; nothing to say means no message. At-most-once by a claimed `nudge_deliveries` row (migration `00017`), released on a failed send. Scheduler in-process on a 15-minute tick; `NUDGES_AT` + `NUDGES_TIMEZONE`, both or neither, refused without Telegram. The recipients query is ADR 8's outbound half (owner **and** Money). **Walked live 2026-09-08**: a bill due in two days, `nudge sent` in the log (Telegram accepted the send), one ledger row, and a restart that sent nothing; the rendered message and a live `/nudges off` → `on` are still to be seen by the owner. **Known gaps:** one time zone for the whole install; the column belongs on `households` when a second zone signs up. And it says nothing about spending against a cap of 0, although the Budget page shows that as over: there is no percentage of 0 to be past 80% of |
 | `/nudges on\|off` — stop or resume the digest for this chat | ✅ | Same guard as `/spend`; stored on `telegram_accounts.nudges_enabled` (per phone, not per household). Says "not configured on this install" when the digest is off rather than saving a choice nothing reads. Tested: the toggle, usage on anything else, a limited member never reaches it; the postgres recipients test proves an opted-out owner is skipped |
 
 ## Suggested order

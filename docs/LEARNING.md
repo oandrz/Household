@@ -805,11 +805,12 @@ the dialog they were now working in. The cause is `await save(); onClose()`:
 the code after `await` runs even when the dialog it belonged to has gone, and
 `onClose` closes whatever is open now. The sibling hunt read every dialog and
 found the same shape in nine (`docs/FEATURE_TRACKER.md` §2 lists them).
-`HoldingModal` was made to do it. `NewSectionModal` is the worst: its late
+Reproduced in a test only for `HoldingModal` (the test was not kept); the other
+eight are from reading the code. None is fixed. `NewSectionModal` is the worst: its late
 answer opens another dialog even when nothing was reopened. `mutate(…, {
-onSuccess: onClose })` does not have the fault, because the library drops that
-callback once the dialog has unmounted. They are listed and not fixed, because
-they belong to other features. What would have caught it sooner: a test that
+onSuccess: onClose })` does not have the fault, because TanStack Query drops
+that callback once the dialog has unmounted. They were left because they belong
+to other features. What would have caught it sooner: a test that
 answers the save *after* closing and reopening. Every dialog test here answered
 before anyone could press anything else. **After an `await`, ask whether the
 screen that started it is still there.**
@@ -2305,6 +2306,11 @@ Three things about running those mutation checks that cost time:
   known. **Assigned to Task 9**, not left as a standing deferral: whoever
   picks it up should start from "unbounded min-content in a narrow grid
   cell," not from the breakpoint count.
+  **And the breakpoint was wrong too (2026-12-25).** The fix was measured at
+  320px, where it was reported. Four columns from `md` left the same text running
+  out of its card at 768 and 1024px, and nobody measured the card there. Now four columns start at `xl`, a long amount can wrap,
+  and each card was measured at eight widths with S$12,345.67/day in it. **A fix
+  for a width problem is measured on both sides of every breakpoint it has.**
 
 - Mobile-responsive round, Task 10: **jsdom cannot see a breakpoint.** The
   frontend suite held 47 test files and 477 tests, all green, through every
@@ -2788,6 +2794,15 @@ The last bullet is the same mistake made the first time round, not in a fix.
   saved. Fixed by doing the reading inside the queued job too (`fillMutation`
   in `useBudget.ts`). **A queue protects only what happens inside it. If a write
   depends on something you read, the read belongs in the queue as well.**
+  **The same mistake again, one button away, found the same day.** Using a
+  template also waited in the queue, but the income it sent was the one on
+  screen when the button was drawn. A template with no income "keeps the
+  month's": type an income, open Templates, press Use before the save is
+  answered, and it sent back "no income" and wiped it. An income set by the
+  other owner went the same way. The sibling hunt after Copy had looked for
+  writes that *read* the month; this one never read, it used what the page held.
+  Fixed the same way (`applyTemplate`). **When a write replaces everything, ask
+  of each value it sends where it came from and how old it is.**
 
 **Ask what interval the guard actually covers, and what can arrive outside it.**
 
@@ -3902,6 +3917,22 @@ backgrounded.
   did not know.
   The rule for a tick: could a person who has never seen this feature find it
   from the screen where they would want it?
+
+- **A new household's Budget page had no rows, 2026-12-25.** The starter
+  categories were created by the first request for the category list. Overview
+  does not make that request; it asks for the budget month, and "Set a budget"
+  opens Budget from the same answer, kept for 30 seconds. So the first thing a
+  new household saw was a page for typing caps with nothing to type one in.
+  Every test and every tester had used a household that already had categories:
+  the tests looked a category up first, which created them, and the seed has the
+  full set.
+  Only a walk that began at sign-up met it. Fixed by creating them in
+  `BudgetService.Month` too. The test that guards it makes the month its very
+  first request; the older "reading stores nothing" test could not see this,
+  because it asked for a category first. **When something is created "on first
+  use", list everything that can be first, and test each on a household that
+  has done nothing yet.** And walk every new page once from sign-up, not from
+  the seed.
 
 ### 16. A claim about the code is not evidence until someone checks it against the code
 
@@ -7259,6 +7290,28 @@ route with a missing guard has no second line of defence.
   field that needed attention; it now closes when a link is pressed. And the
   router's `useBlocker` drops the `#…` part of an address, which the password
   banner's link needs, so the guard uses `router.history.block`.
+- **Safari kept the page where it was after moving the cursor, 2026-12-25.**
+  A phone tester left Budget with a bad number far down the list and pressed
+  Stay. The number had the cursor, and the page stayed at the top. The code
+  called `focus()` and then `select()`. Chromium scrolls inside `focus()`.
+  WebKit scrolls a moment later, and `select()` cancels it. So every jump on this
+  page was affected, a stopped month arrow too, not only the reported one. It
+  looked like the dialog's fault until each call was logged on its own. Fixed in
+  the one function that moves the cursor (`focusById`). **"It has focus" does not
+  mean "it can be seen": measure where the field is, and in WebKit as well**
+  (pattern 3).
+- **Taking the whole page away while it loads takes the keyboard too,
+  2026-12-25.** `if (loading) return <p>Loading…</p>` is in many pages here. On
+  Budget it removed the month arrow that had just been pressed, so someone
+  stepping through months by keyboard was back at the top after each new one.
+  The header now stays, at the same place in the tree; one more `<div>` around it
+  in one of the states is enough to lose the focus again, which is how the test
+  was checked. **Keep the control that started the loading on the page.**
+- **An error message above the buttons moves them as someone presses,
+  2026-12-25.** A refused category name appeared between the field and Add, so
+  the next tap landed on Cancel or on nothing. It is below them now. The same
+  idea as the rows that moved mid-press, above: **what appears after a press must
+  not move what will be pressed next.**
 - **Two open items about the Edit budget dialog are closed because the dialog is
   gone (2026-12-25).** The page lists categories in one order, `sort_order`, and
   copying an earlier month leaves out archived categories, as templates do.
