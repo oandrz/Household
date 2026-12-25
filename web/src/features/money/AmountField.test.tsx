@@ -193,15 +193,52 @@ describe("AmountField refusing", () => {
 
   // Escape drops what is being typed, not a number already sent: if that one
   // is then refused, the person must still hear about it.
-  it("brings a refused number back when Escape was pressed while it was being saved", async () => {
+  it("goes back to the number being saved on Escape, and says so if that one is refused", async () => {
     const { onSave, refuse } = saveOnDemand();
     render(page({ onSave }));
     type("900");
     press("Enter");
+    type("950");
     press("Escape");
+    expect(field()).toHaveValue("900");
     await refuse(0, REFUSAL);
     expect(field()).toHaveValue("900");
     expect(field()).toHaveAccessibleDescription("The server said no.");
+    expect(onSave).toHaveBeenCalledTimes(1);
+  });
+
+  it("tells of a number refused under newer typing once that typing is dropped", async () => {
+    const { onSave, refuse } = saveOnDemand();
+    render(page({ onSave }));
+    type("900");
+    press("Enter");
+    type("95");
+    await refuse(0, REFUSAL);
+    // Not while typing: the refusal is not about "95".
+    expect(field()).toHaveValue("95");
+    expect(field()).not.toHaveAccessibleDescription();
+
+    press("Escape");
+    expect(field()).toHaveValue("900");
+    expect(field()).toHaveAccessibleDescription("The server said no.");
+
+    press("Escape");
+    expect(field()).toHaveValue("800.00");
+    expect(field()).not.toHaveAccessibleDescription();
+  });
+
+  it("does not bring back a refused number once a later one has been saved", async () => {
+    const { onSave, accept, refuse } = saveOnDemand();
+    render(page({ onSave }));
+    type("900");
+    press("Enter");
+    type("950");
+    await refuse(0, REFUSAL);
+    press("Enter");
+    await accept(1);
+    type("1");
+    press("Escape");
+    expect(field()).toHaveValue("950.00");
   });
 });
 
@@ -220,6 +257,40 @@ describe("AmountField while a save is pending", () => {
     await accept(1);
     expect(onSave.mock.calls).toEqual([[90000], [95000]]);
     expect(field()).toHaveValue("950.00");
+  });
+
+  // "900.0" is still 900, but it is on its way to "900.05". Tidying it to
+  // "900.00" under the cursor would turn the next key into "900.005".
+  it("leaves text alone that was edited after sending, even when it is the same amount", async () => {
+    const { onSave, accept } = saveOnDemand();
+    render(page({ onSave }));
+    type("900");
+    press("Enter");
+    type("900.0");
+    await accept(0);
+    expect(field()).toHaveValue("900.0");
+
+    type("900.05");
+    press("Enter");
+    await accept(1);
+    expect(onSave.mock.calls).toEqual([[90000], [90005]]);
+    expect(field()).toHaveValue("900.05");
+  });
+
+  // Left, so nobody is typing any more: text kept here would hide every later
+  // value from the server.
+  it("tidies such text once the field has been left", async () => {
+    const { onSave, accept } = saveOnDemand();
+    const { rerender } = render(page({ onSave }));
+    type("900");
+    press("Enter");
+    type("900.0");
+    await leave();
+    await accept(0);
+    expect(field()).toHaveValue("900.00");
+    rerender(page({ onSave, valueMinor: 70000 }));
+    expect(field()).toHaveValue("700.00");
+    expect(onSave).toHaveBeenCalledTimes(1);
   });
 
   it("ignores the first answer once a second save has been sent", async () => {
@@ -362,6 +433,26 @@ describe("the register of unsaved amounts", () => {
     await accept(1);
     expect(await flushed).toEqual({ ok: true });
     expect(onSave.mock.calls).toEqual([[90000], [80000]]);
+  });
+
+  // Vitest fails the run on an unhandled rejection, which is what a refusal
+  // with nobody left to hear it would be.
+  it.each(["accept", "refuse"] as const)("forgets a field that goes while its save is pending (%s)", async (answer) => {
+    const logged = vi.spyOn(console, "error");
+    const { onSave, accept, refuse } = saveOnDemand();
+    const { rerender } = render(page({ onSave }, DINING));
+    type("900");
+    press("Enter");
+    expect(unsaved.hasUnsaved()).toBe(true);
+
+    rerender(page(DINING));
+    expect(unsaved.hasUnsaved()).toBe(false);
+    await (answer === "accept" ? accept(0) : refuse(0, REFUSAL));
+
+    expect(unsaved.hasUnsaved()).toBe(false);
+    expect(await unsaved.flush()).toEqual({ ok: true });
+    expect(logged).not.toHaveBeenCalled();
+    logged.mockRestore();
   });
 
   it("forgets a field that has gone", () => {

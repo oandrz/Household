@@ -526,10 +526,6 @@ describe("BudgetPage", () => {
   });
 });
 
-// Task 15: History button + BudgetHistoryModal, the ‹ › picker, and the
-// Edit-budget entry point for a month that already has a budget (a gap
-// BudgetModal.tsx's own header comment left for this task -- see this
-// suite's own "opens Edit budget" test).
 describe("BudgetPage expected income", () => {
   const incomeField = () => screen.findByLabelText<HTMLInputElement>("Expected income");
   const leftToBudget = () => screen.queryByText("Left to budget");
@@ -611,7 +607,7 @@ describe("BudgetPage expected income", () => {
   it.each([
     ["abc", "Enter income as a number, or leave it blank."],
     ["-1", "Expected income can't be negative."],
-    ["99999999999999999", "The most a cap can be is S$1,000,000,000,000.00."],
+    ["99999999999999999", "The most income can be is S$1,000,000,000,000.00."],
   ])("refuses %s with its own message and sends nothing", async (typed, message) => {
     // No PATCH is registered, so sending one would fail differently.
     const { fetchMock } = renderPage(withIncome(800000));
@@ -635,6 +631,30 @@ describe("BudgetPage expected income", () => {
     expect(await incomeField()).toHaveFocus();
   });
 
+  // The month reads itself again whenever the window regains focus, and one
+  // failed read must not cost the person what they typed.
+  it("keeps a refused income and its message when the month then fails to refresh", async () => {
+    const { queryClient } = renderPage(withIncome(800000), {
+      "GET /api/v1/budgets/2026-07": [
+        { status: 200, body: withIncome(800000) },
+        { status: 500, body: { error: { code: "INTERNAL", message: "Something broke." } } },
+      ],
+      "PATCH /api/v1/budgets/2026-07": {
+        status: 422,
+        body: { error: { code: "INVALID", message: "The server said no." } },
+      },
+    });
+    await typeIncome("9000");
+    await waitFor(async () => expect(await incomeField()).toHaveAccessibleDescription("The server said no."));
+
+    await act(() => queryClient.refetchQueries({ queryKey: ["budget", "2026-07"] }));
+
+    await waitFor(() => expect(queryClient.getQueryState(["budget", "2026-07"])?.status).toBe("error"));
+    expect(screen.queryByTestId("budget-load-error")).not.toBeInTheDocument();
+    expect(await incomeField()).toHaveValue("9000");
+    expect(await incomeField()).toHaveAccessibleDescription("The server said no.");
+  });
+
   it("does not carry typed text into another month", async () => {
     renderPage(withIncome(800000), {
       "GET /api/v1/budgets/2026-08": { status: 200, body: withIncome(700000, { month: "2026-08" }) },
@@ -652,6 +672,10 @@ describe("BudgetPage expected income", () => {
   });
 });
 
+// Task 15: History button + BudgetHistoryModal, the ‹ › picker, and the
+// Edit-budget entry point for a month that already has a budget (a gap
+// BudgetModal.tsx's own header comment left for this task -- see this
+// suite's own "opens Edit budget" test).
 describe("BudgetPage history modal and month picker", () => {
   const HISTORY_ROUTE = "GET /api/v1/budgets/history?months=6";
   const HISTORY_RESPONSE = {

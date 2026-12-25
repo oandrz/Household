@@ -1,6 +1,6 @@
 import { createElement } from "react";
 import { act, renderHook, waitFor } from "@testing-library/react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { onlineManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { stubFetchRoutes } from "../../test/fetchStub";
 import { budgetHistoryResponseSchema, categoryResponseSchema } from "./budgetSchemas";
@@ -357,6 +357,46 @@ describe("useBudget", () => {
       expect(patches().map((call) => call.request)).toEqual([`PATCH ${MONTH_URL}`, `PATCH ${MONTH_URL}`]);
       expect(queryClient.getQueryData(["budget", "2026-07"])).toEqual(withIncome(700000));
       expect(queryClient.getQueryData(["budget", "2026-08"])).toMatchObject({ month: "2026-08" });
+    });
+
+    // A template replaces the whole month. Overtaking a cap typed just before
+    // it, that cap would land on top of the template.
+    it("makes a full save wait its turn, and saves it into the month it was called for", async () => {
+      const calls = stubHeldFetch();
+      const { result, rerender } = renderLoadedMonth();
+      let both!: Promise<unknown>;
+      await act(async () => {
+        both = Promise.all([
+          result.current.merge({ expectedIncomeMinor: 600000 }),
+          result.current.save({ expectedIncomeMinor: 700000, lines: [] }),
+        ]);
+      });
+      expect(calls.map((call) => call.request)).toEqual([`PATCH ${MONTH_URL}`]);
+      rerender({ month: "2026-08" });
+
+      await calls[0].answer(withIncome(600000));
+      const writes = () => calls.filter((call) => !call.request.startsWith("GET"));
+      expect(writes().map((call) => call.request)).toEqual([`PATCH ${MONTH_URL}`, `PUT ${MONTH_URL}`]);
+      await writes()[1].answer({ budget: { expectedIncomeMinor: 700000, lines: [] } });
+      // The save ends once the month on screen has been read again.
+      await calls.findLast((call) => call.request.startsWith("GET"))!.answer({ ...julyResponse, month: "2026-08" });
+      await both;
+    });
+
+    // TanStack's default is to hold a write until the browser is back online,
+    // which says nothing to the person and never settles.
+    it("fails at once while offline, for a change and for a full save", async () => {
+      vi.stubGlobal("fetch", vi.fn(async () => Promise.reject(new TypeError("Failed to fetch"))));
+      const { result } = renderLoadedMonth();
+      onlineManager.setOnline(false);
+      try {
+        await act(async () => {
+          await expect(result.current.merge({ expectedIncomeMinor: 600000 })).rejects.toThrow("Failed to fetch");
+          await expect(result.current.save({ expectedIncomeMinor: null, lines: [] })).rejects.toThrow("Failed to fetch");
+        });
+      } finally {
+        onlineManager.setOnline(true);
+      }
     });
 
     it("throws a refusal to its caller, and still sends the change waiting behind it", async () => {

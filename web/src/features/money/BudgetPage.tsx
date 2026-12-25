@@ -169,17 +169,16 @@ function BudgetScreen() {
         </section>
       );
     }
+  }
+  // Only when there is no month to show. A month already on screen also reads
+  // itself again in the background, and replacing the page because one of
+  // those reads failed would throw away an amount someone is typing.
+  if (!budget.data) {
     return (
       <p role="alert" data-testid="budget-load-error" className="p-9 text-xs text-danger">
         {BUDGET_COPY.loadError}
       </p>
     );
-  }
-  // budget.error is null and budget.loading is false here, so data is
-  // present -- TanStack Query's own contract. This guards the type only,
-  // the same defensive shape GoalsPage.tsx's `!goals.data` guard uses.
-  if (!budget.data) {
-    return null;
   }
 
   const data = budget.data;

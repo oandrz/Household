@@ -38,6 +38,23 @@ export type MergeBudgetBody = {
   clearCaps?: string[];
 };
 
+// How both writes to a month's budget are sent.
+const MONTH_WRITE_OPTIONS = {
+  // Writes with the same scope run one at a time, in the order they were made,
+  // whichever field or dialog each came from. Side by side, an older reply
+  // could land last and put an old amount back on screen, or a template could
+  // overtake a cap typed just before it.
+  scope: { id: "budget-merge" },
+  // The default holds a write until the browser is back online: nothing is
+  // said, and whoever waits for it waits for ever. Sent anyway, it fails at
+  // once and is reported like any other refusal.
+  networkMode: "always",
+} as const;
+
+// The month travels with the write. Read from the hook instead, a write still
+// waiting its turn when the page moved to another month would go into that one.
+type MonthWrite<Body> = { month: string; body: Body };
+
 function budgetQueryKey(month: string) {
   return ["budget", month] as const;
 }
@@ -144,8 +161,9 @@ export function useBudget(month: string, options: { enabled?: boolean } = {}) {
   }
 
   const saveMutation = useMutation({
-    mutationFn: async (body: SaveBudgetBody) => {
-      const raw = await apiFetch<unknown>(`/api/v1/budgets/${encodeURIComponent(month)}`, {
+    ...MONTH_WRITE_OPTIONS,
+    mutationFn: async ({ month: savedMonth, body }: MonthWrite<SaveBudgetBody>) => {
+      const raw = await apiFetch<unknown>(`/api/v1/budgets/${encodeURIComponent(savedMonth)}`, {
         method: "PUT",
         body: JSON.stringify(body),
       });
@@ -160,14 +178,8 @@ export function useBudget(month: string, options: { enabled?: boolean } = {}) {
 
   // Changes only what it names, unlike `save`, which replaces the whole month.
   const mergeMutation = useMutation({
-    // Saves with the same scope run one at a time, in the order they were
-    // made, whichever field each came from. Side by side, an older reply could
-    // land last and put an old amount back on screen.
-    scope: { id: "budget-merge" },
-    // The month travels with the change. Read from the hook instead, a save
-    // still waiting its turn when the page moved to another month would be
-    // written into that one.
-    mutationFn: ({ month: savedMonth, body }: { month: string; body: MergeBudgetBody }) =>
+    ...MONTH_WRITE_OPTIONS,
+    mutationFn: ({ month: savedMonth, body }: MonthWrite<MergeBudgetBody>) =>
       fetchAndParse(budgetMonthResponseSchema, `/api/v1/budgets/${encodeURIComponent(savedMonth)}`, {
         method: "PATCH",
         body: JSON.stringify(body),
@@ -253,7 +265,7 @@ export function useBudget(month: string, options: { enabled?: boolean } = {}) {
       await query.refetch();
     },
     save: async (body: SaveBudgetBody) => {
-      await saveMutation.mutateAsync(body);
+      await saveMutation.mutateAsync({ month, body });
     },
     // Resolves once the month's cached copy holds the change; throws a refusal.
     merge: async (body: MergeBudgetBody): Promise<void> => {

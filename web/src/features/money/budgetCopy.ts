@@ -170,6 +170,7 @@ export const BUDGET_COPY = {
   // The page's own income bar. Budgeted there is the same figure, and the same
   // word, as the card below it.
   leftToBudget: "Left to budget",
+  incomeTooLarge: (max: string) => `The most income can be is ${max}.`,
   overIncome: (amount: string) => `${amount} over your income`,
   // Under an amount field whose save failed with no reason from the server.
   amountSaveError: "Something went wrong. Please try again.",
