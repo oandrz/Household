@@ -811,7 +811,7 @@ describe("OverviewPage", () => {
   });
 
   // The modals the menu opens carry their own queries -- TransactionModal's
-  // useCategories in particular. Mounting them alongside the menu would fire
+  // categories in particular. Mounting them alongside the menu would fire
   // those on every visit to the app's most-visited page, which is the exact
   // regression TransactionsPage.tsx's own conditional mount is commented to
   // prevent. stubFetchRoutes throws on an unregistered request, so a request
@@ -825,7 +825,7 @@ describe("OverviewPage", () => {
       [`GET /api/v1/budgets/${MONTH}`]: { status: 200, body: budgetBody() },
       "GET /api/v1/goals": { status: 200, body: goalsBody() },
       "GET /api/v1/bills": { status: 200, body: billsBody() },
-      "GET /api/v1/categories": {
+      "GET /api/v1/categories?includeArchived=true": {
         status: 200,
         body: { categories: [] },
         capture: () => {
@@ -910,8 +910,8 @@ describe("OverviewPage", () => {
     expect(screen.queryByLabelText("Goal name")).not.toBeInTheDocument();
   });
 
-  // BillModal.tsx calls useAccounts/useCategories/useHouseholdMembers
-  // itself (its own header comment), so nothing here passes it props the
+  // BillModal.tsx loads its own accounts, categories and members
+  // (its own header comment), so nothing here passes it props the
   // way TransactionModal above needs -- gating on `billOpen` alone is
   // enough. On save, createBill's onSuccess invalidates both
   // billsQueryKey(false)/billsQueryKey(true) (useBills.ts's own
@@ -924,9 +924,9 @@ describe("OverviewPage", () => {
       "GET /api/v1/accounts": { status: 200, body: { accounts: [ACCOUNT], summary: summaryBody(500000) } },
       [`GET /api/v1/budgets/${MONTH}`]: { status: 200, body: budgetBody() },
       "GET /api/v1/goals": { status: 200, body: goalsBody() },
-      "GET /api/v1/categories": {
+      "GET /api/v1/categories?includeArchived=true": {
         status: 200,
-        body: { categories: [{ id: "cat-1", name: "Utilities", kind: "expense" }] },
+        body: { categories: [{ id: "cat-1", name: "Utilities", kind: "expense", archived: false }] },
       },
       "GET /api/v1/bills": [
         { status: 200, body: billsBody() },
@@ -983,7 +983,8 @@ describe("OverviewPage", () => {
     fireEvent.change(screen.getByLabelText("Bill name"), { target: { value: "SP utilities" } });
     fireEvent.change(screen.getByLabelText("Amount"), { target: { value: "142.30" } });
     fireEvent.change(screen.getByLabelText("Next due"), { target: { value: "2026-08-20" } });
-    fireEvent.change(screen.getByLabelText("Category"), { target: { value: "cat-1" } });
+    fireEvent.click(screen.getByLabelText("Category"));
+    fireEvent.click(await screen.findByRole("option", { name: "Utilities" }));
     fireEvent.click(screen.getByRole("button", { name: "Add bill" }));
 
     expect(await screen.findByText("S$142.30")).toBeInTheDocument();

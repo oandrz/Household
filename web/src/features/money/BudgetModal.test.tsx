@@ -174,7 +174,7 @@ describe("BudgetModal", () => {
 
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
     expect(onClose).toHaveBeenCalled();
-    expect(postBody).toEqual({ name: "Rent" });
+    expect(postBody).toEqual({ name: "Rent", kind: "expense" });
     expect(mutatingCalls(fetchMock)).toEqual(["POST /api/v1/categories", `PUT /api/v1/budgets/${MONTH}`]);
     expect(putBody).toMatchObject({
       lines: expect.arrayContaining([{ categoryId: "cat-new", capMinor: 0 }]),
@@ -452,7 +452,7 @@ describe("BudgetModal", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save budget" }));
 
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
-    expect(postBody).toEqual({ name: "Rent" });
+    expect(postBody).toEqual({ name: "Rent", kind: "expense" });
     expect(mutatingCalls(fetchMock)).toEqual(["POST /api/v1/categories", `PUT /api/v1/budgets/${MONTH}`]);
     expect(putBody).toMatchObject({
       lines: expect.arrayContaining([

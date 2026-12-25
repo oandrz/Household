@@ -1,0 +1,302 @@
+// The category field every money form shares: type to search the household's
+// categories, and create or restore one without leaving the form.
+//
+// It follows the ARIA combobox pattern. Focus never leaves the input; the
+// arrow keys move an "active" row that aria-activedescendant names, and Enter
+// picks it.
+import { type KeyboardEvent, useEffect, useRef, useState } from "react";
+import { apiErrorMessage } from "../../api/errorMessage";
+import { MAX_NAME_LENGTH } from "../../api/textLimits";
+import { FIELD_CONTROL_CLASS } from "../../components/fieldClasses";
+import { BUDGET_COPY } from "./budgetCopy";
+import { matchCategories, type PickerAction } from "./categoryMatch";
+import { useAllCategories } from "./useBudget";
+import { useCategoryWrites } from "./useCategoryWrites";
+
+type CategoryPickerProps = {
+  id: string;
+  kind: "expense" | "income";
+  value: string; // category id, "" for none
+  onChange(id: string): void;
+  noneLabel: string;
+  // true while creating or restoring. The form must not be saved meanwhile:
+  // it would go without the category the person just asked for.
+  onBusyChange?(busy: boolean): void;
+};
+
+// Keyed by kind, so switching a transaction from Expense to Income starts a
+// fresh field: no half-typed text, no old message, and an expense category
+// still being created is never picked on what is now an income.
+export function CategoryPicker(props: CategoryPickerProps) {
+  return <CategoryCombobox key={props.kind} {...props} />;
+}
+
+type Row = { key: string; label: string; pick: () => void };
+
+const COPY = BUDGET_COPY.categoryPicker;
+
+// A clash is explained under the field and not offered as a row, because
+// there is nothing to pick.
+function clashMessage(action: PickerAction): string | null {
+  return action?.kind === "clash" ? COPY.nameClash(action.category.name, action.category.kind) : null;
+}
+
+function CategoryCombobox({ id, kind, value, onChange, noneLabel, onBusyChange }: CategoryPickerProps) {
+  const roster = useAllCategories();
+  const writes = useCategoryWrites();
+
+  // What has been typed since the list opened; null while it is closed. The
+  // chosen category's name is never copied in here: it is looked up from
+  // `value` on every render, so it cannot fall behind a rename or a reset.
+  const [draft, setDraft] = useState<string | null>(null);
+  // The row the arrow keys moved to. Held by key, not position, so a list
+  // that reloads while open cannot put Enter on a different category.
+  const [movedToKey, setMovedToKey] = useState<string | null>(null);
+  const [writeError, setWriteError] = useState<string | null>(null);
+  const [isBusy, setIsBusy] = useState(false);
+
+  // A ref beside isBusy because a second Enter can arrive before React has
+  // re-rendered with the state the first one set.
+  const isWriting = useRef(false);
+  const isMounted = useRef(true);
+  // True from a mouse press outside the field until its release.
+  const isPressingElsewhere = useRef(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLUListElement>(null);
+
+  const isOpen = draft !== null;
+  const typed = draft ?? "";
+  const { options, action } = matchCategories(roster.data ?? [], kind, typed);
+  const rows = isOpen && roster.data ? buildRows() : [];
+  const activeRow =
+    rows.find((row) => row.key === movedToKey) ?? rows.find((row) => row.key === options[0]?.id) ?? rows[0];
+  const isListShown = rows.length > 0;
+
+  const selected = roster.data?.find((c) => c.id === value);
+  const selectedName = selected ? (selected.archived ? COPY.archivedName(selected.name) : selected.name) : "";
+  const loadError = roster.isError ? COPY.loadError : null;
+  const message = writeError ?? loadError ?? (isOpen ? clashMessage(action) : null);
+
+  const listId = `${id}-list`;
+  const messageId = `${id}-message`;
+  const rowId = (row: Row) => `${id}-option-${row.key}`;
+  const activeRowId = activeRow ? rowId(activeRow) : undefined;
+
+  function buildRows(): Row[] {
+    const found = options.map((c) => ({ key: c.id, label: c.name, pick: () => choose(c.id) }));
+    if (typed.trim() === "") return [{ key: "none", label: noneLabel, pick: () => choose("") }, ...found];
+    if (action?.kind === "create") {
+      const { name } = action;
+      const create = () => void chooseAfter(async () => (await writes.create(name, kind)).id);
+      return [...found, { key: "create", label: COPY.create(name), pick: create }];
+    }
+    if (action?.kind === "restore") {
+      const { category } = action;
+      const restore = () =>
+        void chooseAfter(async () => {
+          await writes.restore(category.id);
+          return category.id;
+        });
+      return [...found, { key: "restore", label: COPY.restore(category.name), pick: restore }];
+    }
+    return found;
+  }
+
+  function open(text: string) {
+    // A press can outlive the list it started on, and its release then goes
+    // unseen.
+    isPressingElsewhere.current = false;
+    setDraft(text);
+    setMovedToKey(null);
+    setWriteError(null);
+  }
+
+  function close() {
+    setDraft(null);
+    setMovedToKey(null);
+  }
+
+  function choose(categoryId: string) {
+    close();
+    if (categoryId !== value) onChange(categoryId);
+  }
+
+  // Runs a create or restore, then picks the category it answers.
+  async function chooseAfter(write: () => Promise<string>) {
+    if (isWriting.current) return;
+    isWriting.current = true;
+    setIsBusy(true);
+    setWriteError(null);
+    onBusyChange?.(true);
+    try {
+      const categoryId = await write();
+      if (isMounted.current) choose(categoryId);
+    } catch (err) {
+      setWriteError(apiErrorMessage(err, COPY.saveError));
+    } finally {
+      isWriting.current = false;
+      setIsBusy(false);
+      onBusyChange?.(false);
+    }
+  }
+
+  function moveActive(step: 1 | -1) {
+    if (!activeRow) return;
+    const next = rows.indexOf(activeRow) + step;
+    setMovedToKey(rows[(next + rows.length) % rows.length].key);
+  }
+
+  function handleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    // Enter and Escape belong to the input method while it is composing a
+    // word, as they do when typing Chinese or Japanese.
+    if (event.nativeEvent.isComposing) return;
+
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      if (isWriting.current) return;
+      if (isOpen) moveActive(event.key === "ArrowDown" ? 1 : -1);
+      else open("");
+    } else if (event.key === "Enter" && (isOpen || isWriting.current)) {
+      // Without this the browser would submit the form around the field.
+      event.preventDefault();
+      activeRow?.pick();
+    } else if (event.key === "Escape" && isOpen) {
+      // Refusing the key is what stops the browser cancelling the dialog.
+      event.preventDefault();
+      event.stopPropagation();
+      close();
+    }
+  }
+
+  // Text that is exactly a category's name is a choice; anything else is
+  // dropped, and the field shows what is really chosen.
+  function leaveField() {
+    const wanted = typed.trim().toLowerCase();
+    const named = options.find((c) => c.name.toLowerCase() === wanted);
+    if (named) choose(named.id);
+    else close();
+  }
+
+  useEffect(() => {
+    isMounted.current = true;
+    return () => {
+      isMounted.current = false;
+    };
+  }, []);
+
+  // A dialog can be cancelled with no key press to refuse: Android's Back
+  // button does it. Listening in the capture phase runs before the dialog's
+  // own handler, which would close the whole form.
+  useEffect(() => {
+    const dialog = inputRef.current?.closest("dialog");
+    if (!isOpen || !dialog) return;
+    function closeListInstead(event: Event) {
+      event.preventDefault();
+      event.stopPropagation();
+      close();
+    }
+    dialog.addEventListener("cancel", closeListInstead, { capture: true });
+    return () => dialog.removeEventListener("cancel", closeListInstead, { capture: true });
+  }, [isOpen]);
+
+  // Closing the list moves everything below it. When a press on Save is what
+  // took focus, closing at once would slide Save out from under the pointer
+  // and drop the release on the backdrop, which closes the form unsaved. So
+  // the field is only left once the press is released. A <select> is the
+  // exception: its menu can swallow the release, and the list would stay.
+  // No dependency list: leaveField needs this render's text and options.
+  useEffect(() => {
+    if (!isOpen) return;
+    function handlePress(event: MouseEvent) {
+      const onSelect = event.target instanceof Element && event.target.closest("select") !== null;
+      isPressingElsewhere.current = event.button === 0 && event.target !== inputRef.current && !onSelect;
+    }
+    function handleRelease() {
+      if (!isPressingElsewhere.current) return;
+      isPressingElsewhere.current = false;
+      if (document.activeElement !== inputRef.current) leaveField();
+    }
+    document.addEventListener("mousedown", handlePress, { capture: true });
+    document.addEventListener("mouseup", handleRelease, { capture: true });
+    return () => {
+      document.removeEventListener("mousedown", handlePress, { capture: true });
+      document.removeEventListener("mouseup", handleRelease, { capture: true });
+    };
+  });
+
+  // The list is part of the form, so near the bottom of a small screen it
+  // opens out of sight. First bring in the list, then the active row in it.
+  // Optional calls: jsdom has no scrollIntoView.
+  useEffect(() => {
+    if (!activeRowId) return;
+    listRef.current?.scrollIntoView?.({ block: "nearest" });
+    document.getElementById(activeRowId)?.scrollIntoView?.({ block: "nearest" });
+  }, [activeRowId]);
+
+  return (
+    <div className="flex flex-col gap-1.5">
+      <input
+        ref={inputRef}
+        id={id}
+        type="text"
+        role="combobox"
+        autoComplete="off"
+        aria-autocomplete="list"
+        aria-expanded={isListShown}
+        aria-controls={isListShown ? listId : undefined}
+        aria-activedescendant={activeRowId}
+        aria-describedby={message ? messageId : undefined}
+        aria-busy={isBusy || undefined}
+        // readOnly rather than disabled, which would throw focus out of the
+        // field while the category is being created.
+        readOnly={isBusy}
+        maxLength={MAX_NAME_LENGTH}
+        value={draft ?? selectedName}
+        placeholder={value !== "" && roster.isPending ? COPY.loading : selectedName || noneLabel}
+        onChange={(event) => open(event.target.value)}
+        onClick={() => {
+          if (!isOpen && !isBusy) open("");
+        }}
+        onKeyDown={handleKeyDown}
+        onBlur={() => {
+          if (!isPressingElsewhere.current) leaveField();
+        }}
+        className={FIELD_CONTROL_CLASS}
+      />
+      {isListShown && (
+        // In the normal flow, not floating over the form: a dialog clips what
+        // floats past its edge, but can always scroll to what is inside it.
+        <ul
+          ref={listRef}
+          id={listId}
+          role="listbox"
+          aria-label={COPY.listLabel}
+          // Pressing a row must not take focus from the input: leaving the
+          // field closes the list before the click arrives.
+          onMouseDown={(event) => event.preventDefault()}
+          className="max-h-60 overflow-y-auto rounded-lg border border-hairline bg-card py-1"
+        >
+          {rows.map((row) => (
+            <li
+              key={row.key}
+              id={rowId(row)}
+              role="option"
+              aria-selected={row === activeRow}
+              onClick={row.pick}
+              className={`flex min-h-11 cursor-pointer items-center px-3.5 py-2 text-[13.5px] lg:min-h-0 ${
+                row === activeRow ? "bg-accent text-white" : "text-ink hover:bg-canvas"
+              }`}
+            >
+              <span className="min-w-0 break-words">{row.label}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {message && (
+        <p id={messageId} role="alert" className="text-xs leading-snug text-danger">
+          {message}
+        </p>
+      )}
+    </div>
+  );
+}

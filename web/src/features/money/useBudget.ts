@@ -6,27 +6,21 @@
 // month-parameterized, single-consumer `useQuery` (its `filters.month`
 // plays the exact role this hook's `month` argument does), so there was no
 // real precedent for a hand-rolled `useState`/`useEffect` pair here. Using
-// `useQuery` instead of one is what gives this hook two things a manual
+// `useQuery` instead of one is what gives this hook something a manual
 // fetch/reload loop had to hand-wave: `["budget", month]` as the cache key
 // makes it structurally impossible for a month switch to show one month's
 // figures under another month's label (the very race a bare `data` slot
-// shared across months invites), and mutation `onSuccess` can invalidate
-// `useTransactions.ts`'s `categoriesQueryKey()` alongside this hook's own
-// key, so a category written from Budget doesn't leave the ledger's
-// category dropdown stale the way `CurrencyPanel.tsx:49`'s defect class
-// warns about.
-import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+// shared across months invites). Category writes live in useCategoryWrites.ts,
+// which refreshes every month's key.
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
 import { apiFetch, fetchAndParse } from "../../api/client";
-import { categoriesQueryKey } from "./useTransactions";
 import { goalsQueryKey } from "./useGoals";
 import {
   budgetMonthResponseSchema,
-  categoryResponseSchema,
   categorySchema,
   putBudgetResponseSchema,
   type BudgetMonthResponse,
-  type Category,
 } from "./budgetSchemas";
 
 export type SaveBudgetBody = {
@@ -48,12 +42,14 @@ const categoriesWithArchivedResponseSchema = z.object({
 // useAllCategories reads the household's whole category roster, archived
 // rows included. It is the one place that can name an archived category, or
 // tell one archived since a save apart from one that no longer exists.
-// BudgetPage and BudgetModal both call it and share one fetch through the key.
+// BudgetPage, BudgetModal and CategoryPicker call it and share one fetch
+// through the key.
 //
-// It returns the query itself, not a resolved list, because the two callers
+// It returns the query itself, not a resolved list, because its callers
 // handle a failure differently: BudgetModal falls back to the active list so
-// it can still open, while BudgetPage passes null so a saved budget's
-// archived lines are never mistaken for unknown ones.
+// it can still open, BudgetPage passes null so a saved budget's archived
+// lines are never mistaken for unknown ones, and CategoryPicker says so and
+// offers nothing to create.
 //
 // The key is not categoriesQueryKey() but starts with ["categories"], so
 // invalidateQueries({ queryKey: categoriesQueryKey() }) refreshes it through
@@ -84,29 +80,12 @@ function previousMonth(month: string): string {
   return `${shifted.getFullYear()}-${String(shifted.getMonth() + 1).padStart(2, "0")}`;
 }
 
-// Every category write below (create/rename/archive/restore) invalidates
-// both this month's budget key and the ledger's `categoriesQueryKey()` --
-// not just its own screen's cache. A category created, renamed or archived
-// from Budget has to show up correctly the next time the ledger's own
-// category dropdown reads it, not only in the cap rows here. Returned (not
-// fired-and-forgotten) from each mutation's `onSuccess`, the same
-// useAccounts.ts/useTransactions.ts convention: TanStack Query awaits the
-// callback's return value before treating the mutation as settled, and
-// settled is what a caller's `await save(...)`/`await createCategory(...)`
-// actually waits on.
-function invalidateAfterCategoryWrite(queryClient: QueryClient, month: string) {
-  return Promise.all([
-    queryClient.invalidateQueries({ queryKey: budgetQueryKey(month) }),
-    queryClient.invalidateQueries({ queryKey: categoriesQueryKey() }),
-  ]);
-}
-
 // useBudget(month) loads the whole Budget screen for one month and exposes
-// every write the modal needs. Every write below invalidates the month's
+// the month's own writes. Every write below invalidates the month's
 // query on success rather than patching local state from its own response
 // -- the month response is the one place every derived figure (spent,
 // remaining, percent used, over count...) is computed together, so
-// re-deriving them from a create/rename/archive response here would
+// re-deriving them from a write's own response here would
 // duplicate BudgetService.Month's own math on the client.
 // `enabled` exists for Overview, which renders for every member but may only
 // read a budget for an owner (GET /budgets/{month} is requireCapability(money)
@@ -158,58 +137,11 @@ export function useBudget(month: string, options: { enabled?: boolean } = {}) {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: budgetQueryKey(month) }),
   });
 
-  const createCategoryMutation = useMutation({
-    // Parsed and returned (unlike rename/archive/restore below, which stay
-    // fire-and-refetch) because BudgetModal.tsx's queued creates need the
-    // real id the server assigned *before* it can build the PUT's line set
-    // -- a category that doesn't exist yet has no id to put a cap against,
-    // and the alternative (invalidate, then re-GET the list and match the
-    // new row back by name) would insert an extra request between every
-    // queued create and the final PUT, which is exactly the call sequence
-    // the save-order test pins.
-    mutationFn: async (name: string): Promise<Category> => {
-      return (await fetchAndParse(categoryResponseSchema, "/api/v1/categories", {
-        method: "POST",
-        body: JSON.stringify({ name }),
-      })).category;
-    },
-    onSuccess: () => invalidateAfterCategoryWrite(queryClient, month),
-  });
-
-  const renameCategoryMutation = useMutation({
-    mutationFn: async ({ id, name }: { id: string; name: string }) => {
-      await apiFetch<unknown>(`/api/v1/categories/${encodeURIComponent(id)}`, {
-        method: "PATCH",
-        body: JSON.stringify({ name }),
-      });
-    },
-    onSuccess: () => invalidateAfterCategoryWrite(queryClient, month),
-  });
-
-  const archiveCategoryMutation = useMutation({
-    mutationFn: async (id: string) => {
-      await apiFetch<unknown>(`/api/v1/categories/${encodeURIComponent(id)}/archive`, {
-        method: "POST",
-      });
-    },
-    onSuccess: () => invalidateAfterCategoryWrite(queryClient, month),
-  });
-
-  const restoreCategoryMutation = useMutation({
-    mutationFn: async (id: string) => {
-      await apiFetch<unknown>(`/api/v1/categories/${encodeURIComponent(id)}/restore`, {
-        method: "POST",
-      });
-    },
-    onSuccess: () => invalidateAfterCategoryWrite(queryClient, month),
-  });
-
   // Task 15: moves a closed month's unspent budget into a goal, as one
   // contribution -- the manual half of the design's "Roll unspent into
   // savings" toggle (BudgetService.RollOver's own doc comment: nothing here
   // runs on a clock). The response carries the written contribution, but
-  // this discards it and refetches instead, the same
-  // rename/archive/restoreCategory convention above: the month's own
+  // this discards it and refetches instead: the month's own
   // rolledOverAt/rolloverGoalId stamp and the target goal's own
   // contributedMinor/percent/status both live in GETs this hook and
   // useGoals.ts already own, not in this response.
@@ -275,18 +207,6 @@ export function useBudget(month: string, options: { enabled?: boolean } = {}) {
     },
     save: async (body: SaveBudgetBody) => {
       await saveMutation.mutateAsync(body);
-    },
-    createCategory: async (name: string): Promise<Category> => {
-      return createCategoryMutation.mutateAsync(name);
-    },
-    renameCategory: async (id: string, name: string) => {
-      await renameCategoryMutation.mutateAsync({ id, name });
-    },
-    archiveCategory: async (id: string) => {
-      await archiveCategoryMutation.mutateAsync(id);
-    },
-    restoreCategory: async (id: string) => {
-      await restoreCategoryMutation.mutateAsync(id);
     },
     rollOver: async (goalId: string) => {
       await rollOverMutation.mutateAsync(goalId);

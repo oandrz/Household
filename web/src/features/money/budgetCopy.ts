@@ -168,6 +168,19 @@ export const BUDGET_COPY = {
   amountTooLarge: (max: string) => `The most a cap can be is ${max}.`,
   categoryNeedsName: "Every category needs a name.",
 
+  // The category field in the transaction and bill forms (CategoryPicker.tsx).
+  categoryPicker: {
+    listLabel: "Categories",
+    loading: "Loading…",
+    create: (name: string) => `+ Create "${name}"`,
+    restore: (name: string) => `Restore "${name}"`,
+    archivedName: (name: string) => `${name} (archived)`,
+    nameClash: (name: string, kind: "expense" | "income") =>
+      `"${name}" is already an ${kind} category. Choose another name.`,
+    loadError: "Couldn't load your categories.",
+    saveError: "Something went wrong. Please try again.",
+  },
+
   // The saved-budget picker at the top of Edit budget. Loading one replaces
   // the dialog's income and every row, so it asks first once anything has
   // been changed.

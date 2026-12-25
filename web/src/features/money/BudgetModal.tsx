@@ -48,6 +48,7 @@ import { LoadSavedBudgetPicker } from "./LoadSavedBudgetPicker";
 import { SaveAsNamedBudget, type SavedBudgetContents } from "./SaveAsNamedBudget";
 import { useAllCategories, useBudget, type SaveBudgetBody } from "./useBudget";
 import { hasPendingCategoryChange, useBudgetRows, type CategoryOption } from "./useBudgetRows";
+import { useCategoryWrites } from "./useCategoryWrites";
 import { MAX_NAME_LENGTH } from "../../api/textLimits";
 
 // The dialog's one error line. It sits directly under the field Save refused,
@@ -120,6 +121,7 @@ export function BudgetModal({
   onLoadSavedBudget: (preset: BudgetPreset) => void;
 }) {
   const budget = useBudget(month);
+  const categoryWrites = useCategoryWrites();
   // The household's include-archived roster, fetched here, one level above
   // BudgetModalForm, so it has landed before that component's rows first
   // build. useBudgetRows needs it to name a line whose category is archived
@@ -160,10 +162,7 @@ export function BudgetModal({
       onSaved={onSaved}
       onLoadSavedBudget={onLoadSavedBudget}
       save={budget.save}
-      createCategory={budget.createCategory}
-      renameCategory={budget.renameCategory}
-      archiveCategory={budget.archiveCategory}
-      restoreCategory={budget.restoreCategory}
+      categoryWrites={categoryWrites}
     />
   );
 }
@@ -190,10 +189,7 @@ function BudgetModalForm({
   onSaved,
   onLoadSavedBudget,
   save,
-  createCategory,
-  renameCategory,
-  archiveCategory,
-  restoreCategory,
+  categoryWrites,
 }: {
   initial: TemplatePrefill;
   categories: CategoryOption[];
@@ -211,10 +207,7 @@ function BudgetModalForm({
   onSaved: () => void;
   onLoadSavedBudget: (preset: BudgetPreset) => void;
   save: (body: SaveBudgetBody) => Promise<void>;
-  createCategory: ReturnType<typeof useBudget>["createCategory"];
-  renameCategory: ReturnType<typeof useBudget>["renameCategory"];
-  archiveCategory: ReturnType<typeof useBudget>["archiveCategory"];
-  restoreCategory: ReturnType<typeof useBudget>["restoreCategory"];
+  categoryWrites: ReturnType<typeof useCategoryWrites>;
 }) {
   const {
     rows,
@@ -340,7 +333,7 @@ function BudgetModalForm({
         let categoryId: string;
         if (row.action === "create") {
           attemptedName = row.name.trim();
-          const created = await createCategory(attemptedName);
+          const created = await categoryWrites.create(attemptedName, "expense");
           categoryId = created.id;
         } else {
           // Any row not waiting on a create already carries its real id --
@@ -348,15 +341,15 @@ function BudgetModalForm({
           categoryId = row.categoryId;
           if (row.action === "restore") {
             attemptedName = row.name.trim();
-            await restoreCategory(categoryId);
+            await categoryWrites.restore(categoryId);
           }
           if (row.name.trim() !== row.originalName) {
             attemptedName = row.name.trim();
-            await renameCategory(categoryId, attemptedName);
+            await categoryWrites.rename(categoryId, attemptedName);
           }
         }
         if (row.queuedArchive) {
-          await archiveCategory(categoryId);
+          await categoryWrites.archive(categoryId);
         }
         lines.push({ categoryId, capMinor });
       }

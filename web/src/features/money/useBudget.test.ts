@@ -208,110 +208,6 @@ describe("useBudget", () => {
     await waitFor(() => expect(result.current.data?.budgetedMinor).toBe(25000));
   });
 
-  it("createCategory POSTs to /api/v1/categories then reloads the month", async () => {
-    let postBody: unknown;
-    stubFetchRoutes({
-      "GET /api/v1/budgets/2026-07": [
-        { status: 200, body: julyResponse },
-        { status: 200, body: julyResponseAfterSave },
-      ],
-      "POST /api/v1/categories": {
-        status: 201,
-        body: { category: { id: "cat-2", name: "Rent", kind: "expense", archived: false } },
-        capture: (body) => {
-          postBody = body;
-        },
-      },
-    });
-
-    const { result } = renderUseBudget("2026-07");
-    await waitFor(() => expect(result.current.loading).toBe(false));
-
-    let created: unknown;
-    await act(async () => {
-      created = await result.current.createCategory("Rent");
-    });
-
-    expect(postBody).toEqual({ name: "Rent" });
-    // Pinned for BudgetModal.tsx: it has no other way to learn the new
-    // category's real id before building the PUT's line set, since the
-    // queued-create-then-PUT sequence must not interleave a second GET to
-    // look the id back up by name.
-    expect(created).toEqual({ id: "cat-2", name: "Rent", kind: "expense", archived: false });
-    await waitFor(() => expect(result.current.data?.budgetedMinor).toBe(25000));
-  });
-
-  it("renameCategory PATCHes /api/v1/categories/{id} then reloads", async () => {
-    let patchBody: unknown;
-    stubFetchRoutes({
-      "GET /api/v1/budgets/2026-07": [
-        { status: 200, body: julyResponse },
-        { status: 200, body: julyResponseAfterSave },
-      ],
-      "PATCH /api/v1/categories/cat-1": {
-        status: 200,
-        body: { category: { id: "cat-1", name: "Food", kind: "expense", archived: false } },
-        capture: (body) => {
-          patchBody = body;
-        },
-      },
-    });
-
-    const { result } = renderUseBudget("2026-07");
-    await waitFor(() => expect(result.current.loading).toBe(false));
-
-    await act(async () => {
-      await result.current.renameCategory("cat-1", "Food");
-    });
-
-    expect(patchBody).toEqual({ name: "Food" });
-    await waitFor(() => expect(result.current.data?.budgetedMinor).toBe(25000));
-  });
-
-  it("archiveCategory POSTs /api/v1/categories/{id}/archive then reloads", async () => {
-    stubFetchRoutes({
-      "GET /api/v1/budgets/2026-07": [
-        { status: 200, body: julyResponse },
-        { status: 200, body: julyResponseAfterSave },
-      ],
-      "POST /api/v1/categories/cat-1/archive": {
-        status: 200,
-        body: { category: { id: "cat-1", name: "Groceries", kind: "expense", archived: true } },
-      },
-    });
-
-    const { result } = renderUseBudget("2026-07");
-    await waitFor(() => expect(result.current.loading).toBe(false));
-
-    await act(async () => {
-      await result.current.archiveCategory("cat-1");
-    });
-
-    await waitFor(() => expect(result.current.data?.budgetedMinor).toBe(25000));
-  });
-
-  it("restoreCategory POSTs /api/v1/categories/{id}/restore then reloads", async () => {
-    stubFetchRoutes({
-      "GET /api/v1/budgets/2026-07": [
-        { status: 200, body: julyResponse },
-        { status: 200, body: julyResponseAfterSave },
-      ],
-      "POST /api/v1/categories/cat-1/restore": {
-        status: 200,
-        body: { category: { id: "cat-1", name: "Groceries", kind: "expense", archived: false } },
-      },
-    });
-
-    const { result } = renderUseBudget("2026-07");
-    await waitFor(() => expect(result.current.loading).toBe(false));
-
-    await act(async () => {
-      await result.current.restoreCategory("cat-1");
-    });
-
-    await waitFor(() => expect(result.current.data?.budgetedMinor).toBe(25000));
-  });
-
   it("surfaces a fetch failure as `error`, not a thrown exception", async () => {
     stubFetchRoutes({
       "GET /api/v1/budgets/2026-07": {
@@ -427,13 +323,9 @@ describe("useBudget", () => {
 });
 
 // budgetHistoryResponseSchema and categoryResponseSchema aren't parsed by
-// useBudget itself (the History modal and the category-write responses are
-// Task 15/Task 14's job respectively, and useBudget's category mutations
-// deliberately discard their response body and invalidate instead -- see
-// useBudget.ts's own comments). Parsing a realistic wire body here pins the
-// two schemas against Task 9/10's actual DTOs now, rather than leaving the
-// first real drift to surface as an unexplained parse throw two tasks from
-// now.
+// useBudget itself (useBudgetHistory.ts and useCategoryWrites.ts do that).
+// Parsing a realistic wire body here pins the two schemas against the
+// server's own response shapes.
 describe("budgetSchemas", () => {
   it("parses a GET /budgets/history month row", () => {
     const parsed = budgetHistoryResponseSchema.parse({
