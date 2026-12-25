@@ -535,6 +535,7 @@ describe("TemplatesModal: 50 / 30 / 20", () => {
   it.each([
     { typed: "abc", message: "Enter income as a number." },
     { typed: "-50", message: "Expected income can't be negative." },
+    { typed: "99999999999999999", message: "The most income can be is S$1,000,000,000,000.00." },
     { typed: "0", message: "Enter an income above 0." },
   ])("refuses $typed as an income and says why", async ({ typed, message }) => {
     renderDialog({ month: EMPTY_JULY });

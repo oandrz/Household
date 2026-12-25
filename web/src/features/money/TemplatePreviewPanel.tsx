@@ -135,7 +135,7 @@ function PreviewBody({
       case "negative":
         return BUDGET_COPY.incomeNegative;
       case "tooLarge":
-        return BUDGET_COPY.amountTooLarge(money(MAX_AMOUNT_MINOR));
+        return BUDGET_COPY.incomeTooLarge(money(MAX_AMOUNT_MINOR));
       case "notANumber":
         return COPY.incomeNotANumber;
     }

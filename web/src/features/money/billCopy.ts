@@ -254,7 +254,7 @@ export const BILL_COPY = {
   unassignedPayer: "Unassigned",
   chooseADueDate: "Choose a due date.",
   amountMustBePositive: "Enter an amount greater than zero.",
-  // Every other modal in this codebase (GoalModal.tsx, BudgetModal.tsx,
+  // Every other modal in this codebase (GoalModal.tsx,
   // AccountModal.tsx) repeats this exact fallback inline rather than through
   // its own copy file -- kept here instead, not to break with them, but
   // because this file's own rule (every user-facing string lives in

@@ -15,6 +15,7 @@
 import { type QueryFilters, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
 import { apiFetch, fetchAndParse } from "../../api/client";
+import { copyMonthBody } from "./copyMonth";
 import { goalsQueryKey } from "./useGoals";
 import {
   budgetMonthResponseSchema,
@@ -23,7 +24,7 @@ import {
   type BudgetMonthResponse,
 } from "./budgetSchemas";
 
-export type SaveBudgetBody = {
+type SaveBudgetBody = {
   expectedIncomeMinor: number | null;
   lines: { categoryId: string; capMinor: number }[];
 };
@@ -69,14 +70,13 @@ const categoriesWithArchivedResponseSchema = z.object({
 // useAllCategories reads the household's whole category roster, archived
 // rows included. It is the one place that can name an archived category, or
 // tell one archived since a save apart from one that no longer exists.
-// BudgetPage, BudgetModal, TemplatesModal and CategoryPicker call it and share
-// one fetch through the key.
+// BudgetSheet, TemplatesModal and CategoryPicker call it and share one fetch
+// through the key.
 //
 // It returns the query itself, not a resolved list, because its callers
-// handle a failure differently: BudgetModal falls back to the active list so
-// it can still open, BudgetPage passes null so a saved budget's archived
-// lines are never mistaken for unknown ones, and CategoryPicker says so and
-// offers nothing to create.
+// handle a failure differently: BudgetSheet still shows the month and offers
+// to try again, TemplatesModal shows no preview, and CategoryPicker offers
+// nothing to create.
 //
 // The key is not categoriesQueryKey() but starts with ["categories"], so
 // invalidateQueries({ queryKey: categoriesQueryKey() }) refreshes it through
@@ -91,20 +91,12 @@ export function useAllCategories() {
   });
 }
 
-async function fetchBudgetMonth(month: string): Promise<BudgetMonthResponse> {
-  return fetchAndParse(budgetMonthResponseSchema, `/api/v1/budgets/${encodeURIComponent(month)}`);
-}
-
-// Shifts a "YYYY-MM" string back one whole month, built the same way
-// BudgetPage.tsx's own shiftMonth is -- through Date's (year, monthIndex, 1)
-// constructor, so day-31-doesn't-exist-next-month is never an edge this has
-// to handle. Kept private to this file rather than importing BudgetPage.tsx's
-// copy: that function lives in the component, which this hook must not
-// depend on.
-function previousMonth(month: string): string {
-  const [year, monthNum] = month.split("-").map(Number);
-  const shifted = new Date(year, monthNum - 2, 1);
-  return `${shifted.getFullYear()}-${String(shifted.getMonth() + 1).padStart(2, "0")}`;
+function budgetMonthQuery(month: string) {
+  return {
+    queryKey: budgetQueryKey(month),
+    queryFn: (): Promise<BudgetMonthResponse> =>
+      fetchAndParse(budgetMonthResponseSchema, `/api/v1/budgets/${encodeURIComponent(month)}`),
+  };
 }
 
 // useBudget(month) loads the whole Budget screen for one month and exposes
@@ -123,30 +115,7 @@ export function useBudget(month: string, options: { enabled?: boolean } = {}) {
   const queryClient = useQueryClient();
   const enabled = options.enabled ?? true;
 
-  const query = useQuery({
-    queryKey: budgetQueryKey(month),
-    queryFn: () => fetchBudgetMonth(month),
-    enabled,
-  });
-
-  // Backs the empty state's "Import last month" card (Task 13), which only
-  // renders when the previous month actually has a budget to copy. Keyed
-  // through the same `budgetQueryKey` this hook already uses for `month`
-  // itself -- Task 15's month picker will land on this exact key when the
-  // household clicks back a month, so this fetch's cache entry is already
-  // warm by the time that happens, not a second query keyed differently
-  // for the same data.
-  //
-  // Gated on the current month being unbudgeted (`enabled` below) rather
-  // than firing unconditionally: a month that already has its own budget
-  // never shows the Import card, so there is nothing for this to answer
-  // yet -- no point spending a request every month switch to find out.
-  const prevMonth = previousMonth(month);
-  const prevMonthQuery = useQuery({
-    queryKey: budgetQueryKey(prevMonth),
-    queryFn: () => fetchBudgetMonth(prevMonth),
-    enabled: enabled && query.data?.budget === null,
-  });
+  const query = useQuery({ ...budgetMonthQuery(month), enabled });
 
   // What every write to a month's budget makes stale. Every month, not only
   // the one written: which month another can copy depends on which months have
@@ -195,6 +164,11 @@ export function useBudget(month: string, options: { enabled?: boolean } = {}) {
       void refreshMonths({ predicate: ({ queryKey }) => queryKey[1] !== savedMonth });
     },
   });
+
+  // Reads a month again now, however fresh the copy on screen is. networkMode
+  // for the reason MONTH_WRITE_OPTIONS gives.
+  const readNow = (readMonth: string) =>
+    queryClient.fetchQuery({ ...budgetMonthQuery(readMonth), staleTime: 0, networkMode: "always" });
 
   // Task 15: moves a closed month's unspent budget into a goal, as one
   // contribution -- the manual half of the design's "Roll unspent into
@@ -245,22 +219,6 @@ export function useBudget(month: string, options: { enabled?: boolean } = {}) {
     // deliberately doesn't), so the screen doesn't blank out on every save.
     loading: query.isLoading,
     error: query.error,
-    // The month string BudgetPage.tsx's "Import last month" card needs for
-    // its own label ("Copy June's caps") -- computed once here rather than
-    // twice, since this hook already has to know it to build the query key
-    // above.
-    prevMonth,
-    // `undefined` while the query hasn't resolved (or was never enabled --
-    // the current month already has a budget, so nothing to answer);
-    // `true`/`false` once it has. BudgetPage.tsx only renders the Import
-    // card once this is exactly `true`, never on the `undefined`
-    // "don't know yet" state, so the card can't flash in and then vanish.
-    prevMonthHasBudget: prevMonthQuery.data ? prevMonthQuery.data.budget !== null : undefined,
-    // The previous month's actual saved budget, for the Import card's
-    // prefill -- distinct from `prevMonthHasBudget` (a plain boolean the
-    // card's own visibility check reads) because building that prefill
-    // needs the real lines and income, not just whether they exist.
-    prevMonthBudget: prevMonthQuery.data?.budget ?? null,
     reload: async () => {
       await query.refetch();
     },
@@ -270,6 +228,17 @@ export function useBudget(month: string, options: { enabled?: boolean } = {}) {
     // Resolves once the month's cached copy holds the change; throws a refusal.
     merge: async (body: MergeBudgetBody): Promise<void> => {
       await mergeMutation.mutateAsync({ month, body });
+    },
+    // Fills this month from an earlier one, once, because someone asked for it.
+    // Answers false, having sent nothing, when there is nothing to copy. Both
+    // months are read first, so what someone else has just set in this one is
+    // kept (copyMonthBody).
+    copyFrom: async (sourceMonth: string): Promise<boolean> => {
+      const [source, target] = await Promise.all([readNow(sourceMonth), readNow(month)]);
+      const body = copyMonthBody(source, target);
+      if (!body) return false;
+      await mergeMutation.mutateAsync({ month, body });
+      return true;
     },
     rollOver: async (goalId: string) => {
       await rollOverMutation.mutateAsync(goalId);

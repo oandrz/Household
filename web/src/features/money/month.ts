@@ -22,3 +22,11 @@ export function monthNameOnly(month: string): string {
   const [year, monthNum] = month.split("-").map(Number);
   return new Date(year, monthNum - 1, 2).toLocaleDateString("en-US", { month: "long" });
 }
+
+// "2026-01" and -1 -> "2025-12". Built on day 1 of the month, so there is no
+// "day 31 does not exist next month" to go wrong.
+export function shiftMonth(month: string, delta: number): string {
+  const [year, monthNum] = month.split("-").map(Number);
+  const shifted = new Date(year, monthNum - 1 + delta, 1);
+  return `${shifted.getFullYear()}-${String(shifted.getMonth() + 1).padStart(2, "0")}`;
+}

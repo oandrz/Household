@@ -3,26 +3,10 @@
 //
 // A template names a job ("Groceries", "Dining out"...), never a category id.
 // familyOfFourCaps and fiftyThirtyTwentyCaps answer those names with their
-// caps, and templatePreview.ts matches them to the household's categories for
-// the Templates dialog. The two older functions at the bottom do their own
-// matching for the Edit budget dialog.
-import type { Category } from "./transactionSchemas";
-
-export type TemplatePrefill = {
-  expectedIncomeMinor: number | null;
-  lines: { categoryId: string; capMinor: number }[];
-  missing: string[];
-  // The cap a saved budget had for each `missing` name, keyed by that name.
-  // Only a saved budget sets it: its missing names are categories archived
-  // since it was saved, and pressing "Add" on one restores the category with
-  // this cap, so nobody has to remember it. A template's missing names never
-  // had a cap of their own, so they come back blank.
-  missingCapMinor?: Record<string, number>;
-};
+// caps, and templatePreview.ts matches them to the household's categories.
 
 // The design's own Budget screen numbers (Household Dashboard.dc.html),
-// carried here as primary-currency minor units -- the "10 categories" the
-// empty state's Family-of-four card advertises. This table is also the
+// carried here as primary-currency minor units. This table is also the
 // weight 50/30/20 (below) splits proportionally from: a needs/wants name
 // with no entry here (only "Health" today -- see NEEDS's own comment)
 // simply has no seat at this table, i.e. weight zero, not a crash or a
@@ -40,14 +24,9 @@ const FAMILY_OF_FOUR_CAPS: Record<string, number> = {
   "Fun & hobbies": 20000,
 };
 
-// The needs/wants sets 50/30/20 splits its two pools across. "Health" is
-// deliberately in NEEDS despite having no entry in FAMILY_OF_FOUR_CAPS --
-// the brief names it as part of the needs set anyway, and splitPool's own
-// weight-zero guard means it is simply never funded from either pool (no
-// line, and not reported as `missing` either, since a household that does
-// have a live "Health" category still gets nothing wrong said about it --
-// it just isn't one of the ten categories this template knows a starter
-// number for).
+// The needs/wants sets 50/30/20 splits its two pools across. "Health" is a
+// need, but there is no starter number for it above, so splitPool gives it no
+// cap.
 const NEEDS = [
   "Groceries",
   "Utilities",
@@ -103,31 +82,4 @@ export function fiftyThirtyTwentyCaps(incomeMinor: number): TemplateCap[] {
     ...splitPool(NEEDS, Math.floor(incomeMinor / 2)),
     ...splitPool(WANTS, Math.floor((incomeMinor * 3) / 10)),
   ];
-}
-
-// Edit budget's matching: an exact name only. A name with no such category
-// goes in `missing`, for the dialog to offer.
-function prefillFrom(
-  caps: TemplateCap[],
-  categories: Category[],
-  expectedIncomeMinor: number | null,
-): TemplatePrefill {
-  const lines: TemplatePrefill["lines"] = [];
-  const missing: string[] = [];
-  for (const { name, capMinor } of caps) {
-    const category = categories.find((c) => c.name === name);
-    if (category) lines.push({ categoryId: category.id, capMinor });
-    else missing.push(name);
-  }
-  return { expectedIncomeMinor, lines, missing };
-}
-
-export function familyOfFourTemplate(categories: Category[]): TemplatePrefill {
-  return prefillFrom(familyOfFourCaps(), categories, null);
-}
-
-// Called with 0 the instant the 50/30/20 card is clicked, before any income is
-// typed: no lines yet, and a blank income rather than a 0.
-export function fiftyThirtyTwentyTemplate(categories: Category[], incomeMinor: number): TemplatePrefill {
-  return prefillFrom(fiftyThirtyTwentyCaps(incomeMinor), categories, incomeMinor || null);
 }

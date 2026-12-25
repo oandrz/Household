@@ -1,14 +1,11 @@
 // Fetch orchestration for the History modal (Task 15), kept out of
-// useBudget.ts on purpose: useBudget has a second caller (BudgetModal.tsx
-// calls `useBudget(month)` itself, per that file's own header comment) that
-// has no business carrying a history query along for the ride every time it
+// useBudget.ts on purpose: useBudget has a second caller
+// (MoneyCheckInPanel.tsx) that has no business carrying a history query along for the ride every time it
 // mounts. This hook exists only for BudgetPage.tsx and the modal it opens.
 //
 // Built on the same TanStack Query house pattern useBudget.ts/useTransactions.ts
 // use, gated by an `enabled` flag the caller controls -- BudgetPage passes
-// `open` (whether the History modal is currently mounted), the same shape
-// useBudget.ts's own `prevMonthQuery` gates on `query.data?.budget === null`
-// (Task 13's comment: "no point spending a request... to find out"). A
+// `open` (whether the History modal is currently mounted). A
 // household that never opens History never spends a request finding out
 // what's in it, and reopening it within the query's staleness window reads
 // the cache instead of refetching.

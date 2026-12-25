@@ -2,7 +2,7 @@
 // on each card opens a small form ... and lists that goal's recent
 // contributions with a delete control behind an in-page confirmation, never
 // window.confirm"). Built on the shared Modal primitive -- the same choice
-// GoalModal.tsx/TransactionModal.tsx/BudgetModal.tsx/AccountModal.tsx all
+// GoalModal.tsx/TransactionModal.tsx/AccountModal.tsx all
 // already made for their own small write-and-list surfaces, and `onClose` in
 // this component's own produced signature only makes sense against that
 // primitive's own contract.

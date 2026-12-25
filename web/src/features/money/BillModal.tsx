@@ -15,8 +15,8 @@
 // into.
 //
 // Split into an outer BillModal (the two queries, plus the one gate that
-// actually matters) and an inner BillModalForm (every useState hook) --
-// BudgetModal.tsx's own shape, for the identical reason: a useState
+// actually matters) and an inner BillModalForm (every useState hook):
+// a useState
 // initialiser that reads `accounts` before the query has resolved would seed
 // a default that never updates once the real list arrives, since an
 // initialiser only runs on a component's first mount. Only `accounts.data`
@@ -70,8 +70,7 @@ export function BillModal(props: BillModalProps) {
   // Loading and failed are two states, not one. `!accounts.data` alone meant
   // a failed GET /accounts rendered "Loading…" for as long as the modal
   // stayed open -- react-query gives up retrying, so nothing ever arrives to
-  // replace it. BudgetModal.tsx closed this exact shape and its own comment
-  // says why. Unlike BudgetModal there is no fallback list to degrade to
+  // replace it. There is no fallback list to degrade to
   // here: this modal cannot offer a Pay from account, or know the currency
   // an amount is being typed in, without accounts -- so it says so plainly
   // instead of pretending to still be working.
@@ -146,9 +145,8 @@ function BillModalForm(
   const [saveError, setSaveError] = useState<string | null>(null);
   // Set only for a 409 BILL_NAME_TAKEN whose body names an archived bill --
   // writeBillWriteError's own lookup, which finds the archived bill itself so
-  // this modal never has to guess which one collided (BudgetModal.tsx's
-  // categoryNameTaken / GoalModal.tsx's restoreGoalId, the same pattern for a
-  // third resource).
+  // this modal never has to guess which one collided (GoalModal.tsx's
+  // restoreGoalId, the same pattern for another resource).
   const [restoreBillId, setRestoreBillId] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [isRestoring, setIsRestoring] = useState(false);

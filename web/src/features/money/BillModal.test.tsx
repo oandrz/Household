@@ -1,4 +1,4 @@
-// Follows GoalModal.test.tsx/BudgetModal.test.tsx's conventions:
+// Follows GoalModal.test.tsx's conventions:
 // renderWithRouter for a fresh QueryClient, stubFetchRoutes for every
 // request (it throws on anything unregistered), fireEvent + findBy*/waitFor
 // for the async gaps a real mount always has, and every input driven through
@@ -143,7 +143,7 @@ function renderModal(
   return { fetchMock, onClose, onSaved };
 }
 
-// Only the writes matter for these assertions -- BudgetModal.test.tsx's own
+// Only the writes matter for these assertions -- GoalModal.test.tsx's own
 // mutatingCalls helper, restated here since the three GETs above fire on
 // every mount regardless of what a given test does next.
 function mutatingCalls(fetchMock: ReturnType<typeof stubFetchRoutes>): string[] {
@@ -428,7 +428,7 @@ describe("BillModal", () => {
   // Loading and failed used to be one state (`if (!accounts.data)`), so a
   // failed GET /accounts left this modal on "Loading…" for as long as it
   // stayed open -- react-query stops retrying, so nothing ever arrived to
-  // replace it. BudgetModal.tsx closed this exact shape.
+  // replace it.
   it("a failed accounts fetch says so instead of showing Loading forever", async () => {
     renderModal(
       { mode: "create" },

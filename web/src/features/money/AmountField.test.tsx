@@ -369,6 +369,14 @@ describe("AmountField hint", () => {
   });
 });
 
+it("places its message as a cell of the grid it sits in, when told where", () => {
+  render(page({ noteClassName: "col-span-full" }));
+  type("abc");
+  press("Enter");
+  expect(screen.getByRole("alert")).toHaveClass("col-span-full");
+  expect(screen.getByRole("alert").parentElement).toHaveClass("contents");
+});
+
 describe("the register of unsaved amounts", () => {
   const DINING = { id: "cap-dining", label: "Dining out" };
 
@@ -402,7 +410,7 @@ describe("the register of unsaved amounts", () => {
     type("abc", "Dining out");
     type("900");
 
-    await act(async () => expect(await unsaved.flush()).toEqual({ ok: false, label: "Dining out" }));
+    await act(async () => expect(await unsaved.flush()).toEqual({ ok: false, id: "cap-dining", label: "Dining out" }));
     expect(saveGroceries).toHaveBeenCalledWith(90000);
 
     type("50", "Dining out");
@@ -417,7 +425,7 @@ describe("the register of unsaved amounts", () => {
     press("Enter");
     const flushed = startFlush();
     await refuse(0, REFUSAL);
-    expect(await flushed).toEqual({ ok: false, label: "Groceries" });
+    expect(await flushed).toEqual({ ok: false, id: "cap-groceries", label: "Groceries" });
     expect(onSave).toHaveBeenCalledTimes(1);
   });
 

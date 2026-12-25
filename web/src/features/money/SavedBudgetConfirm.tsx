@@ -1,19 +1,16 @@
 // The in-page question asked before an action that throws something away: one
-// sentence, a "no" button and a "yes" button. Used by the Templates dialog and
-// by Edit budget's Load a saved budget and Save as a named budget, always
+// sentence, a "no" button and a "yes" button. Used in the Templates dialog, always
 // driven by useConfirmAction and never window.confirm (that hook's comment
 // says why).
 //
-// Each "no" button names what it keeps ("Keep my changes", "Keep it") rather
+// Each "no" button names what it keeps ("Keep it") rather
 // than a plain "Cancel", so a dialog never shows two Cancel buttons that do
 // different things.
 
 // How loud the "yes" button is. `filled` for an action the person came to
-// take (loading a saved budget), `outlined` beside a filled Save budget that
-// must stay the dialog's main button, `danger` for a delete.
+// take, `danger` for a delete.
 const CONFIRM_TONE_CLASS = {
   filled: "bg-accent text-white",
-  outlined: "border border-accent text-accent",
   danger: "bg-danger text-white",
 } as const;
 

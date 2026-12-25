@@ -60,7 +60,7 @@ it("says so when a save is made offline, keeps the number, and sends it again on
 
   onlineManager.setOnline(false);
   fireEvent.change(income, { target: { value: "8000" } });
-  await act(async () => expect(await unsaved.flush()).toEqual({ ok: false, label: "Expected income" }));
+  await act(async () => expect(await unsaved.flush()).toEqual({ ok: false, id: "budget-income", label: "Expected income" }));
   expect(income).toHaveValue("8000");
   expect(income).toHaveAccessibleDescription("Something went wrong. Please try again.");
 

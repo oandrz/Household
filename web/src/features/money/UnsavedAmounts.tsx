@@ -16,7 +16,8 @@ type UnsavedAmounts = {
   // Answers the function that takes the field off the register again.
   register(id: string, field: AmountFieldEntry): () => void;
   // Saves every field with unsaved text, and names the first that refused.
-  flush(): Promise<{ ok: true } | { ok: false; label: string }>;
+  // Its id is the input's own, so the page can move the person to it.
+  flush(): Promise<{ ok: true } | { ok: false; id: string; label: string }>;
   hasUnsaved(): boolean;
 };
 
@@ -24,7 +25,7 @@ const UnsavedAmountsContext = createContext<UnsavedAmounts | null>(null);
 
 function createUnsavedAmounts(): UnsavedAmounts {
   const fields = new Map<string, AmountFieldEntry>();
-  const unsavedFields = () => [...fields.values()].filter((field) => field.hasUnsaved());
+  const unsavedFields = () => [...fields].filter(([, field]) => field.hasUnsaved());
 
   return {
     register(id, field) {
@@ -38,9 +39,9 @@ function createUnsavedAmounts(): UnsavedAmounts {
       // Round again after each wait: what was typed while the saves were out
       // is unsaved too.
       for (let unsaved = unsavedFields(); unsaved.length > 0; unsaved = unsavedFields()) {
-        const settled = await Promise.all(unsaved.map((field) => field.commit()));
+        const settled = await Promise.all(unsaved.map(([, field]) => field.commit()));
         const refused = unsaved.find((_, index) => !settled[index]);
-        if (refused) return { ok: false, label: refused.label };
+        if (refused) return { ok: false, id: refused[0], label: refused[1].label };
       }
       return { ok: true };
     },

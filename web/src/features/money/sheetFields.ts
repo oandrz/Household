@@ -1,0 +1,26 @@
+// The DOM ids of the budget sheet's controls, and moving the cursor to one.
+// The person's place in the sheet often has to follow a category: to the next
+// cap on Enter, to a new row, to where an archived one went.
+
+export function capFieldId(categoryId: string): string {
+  return `budget-cap-${categoryId}`;
+}
+
+export function categoryMenuId(categoryId: string): string {
+  return `budget-category-menu-${categoryId}`;
+}
+
+export function restoreButtonId(categoryId: string): string {
+  return `budget-category-restore-${categoryId}`;
+}
+
+// Answers false when there is nothing with that id on the page. A field's text
+// is selected, as Tab would do: with only a cursor in it, the next number
+// typed would be added to the one already there.
+export function focusById(id: string): boolean {
+  const target = document.getElementById(id);
+  if (!target) return false;
+  target.focus();
+  if (target instanceof HTMLInputElement) target.select();
+  return true;
+}

@@ -41,8 +41,7 @@ export function BudgetByPerson({
   return (
     <div className="flex flex-col gap-3.5">
       {people.map((person) => {
-        // Guards totalMinor === 0 the same way BudgetCategoryGrid's
-        // barWidthPercent does -- a month with people listed but nothing
+        // Guards totalMinor === 0 -- a month with people listed but nothing
         // spent yet must render flat bars, not `NaN%`.
         const width = totalMinor > 0 ? (person.spentMinor / totalMinor) * 100 : 0;
         // The unattributed row's name arrives "" on the wire -- label is
@@ -62,8 +61,8 @@ export function BudgetByPerson({
                   {formatMoney(person.spentMinor, currency, symbol)}
                 </span>
               </div>
-              {/* bg-canvas, not bg-hairline -- see BudgetCategoryGrid.tsx's
-                  own comment on why a border tint is too faint at 5px tall. */}
+              {/* bg-canvas, not bg-hairline: a border tint is too faint to
+                  see at 5px tall. */}
               <div className="mt-1.5 h-[5px] overflow-hidden rounded-full bg-canvas">
                 <div className="h-full bg-accent" style={{ width: `${width}%` }} />
               </div>

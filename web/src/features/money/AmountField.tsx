@@ -21,9 +21,13 @@ type AmountFieldProps = {
   // Enter was pressed on an amount that can be saved, so the caller may move
   // to the next field. It does not wait for the save.
   onEnter?(): void;
+  // For a field that is one cell of a grid. A sentence does not fit in a column
+  // as narrow as an amount, so the hint and the message become cells of their
+  // own, placed by these classes.
+  noteClassName?: string;
 };
 
-export function AmountField({ placeholder, hint, onEnter, ...amount }: AmountFieldProps) {
+export function AmountField({ placeholder, hint, onEnter, noteClassName, ...amount }: AmountFieldProps) {
   const { id, label } = amount;
   const { text, problem, edit, revert, commit, hasProblem } = useAmountDraft(amount);
   const [isFocused, setIsFocused] = useState(false);
@@ -49,7 +53,7 @@ export function AmountField({ placeholder, hint, onEnter, ...amount }: AmountFie
   const describedBy = [shownHint && hintId, problem && problemId].filter(Boolean).join(" ");
 
   return (
-    <div className="flex min-w-0 flex-col gap-1.5">
+    <div className={noteClassName ? "contents" : "flex min-w-0 flex-col gap-1.5"}>
       <input
         id={id}
         type="text"
@@ -70,12 +74,12 @@ export function AmountField({ placeholder, hint, onEnter, ...amount }: AmountFie
         className={`${problem ? FIELD_CONTROL_INVALID_CLASS : FIELD_CONTROL_CLASS} w-full min-w-0`}
       />
       {shownHint && (
-        <div id={hintId} className="text-xs text-muted">
+        <div id={hintId} className={`text-xs text-muted ${noteClassName ?? ""}`}>
           {shownHint}
         </div>
       )}
       {problem && (
-        <p id={problemId} role="alert" className="text-xs leading-snug text-danger">
+        <p id={problemId} role="alert" className={`break-words text-xs leading-snug text-danger ${noteClassName ?? ""}`}>
           {problem}
         </p>
       )}
