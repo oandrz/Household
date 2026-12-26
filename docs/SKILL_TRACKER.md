@@ -72,9 +72,9 @@ them would only create competing instructions:
 - Designing a feature before building it → `superpowers:brainstorming`
 - Turning a spec into a plan → `superpowers:writing-plans`
 - Executing a plan with reviews between tasks → `superpowers:subagent-driven-development`
-- Test-first development → `superpowers:test-driven-development` or `mattpocock-skills:tdd`
+skill- Test-first development → `superpowers:test-driven-development`
 - Debugging something broken → `superpowers:systematic-debugging`
-- Reviewing a branch → `mattpocock-skills:code-review`
+- Reviewing a branch → `superpowers:requesting-code-review`
 - Not claiming success without evidence → `superpowers:verification-before-completion`
 
 The seven above are the gaps those leave: the specific mistakes this codebase
