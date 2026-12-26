@@ -48,7 +48,9 @@ func decodeJSONBody(w http.ResponseWriter, r *http.Request, dest any) bool {
 //   - PUT /budgets/{month} always carries the household's entire category
 //     list as budget lines (full-replace, never a patch -- see
 //     BudgetRepository.Upsert's own doc comment), and that list has no
-//     length cap. Caller: budget_handlers.go's maxBudgetRequestBodyBytes.
+//     length cap. PATCH /budgets/{month} may name every category too, when a
+//     whole month's caps are copied. Caller: budget_handlers.go's
+//     maxBudgetRequestBodyBytes.
 //   - POST /budget-presets, PUT and PATCH /budget-presets/{id} carry a saved
 //     budget, whose lines are the same unbounded list. Caller:
 //     budget_preset_handlers.go, reusing maxBudgetRequestBodyBytes.
@@ -699,7 +701,7 @@ var domainErrorResponses = []domainErrorResponse{
 		sentinels: []error{domain.ErrUnknownCategoryKind},
 		status:    http.StatusUnprocessableEntity,
 		code:      "INVALID_CATEGORY",
-		message:   "That category does not belong to this kind of transaction.",
+		message:   "A category's kind must be expense or income.",
 	},
 	{
 		sentinels: []error{domain.ErrCategoryNameTaken},
@@ -732,6 +734,12 @@ var domainErrorResponses = []domainErrorResponse{
 		message:   "Expected income cannot be negative.",
 	},
 	{
+		sentinels: []error{domain.ErrBudgetChangeInvalid},
+		status:    http.StatusUnprocessableEntity,
+		code:      "INVALID_BUDGET_CHANGE",
+		message:   "That change could not be read. Reload the page and try again.",
+	},
+	{
 		sentinels: []error{domain.ErrBudgetCategoryUnknown},
 		status:    http.StatusUnprocessableEntity,
 		code:      "UNKNOWN_BUDGET_CATEGORY",
@@ -741,13 +749,13 @@ var domainErrorResponses = []domainErrorResponse{
 		sentinels: []error{domain.ErrBudgetPresetNameTaken},
 		status:    http.StatusConflict,
 		code:      "BUDGET_PRESET_NAME_TAKEN",
-		message:   "A saved budget with that name already exists.",
+		message:   "A template with that name already exists.",
 	},
 	{
 		sentinels: []error{domain.ErrBudgetPresetNameRequired},
 		status:    http.StatusUnprocessableEntity,
 		code:      "BUDGET_PRESET_NAME_REQUIRED",
-		message:   "A saved budget needs a name.",
+		message:   "A template needs a name.",
 	},
 	// --- holdings ---------------------------------------------------------
 	{
@@ -1378,7 +1386,7 @@ var limitThings = map[domain.LimitKind]string{
 	domain.LimitMembers:            "members",
 	domain.LimitPendingInvites:     "pending invites",
 	domain.LimitActiveAPITokens:    "active API tokens",
-	domain.LimitBudgetPresets:      "saved budgets",
+	domain.LimitBudgetPresets:      "templates",
 }
 
 // archivedCounts is the kinds that are archived rather than deleted. Their

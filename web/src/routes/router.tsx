@@ -14,7 +14,7 @@
 //                                   page rather than being replaced.)
 //       /money       RequireCapability("money") -> Finances (Task 39; slice 2's first real page)
 //       /money/transactions RequireCapability("money") -> Transactions (Task 17; the real ledger)
-//       /money/budget RequireCapability("money") -> Budget (Task 11; BudgetPage stub -- Task 12 builds the real screen)
+//       /money/budget RequireCapability("money") -> Budget (BudgetPage; ?month=YYYY-MM picks the month)
 //       /money/goals RequireCapability("money") -> Goals (Task 11; the real GoalsPage)
 //       /money/bills RequireCapability("money") -> Bills (the real BillsPage)
 //       /money/cashflow RequireCapability("money") -> Cashflow (CashflowPage)
@@ -90,6 +90,7 @@ import {
   DIRECTORY_MAX_LIMIT,
 } from "../features/admin/directoryLimits";
 import { LoadingScreen } from "../components/LoadingScreen";
+import { monthIn } from "../lib/householdDate";
 import { InviteScreen } from "../features/auth/InviteScreen";
 import { AddEmailApproveScreen } from "../features/auth/AddEmailApproveScreen";
 import { AddEmailVerifyScreen } from "../features/auth/AddEmailVerifyScreen";
@@ -98,6 +99,7 @@ import { SignInScreen } from "../features/auth/SignInScreen";
 import { SignUpScreen } from "../features/auth/SignUpScreen";
 import { SignUpCompleteScreen } from "../features/auth/SignUpCompleteScreen";
 import { useMe } from "../features/auth/useAuth";
+import { useHouseholdZone } from "../features/auth/useHouseholdZone";
 import { AgreementsPage } from "../features/marriage/AgreementsPage";
 import { RetrosPage } from "../features/marriage/RetrosPage";
 import { VisionPage } from "../features/marriage/VisionPage";
@@ -275,7 +277,7 @@ const moneyIndexRoute = createRoute({
 // router.test.tsx's own "redirects a member without the money capability
 // away from /money/transactions" pins exactly this.
 function wellFormedMonth(value: unknown): string | undefined {
-  return typeof value === "string" && /^\d{4}-\d{2}$/.test(value) ? value : undefined;
+  return typeof value === "string" && /^\d{4}-(0[1-9]|1[0-2])$/.test(value) ? value : undefined;
 }
 const moneyTransactionsRoute = createRoute({
   getParentRoute: () => moneyGuardRoute,
@@ -303,7 +305,25 @@ const moneyTransactionsRoute = createRoute({
 const moneyBudgetRoute = createRoute({
   getParentRoute: () => moneyGuardRoute,
   path: "budget",
-  component: BudgetPage,
+  // The month on screen, so Back, a reload and a shared link all land on it.
+  validateSearch: (search: Record<string, unknown>): { month?: string } => {
+    const month = wellFormedMonth(search.month);
+    return month === undefined ? {} : { month };
+  },
+  // Named for the rules-of-hooks reason SettingsRouteComponent gives below.
+  component: function MoneyBudgetRouteComponent() {
+    const search = useSearch({ from: "/authenticated/shell/money/budget" });
+    const navigate = useNavigate();
+    const householdMonth = monthIn(useHouseholdZone());
+    // Checked again here for the reason moneyTransactionsRoute gives: the raw
+    // URL search is merged over validateSearch's result.
+    return (
+      <BudgetPage
+        month={wellFormedMonth(search.month) ?? householdMonth}
+        onMonthChange={(month) => void navigate({ to: "/money/budget", search: { month } })}
+      />
+    );
+  },
 });
 // A sibling of moneyBudgetRoute, same reasoning: nested under
 // moneyGuardRoute (not the shell) so RequireCapability still runs. Task 10

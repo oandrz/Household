@@ -2,10 +2,8 @@
 // panel). Follows AccountModal.tsx's shape most closely: a plain <form>, a
 // currency select, an isEditing branch that hides/disables the fields that
 // only make sense once -- but calls `useGoals()` itself rather than taking
-// a mutation as a prop, the same asymmetry BudgetModal.tsx has against
-// TransactionModal.tsx (its own header comment explains why: this component
-// is never hand a mutation the way TransactionModal is, because nothing
-// upstream of it has already resolved one).
+// a mutation as a prop, unlike TransactionModal.tsx: nothing upstream of
+// this component has already resolved one to hand it.
 //
 // Two fields are create-only, and this is the whole reason the component
 // exists rather than being one more form AccountModal-shaped:
@@ -286,7 +284,7 @@ export function GoalModal(props: GoalModalProps) {
         } else {
           // The generic GOAL_NAME_TAKEN message never carries the attempted
           // name (MapDomainError's own default case) -- the same gap
-          // BudgetModal.tsx's categoryNameTaken fills for categories.
+          // budgetCopy.ts's categoryNameTaken fills for categories.
           setSaveError(`"${trimmedName}" is already the name of a goal in this household.`);
         }
       } else {

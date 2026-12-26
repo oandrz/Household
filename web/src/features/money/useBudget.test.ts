@@ -1,6 +1,6 @@
 import { createElement } from "react";
 import { act, renderHook, waitFor } from "@testing-library/react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { onlineManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { stubFetchRoutes } from "../../test/fetchStub";
 import { budgetHistoryResponseSchema, categoryResponseSchema } from "./budgetSchemas";
@@ -17,6 +17,7 @@ const julyResponse = {
       name: "Groceries",
       archived: false,
       capMinor: 20000,
+      hasCap: true,
       spentMinor: 15000,
       over: false,
     },
@@ -32,13 +33,16 @@ const julyResponse = {
   byPerson: [{ membershipId: "member-1", name: "Andreas", spentMinor: 15000 }],
   excludedNoRate: 0,
   overCount: 0,
+  copyableMonth: null,
+  editable: true,
+  uncategorisedCount: 0,
   uncategorisedSpentMinor: 0,
   rolledOverAt: null,
   rolloverGoalId: null,
   rolloverAmountMinor: null,
 };
 
-// A second, distinguishable body -- proving `reload`/`save` actually re-GET
+// A second, distinguishable body -- proving a write actually re-GETs
 // rather than a naive test passing against stubFetchRoutes' "same response
 // forever" default for a route registered once.
 const julyResponseAfterSave = {
@@ -100,10 +104,6 @@ describe("useBudget", () => {
           budget: null,
         },
       },
-      // The empty-state month is unbudgeted, so this hook also fetches
-      // July (the previous month) for the "Import last month" card --
-      // see the two prevMonthHasBudget tests below.
-      "GET /api/v1/budgets/2026-07": { status: 200, body: julyResponse },
     });
 
     const { result } = renderUseBudget("2026-08");
@@ -117,51 +117,7 @@ describe("useBudget", () => {
     expect(result.current.data?.budgetedMinor).toBe(20000);
   });
 
-  // The Task 13 "Import last month" card: absent when the previous month
-  // itself has no budget, present when it does. Both pinned at the hook
-  // level (BudgetPage.test.tsx pins the DOM consequence) so a future change
-  // to the enabled/gating logic breaks the test closest to the mistake.
-  it("exposes prevMonthHasBudget: false when the previous month is also unbudgeted", async () => {
-    stubFetchRoutes({
-      "GET /api/v1/budgets/2026-08": { status: 200, body: { ...julyResponse, month: "2026-08", budget: null } },
-      "GET /api/v1/budgets/2026-07": { status: 200, body: { ...julyResponse, budget: null } },
-    });
-
-    const { result } = renderUseBudget("2026-08");
-    await waitFor(() => expect(result.current.loading).toBe(false));
-
-    await waitFor(() => expect(result.current.prevMonthHasBudget).toBe(false));
-    expect(result.current.prevMonth).toBe("2026-07");
-  });
-
-  it("exposes prevMonthHasBudget: true when the previous month has a real budget", async () => {
-    stubFetchRoutes({
-      "GET /api/v1/budgets/2026-08": { status: 200, body: { ...julyResponse, month: "2026-08", budget: null } },
-      "GET /api/v1/budgets/2026-07": { status: 200, body: julyResponse },
-    });
-
-    const { result } = renderUseBudget("2026-08");
-    await waitFor(() => expect(result.current.loading).toBe(false));
-
-    await waitFor(() => expect(result.current.prevMonthHasBudget).toBe(true));
-  });
-
-  // The gating this hook depends on: no request to the previous month at
-  // all when the current month already has a budget -- there is nothing
-  // for the Import card to answer, so no reason to spend the request.
-  it("never fetches the previous month when the current month already has a budget", async () => {
-    const fetchMock = stubFetchRoutes({
-      "GET /api/v1/budgets/2026-07": { status: 200, body: julyResponse },
-    });
-
-    const { result } = renderUseBudget("2026-07");
-    await waitFor(() => expect(result.current.loading).toBe(false));
-
-    expect(result.current.prevMonthHasBudget).toBeUndefined();
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-  });
-
-  it("save PUTs the exact body then re-GETs the month", async () => {
+  it("applyTemplate PUTs the template's income and caps, then re-GETs the month", async () => {
     let putBody: unknown;
     stubFetchRoutes({
       "GET /api/v1/budgets/2026-07": [
@@ -181,8 +137,8 @@ describe("useBudget", () => {
     await waitFor(() => expect(result.current.loading).toBe(false));
 
     await act(async () => {
-      await result.current.save({
-        expectedIncomeMinor: 600000,
+      await result.current.applyTemplate({
+        incomeMinor: 600000,
         lines: [{ categoryId: "cat-1", capMinor: 25000 }],
       });
     });
@@ -191,7 +147,7 @@ describe("useBudget", () => {
       expectedIncomeMinor: 600000,
       lines: [{ categoryId: "cat-1", capMinor: 25000 }],
     });
-    // The re-GET's second response, not the first -- proves save() actually
+    // The re-GET's second response, not the first -- proves it actually
     // invalidated and refetched rather than the hook still showing whatever
     // GET returned on mount. A `waitFor`, not a synchronous assertion right
     // after `act`: `mutateAsync` resolving only guarantees
@@ -206,108 +162,294 @@ describe("useBudget", () => {
     await waitFor(() => expect(result.current.data?.budgetedMinor).toBe(25000));
   });
 
-  it("createCategory POSTs to /api/v1/categories then reloads the month", async () => {
-    let postBody: unknown;
+  // A saved month changes more than its own screen: a later month may now copy
+  // it, and History lists it.
+  it("applyTemplate refreshes every cached month and the history list", async () => {
     stubFetchRoutes({
-      "GET /api/v1/budgets/2026-07": [
-        { status: 200, body: julyResponse },
-        { status: 200, body: julyResponseAfterSave },
-      ],
-      "POST /api/v1/categories": {
-        status: 201,
-        body: { category: { id: "cat-2", name: "Rent", kind: "expense", archived: false } },
-        capture: (body) => {
-          postBody = body;
-        },
-      },
+      "GET /api/v1/budgets/2026-07": { status: 200, body: julyResponse },
+      "PUT /api/v1/budgets/2026-07": { status: 200, body: { budget: julyResponse.budget } },
     });
-
-    const { result } = renderUseBudget("2026-07");
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const otherScreens = [["budget", "2026-08"], ["budget", "2026-06"], ["budget-history", 6]];
+    for (const key of otherScreens) queryClient.setQueryData(key, {});
+    const { result } = renderHook(() => useBudget("2026-07"), {
+      wrapper: ({ children }) => createElement(QueryClientProvider, { client: queryClient }, children),
+    });
     await waitFor(() => expect(result.current.loading).toBe(false));
 
-    let created: unknown;
-    await act(async () => {
-      created = await result.current.createCategory("Rent");
-    });
+    await act(() => result.current.applyTemplate({ incomeMinor: null, lines: [] }));
 
-    expect(postBody).toEqual({ name: "Rent" });
-    // Pinned for BudgetModal.tsx: it has no other way to learn the new
-    // category's real id before building the PUT's line set, since the
-    // queued-create-then-PUT sequence must not interleave a second GET to
-    // look the id back up by name.
-    expect(created).toEqual({ id: "cat-2", name: "Rent", kind: "expense", archived: false });
-    await waitFor(() => expect(result.current.data?.budgetedMinor).toBe(25000));
+    const stale = otherScreens.filter((key) => queryClient.getQueryState(key)?.isInvalidated);
+    expect(stale).toEqual(otherScreens);
   });
 
-  it("renameCategory PATCHes /api/v1/categories/{id} then reloads", async () => {
-    let patchBody: unknown;
-    stubFetchRoutes({
-      "GET /api/v1/budgets/2026-07": [
-        { status: 200, body: julyResponse },
-        { status: 200, body: julyResponseAfterSave },
-      ],
-      "PATCH /api/v1/categories/cat-1": {
-        status: 200,
-        body: { category: { id: "cat-1", name: "Food", kind: "expense", archived: false } },
-        capture: (body) => {
-          patchBody = body;
-        },
-      },
+  describe("merge", () => {
+    const MONTH_URL = "/api/v1/budgets/2026-07";
+    const withIncome = (expectedIncomeMinor: number) => ({
+      ...julyResponse,
+      budget: { ...julyResponse.budget, expectedIncomeMinor },
     });
 
-    const { result } = renderUseBudget("2026-07");
-    await waitFor(() => expect(result.current.loading).toBe(false));
+    // A fetch whose answers the test gives one by one. stubFetchRoutes answers
+    // at once, so it cannot show which request was waiting for which.
+    function stubHeldFetch() {
+      const calls: { request: string; body: unknown; answer: (body: unknown) => Promise<void> }[] = [];
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(
+          (url: string, init?: RequestInit) =>
+            new Promise<Response>((resolve, reject) => {
+              // As the browser does: giving up on a request ends it.
+              init?.signal?.addEventListener("abort", () => reject(init.signal?.reason as Error));
+              calls.push({
+                request: `${init?.method ?? "GET"} ${url}`,
+                body: typeof init?.body === "string" ? JSON.parse(init.body) : undefined,
+                answer: (body) => act(async () => resolve(new Response(JSON.stringify(body), { status: 200 }))),
+              });
+            }),
+        ),
+      );
+      return calls;
+    }
 
-    await act(async () => {
-      await result.current.renameCategory("cat-1", "Food");
+    // The month is already on screen and fresh, so the only requests are the
+    // ones each test makes.
+    function renderLoadedMonth() {
+      const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+      queryClient.setQueryData(["budget", "2026-07"], julyResponse);
+      queryClient.setQueryData(["budget", "2026-08"], { ...julyResponse, month: "2026-08" });
+      const hook = renderHook(({ month }) => useBudget(month), {
+        initialProps: { month: "2026-07" },
+        wrapper: ({ children }) => createElement(QueryClientProvider, { client: queryClient }, children),
+      });
+      return { queryClient, ...hook };
+    }
+
+    it("sends a second change only once the first has been answered", async () => {
+      const calls = stubHeldFetch();
+      const { result } = renderLoadedMonth();
+
+      let both!: Promise<unknown>;
+      await act(async () => {
+        both = Promise.all([
+          result.current.merge({ expectedIncomeMinor: 600000 }),
+          result.current.merge({ caps: [{ categoryId: "cat-1", capMinor: 900 }] }),
+        ]);
+      });
+      expect(calls.map(({ request, body }) => ({ request, body }))).toEqual([
+        { request: `PATCH ${MONTH_URL}`, body: { expectedIncomeMinor: 600000 } },
+      ]);
+
+      await calls[0].answer(withIncome(600000));
+      expect(calls).toHaveLength(2);
+      expect(calls[1].body).toEqual({ caps: [{ categoryId: "cat-1", capMinor: 900 }] });
+      await calls[1].answer(withIncome(600000));
+      await both;
     });
 
-    expect(patchBody).toEqual({ name: "Food" });
-    await waitFor(() => expect(result.current.data?.budgetedMinor).toBe(25000));
-  });
+    it("shows the reply as the month, with no second GET", async () => {
+      const fetchMock = stubFetchRoutes({ "PATCH /api/v1/budgets/2026-07": { status: 200, body: withIncome(600000) } });
+      const { result } = renderLoadedMonth();
 
-  it("archiveCategory POSTs /api/v1/categories/{id}/archive then reloads", async () => {
-    stubFetchRoutes({
-      "GET /api/v1/budgets/2026-07": [
-        { status: 200, body: julyResponse },
-        { status: 200, body: julyResponseAfterSave },
-      ],
-      "POST /api/v1/categories/cat-1/archive": {
-        status: 200,
-        body: { category: { id: "cat-1", name: "Groceries", kind: "expense", archived: true } },
-      },
+      await act(() => result.current.merge({ expectedIncomeMinor: 600000 }));
+
+      await waitFor(() => expect(result.current.data?.budget?.expectedIncomeMinor).toBe(600000));
+      expect(fetchMock).toHaveBeenCalledTimes(1);
     });
 
-    const { result } = renderUseBudget("2026-07");
-    await waitFor(() => expect(result.current.loading).toBe(false));
+    it("marks every other month and the history list stale, but not the month it has just been given", async () => {
+      stubFetchRoutes({ "PATCH /api/v1/budgets/2026-07": { status: 200, body: withIncome(600000) } });
+      const { result, queryClient } = renderLoadedMonth();
+      queryClient.setQueryData(["budget-history", 6], {});
 
-    await act(async () => {
-      await result.current.archiveCategory("cat-1");
+      await act(() => result.current.merge({ expectedIncomeMinor: 600000 }));
+
+      const isStale = (key: unknown[]) => queryClient.getQueryState(key)?.isInvalidated;
+      expect(isStale(["budget", "2026-08"])).toBe(true);
+      expect(isStale(["budget-history", 6])).toBe(true);
+      expect(isStale(["budget", "2026-07"])).toBe(false);
     });
 
-    await waitFor(() => expect(result.current.data?.budgetedMinor).toBe(25000));
-  });
+    it("is not overwritten by a GET that was already on its way", async () => {
+      const calls = stubHeldFetch();
+      const { result } = renderLoadedMonth();
+      await act(async () => {
+        void result.current.reload();
+      });
+      let saved!: Promise<void>;
+      await act(async () => {
+        saved = result.current.merge({ expectedIncomeMinor: 600000 });
+      });
+      expect(calls.map((call) => call.request)).toEqual([`GET ${MONTH_URL}`, `PATCH ${MONTH_URL}`]);
 
-  it("restoreCategory POSTs /api/v1/categories/{id}/restore then reloads", async () => {
-    stubFetchRoutes({
-      "GET /api/v1/budgets/2026-07": [
-        { status: 200, body: julyResponse },
-        { status: 200, body: julyResponseAfterSave },
-      ],
-      "POST /api/v1/categories/cat-1/restore": {
-        status: 200,
-        body: { category: { id: "cat-1", name: "Groceries", kind: "expense", archived: false } },
-      },
+      await calls[1].answer(withIncome(600000));
+      await saved;
+      await calls[0].answer(julyResponse);
+
+      await waitFor(() => expect(result.current.data?.budget?.expectedIncomeMinor).toBe(600000));
     });
 
-    const { result } = renderUseBudget("2026-07");
-    await waitFor(() => expect(result.current.loading).toBe(false));
+    // Leaving a field by pressing the month arrow saves and changes month in
+    // the same moment.
+    it("saves into the month it was called for, even if the page moves on while it waits", async () => {
+      const calls = stubHeldFetch();
+      const { result, rerender, queryClient } = renderLoadedMonth();
+      let both!: Promise<unknown>;
+      await act(async () => {
+        both = Promise.all([
+          result.current.merge({ expectedIncomeMinor: 600000 }),
+          result.current.merge({ expectedIncomeMinor: 700000 }),
+        ]);
+      });
+      rerender({ month: "2026-08" });
 
-    await act(async () => {
-      await result.current.restoreCategory("cat-1");
+      // The page is on August now, so each save also makes it ask for August
+      // again. Only the PATCHes matter here.
+      const patches = () => calls.filter((call) => call.request.startsWith("PATCH"));
+      await patches()[0].answer(withIncome(600000));
+      await patches()[1].answer(withIncome(700000));
+      await both;
+
+      expect(patches().map((call) => call.request)).toEqual([`PATCH ${MONTH_URL}`, `PATCH ${MONTH_URL}`]);
+      expect(queryClient.getQueryData(["budget", "2026-07"])).toEqual(withIncome(700000));
+      expect(queryClient.getQueryData(["budget", "2026-08"])).toMatchObject({ month: "2026-08" });
     });
 
-    await waitFor(() => expect(result.current.data?.budgetedMinor).toBe(25000));
+    // A template replaces the whole month. Overtaking a cap typed just before
+    // it, that cap would land on top of the template.
+    it("makes a template wait its turn, and saves it into the month it was called for", async () => {
+      const calls = stubHeldFetch();
+      const { result, rerender } = renderLoadedMonth();
+      let both!: Promise<unknown>;
+      await act(async () => {
+        both = Promise.all([
+          result.current.merge({ expectedIncomeMinor: 600000 }),
+          result.current.applyTemplate({ incomeMinor: 700000, lines: [] }),
+        ]);
+      });
+      expect(calls.map((call) => call.request)).toEqual([`PATCH ${MONTH_URL}`]);
+      rerender({ month: "2026-08" });
+
+      await calls[0].answer(withIncome(600000));
+      const writes = () => calls.filter((call) => !call.request.startsWith("GET"));
+      expect(writes().map((call) => call.request)).toEqual([`PATCH ${MONTH_URL}`, `PUT ${MONTH_URL}`]);
+      await writes()[1].answer({ budget: { expectedIncomeMinor: 700000, lines: [] } });
+      // The save ends once the month on screen has been read again.
+      await calls.findLast((call) => call.request.startsWith("GET"))!.answer({ ...julyResponse, month: "2026-08" });
+      await both;
+    });
+
+    // TanStack's default is to hold a write until the browser is back online,
+    // which says nothing to the person and never settles.
+    it("fails at once while offline, for a change and for a template", async () => {
+      vi.stubGlobal("fetch", vi.fn(async () => Promise.reject(new TypeError("Failed to fetch"))));
+      const { result } = renderLoadedMonth();
+      onlineManager.setOnline(false);
+      try {
+        await act(async () => {
+          await expect(result.current.merge({ expectedIncomeMinor: 600000 })).rejects.toThrow("Failed to fetch");
+          await expect(result.current.applyTemplate({ incomeMinor: null, lines: [] })).rejects.toThrow("Failed to fetch");
+        });
+      } finally {
+        onlineManager.setOnline(true);
+      }
+    });
+
+    it("throws a refusal to its caller, and still sends the change waiting behind it", async () => {
+      stubFetchRoutes({
+        "PATCH /api/v1/budgets/2026-07": [
+          { status: 422, body: { error: { code: "INVALID", message: "The server said no." } } },
+          { status: 200, body: withIncome(700000) },
+        ],
+      });
+      const { result } = renderLoadedMonth();
+      await act(async () => {
+        const refused = result.current.merge({ expectedIncomeMinor: 600000 });
+        const accepted = result.current.merge({ expectedIncomeMinor: 700000 });
+        await expect(refused).rejects.toThrow("The server said no.");
+        await accepted;
+      });
+      await waitFor(() => expect(result.current.data?.budget?.expectedIncomeMinor).toBe(700000));
+    });
+
+    // A template replaces the income too. Sending back the one that was on
+    // screen would undo an income saved since, here or on another device.
+    it("keeps the income the month has when a template with none gets its turn", async () => {
+      const calls = stubHeldFetch();
+      const { result } = renderLoadedMonth();
+      let both!: Promise<unknown>;
+      await act(async () => {
+        both = Promise.all([
+          result.current.merge({ expectedIncomeMinor: 600000 }),
+          result.current.applyTemplate({ incomeMinor: null, lines: [{ categoryId: "cat-1", capMinor: 900 }] }),
+        ]);
+      });
+      expect(calls.map((call) => call.request)).toEqual([`PATCH ${MONTH_URL}`]);
+
+      await calls[0].answer(withIncome(600000));
+      expect(calls.map((call) => call.request)).toEqual([`PATCH ${MONTH_URL}`, `GET ${MONTH_URL}`]);
+      await calls[1].answer(withIncome(600000));
+      expect(calls[2]).toMatchObject({
+        request: `PUT ${MONTH_URL}`,
+        body: { expectedIncomeMinor: 600000, lines: [{ categoryId: "cat-1", capMinor: 900 }] },
+      });
+      await calls[2].answer({ budget: { expectedIncomeMinor: 600000, lines: [] } });
+      await calls[3].answer(withIncome(600000));
+      await both;
+    });
+
+    // They run one at a time, and every link on the page waits for them.
+    describe("when the server does not answer", () => {
+      const suggestions = new Map([["cat-2", 900]]);
+      const uncapped = { ...julyResponse.categories[0], categoryId: "cat-2", hasCap: false };
+      type Budget = ReturnType<typeof useBudget>;
+      // How many requests are answered before the one that is not.
+      it.each<[string, (budget: Budget) => Promise<unknown>, number]>([
+        ["a change", (b) => b.merge({ expectedIncomeMinor: 600000 }), 0],
+        ["the month a fill reads", (b) => b.fillFromUsual(suggestions), 0],
+        ["a fill", (b) => b.fillFromUsual(suggestions), 1],
+        ["the month a template reads", (b) => b.applyTemplate({ incomeMinor: null, lines: [] }), 0],
+        ["a template", (b) => b.applyTemplate({ incomeMinor: null, lines: [] }), 1],
+      ])("gives up on %s after 30 seconds, and sends the next change", async (_, write, answered) => {
+        vi.useFakeTimers();
+        try {
+          const calls = stubHeldFetch();
+          const { result } = renderLoadedMonth();
+          const refused = vi.fn();
+          await act(async () => {
+            write(result.current).catch(refused);
+            void result.current.merge({ expectedIncomeMinor: 700000 });
+          });
+          for (let i = 0; i < answered; i++) {
+            await calls[i].answer({ ...julyResponse, categories: [...julyResponse.categories, uncapped] });
+          }
+          const stalled = calls.length;
+
+          await act(() => vi.advanceTimersByTimeAsync(29_000));
+          expect(refused).not.toHaveBeenCalled();
+          expect(calls).toHaveLength(stalled);
+          await act(() => vi.advanceTimersByTimeAsync(1_000));
+          expect(refused).toHaveBeenCalledTimes(1);
+          expect(calls[stalled]).toMatchObject({
+            request: `PATCH ${MONTH_URL}`,
+            body: { expectedIncomeMinor: 700000 },
+          });
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+    });
+
+    it("lets the next change go while the month is read again after a template", async () => {
+      const calls = stubHeldFetch();
+      const { result } = renderLoadedMonth();
+      await act(async () => {
+        void result.current.applyTemplate({ incomeMinor: 700000, lines: [] });
+        void result.current.merge({ expectedIncomeMinor: 800000 });
+      });
+      await calls[0].answer({ budget: { expectedIncomeMinor: 700000, lines: [] } });
+      expect(calls.map((call) => call.request).slice(1).sort()).toEqual([`GET ${MONTH_URL}`, `PATCH ${MONTH_URL}`]);
+    });
   });
 
   it("surfaces a fetch failure as `error`, not a thrown exception", async () => {
@@ -425,13 +567,9 @@ describe("useBudget", () => {
 });
 
 // budgetHistoryResponseSchema and categoryResponseSchema aren't parsed by
-// useBudget itself (the History modal and the category-write responses are
-// Task 15/Task 14's job respectively, and useBudget's category mutations
-// deliberately discard their response body and invalidate instead -- see
-// useBudget.ts's own comments). Parsing a realistic wire body here pins the
-// two schemas against Task 9/10's actual DTOs now, rather than leaving the
-// first real drift to surface as an unexplained parse throw two tasks from
-// now.
+// useBudget itself (useBudgetHistory.ts and useCategoryWrites.ts do that).
+// Parsing a realistic wire body here pins the two schemas against the
+// server's own response shapes.
 describe("budgetSchemas", () => {
   it("parses a GET /budgets/history month row", () => {
     const parsed = budgetHistoryResponseSchema.parse({

@@ -55,7 +55,6 @@ export function BudgetRolloverCard({
   rolloverAmountMinor,
   currency,
   rolledOverTo,
-  onRolledOver,
   symbol,
   excludedNoRate,
 }: {
@@ -88,12 +87,6 @@ export function BudgetRolloverCard({
   // goal's name below; `rolloverAmountMinor` above is what decides whether
   // the "done" branch renders at all.
   rolledOverTo: string | null;
-  // Fired once a move succeeds, after the mutation's own onSuccess has
-  // already invalidated both the month and /goals (useBudget.ts's own
-  // comment) -- for a caller that wants to react to the moment itself. Not
-  // what triggers the refetch; that has already happened by the time this
-  // fires.
-  onRolledOver: () => void;
   symbol?: string;
   // budgetMonthResponse's own count of expenses excluded from Spent for
   // want of an exchange rate -- the same figure the page's own footer note
@@ -119,7 +112,6 @@ export function BudgetRolloverCard({
       await rollOver(selectedGoalId);
       setPickerOpen(false);
       setSelectedGoalId("");
-      onRolledOver();
     } catch (err) {
       setError(apiErrorMessage(err, "Something went wrong. Please try again."));
       // Cleared here too, not only on success: a refusal (ROLLOVER_ALREADY_

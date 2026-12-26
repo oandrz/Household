@@ -136,6 +136,7 @@ function renderPage(options: {
   const routes: Record<string, RouteResponse | RouteResponse[]> = {
     "GET /api/v1/currencies": CURRENCIES,
     "GET /api/v1/categories": { status: 200, body: { categories: [] } },
+    "GET /api/v1/categories?includeArchived=true": { status: 200, body: { categories: [] } },
     "GET /api/v1/household/members": { status: 200, body: [] },
     "GET /api/v1/accounts": {
       status: 200,
@@ -242,6 +243,7 @@ describe("TransactionsPage", () => {
     stubFetchRoutes({
       "GET /api/v1/currencies": CURRENCIES,
       "GET /api/v1/categories": { status: 200, body: { categories: [] } },
+      "GET /api/v1/categories?includeArchived=true": { status: 200, body: { categories: [] } },
       "GET /api/v1/household/members": { status: 200, body: [] },
       "GET /api/v1/accounts": { status: 200, body: { accounts: [accountFixture()] } },
       "GET /api/v1/transactions?month=2026-08": {
@@ -781,6 +783,7 @@ describe("TransactionsPage", () => {
     stubFetchRoutes({
       "GET /api/v1/currencies": CURRENCIES,
       "GET /api/v1/categories": { status: 200, body: { categories: [] } },
+      "GET /api/v1/categories?includeArchived=true": { status: 200, body: { categories: [] } },
       "GET /api/v1/household/members": { status: 200, body: [] },
       "GET /api/v1/accounts": { status: 200, body: { accounts: [accountFixture()] } },
       "GET /api/v1/transactions": {
@@ -801,6 +804,7 @@ describe("TransactionsPage", () => {
     stubFetchRoutes({
       "GET /api/v1/currencies": CURRENCIES,
       "GET /api/v1/categories": { status: 200, body: { categories: [] } },
+      "GET /api/v1/categories?includeArchived=true": { status: 200, body: { categories: [] } },
       "GET /api/v1/household/members": { status: 200, body: [] },
       "GET /api/v1/accounts": { status: 200, body: { accounts: [accountFixture()] } },
       "GET /api/v1/transactions": {

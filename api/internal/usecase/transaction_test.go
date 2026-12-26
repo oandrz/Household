@@ -42,6 +42,14 @@ func newTransactionFixtureWithFX(t *testing.T, extraAccounts map[string]fakeAcco
 	return buildTransactionFixture(t, extraAccounts, fx, newUsageDouble())
 }
 
+// transactionFixtureWithArchivedCategories is transactionFixture with the
+// named categories archived, for a test about records made before the
+// archive.
+func transactionFixtureWithArchivedCategories(t *testing.T, ids ...string) (*usecase.TransactionService, *fakeTransactionRepo) {
+	t.Helper()
+	return buildTransactionFixture(t, nil, newFXDouble(), newUsageDouble(), ids...)
+}
+
 // transactionFixtureWithUsage is transactionFixture plus a handle on the
 // usage double, for a test that puts the household at a cap.
 func transactionFixtureWithUsage(t *testing.T) (*usecase.TransactionService, *fakeTransactionRepo, *usageDouble) {
@@ -53,9 +61,15 @@ func transactionFixtureWithUsage(t *testing.T) (*usecase.TransactionService, *fa
 
 // buildTransactionFixture is the one place the fixtures above build the
 // service.
-func buildTransactionFixture(t *testing.T, extraAccounts map[string]fakeAccountRecord, fx usecase.FXRateProvider, usage usecase.HouseholdUsage) (*usecase.TransactionService, *fakeTransactionRepo) {
+func buildTransactionFixture(t *testing.T, extraAccounts map[string]fakeAccountRecord, fx usecase.FXRateProvider, usage usecase.HouseholdUsage, archivedCategories ...string) (*usecase.TransactionService, *fakeTransactionRepo) {
 	t.Helper()
 	repo := &fakeTransactionRepo{}
+	categories := &fakeCategoryLookup{kinds: map[string]domain.CategoryKind{
+		"cat-groceries": domain.CategoryExpense,
+		"cat-dining":    domain.CategoryExpense,
+		"cat-income":    domain.CategoryIncome,
+	}}
+	categories.archive(archivedCategories...)
 	households := newHouseholdDouble()
 	households.put(domain.Household{ID: "house-1", PrimaryCurrency: "SGD"})
 
@@ -71,10 +85,7 @@ func buildTransactionFixture(t *testing.T, extraAccounts map[string]fakeAccountR
 
 	svc := usecase.NewTransactionService(usecase.TransactionDeps{
 		Transactions: repo,
-		Categories: &fakeCategoryLookup{kinds: map[string]domain.CategoryKind{
-			"cat-groceries": domain.CategoryExpense,
-			"cat-income":    domain.CategoryIncome,
-		}},
+		Categories:   categories,
 		Accounts: &fakeAccountLookup{
 			accounts: accounts,
 			memberships: map[string]string{
@@ -103,6 +114,88 @@ func expenseInput() usecase.NewTransaction {
 		FromAccountID: "dbs",
 		AmountMinor:   5230,
 	}
+}
+
+// TestTransactionKeepsItsArchivedCategoryWhenEdited: archiving a category must
+// not lock the transactions that already use it. Choosing an archived
+// category, or keeping it under a kind it does not fit, is still refused.
+func TestTransactionKeepsItsArchivedCategoryWhenEdited(t *testing.T) {
+	ctx := context.Background()
+	// The record is written straight to the repository: it was made while
+	// its category was live, and the fixture's category is already archived.
+	setup := func(t *testing.T, kind domain.TransactionKind) (*usecase.TransactionService, string) {
+		svc, repo := transactionFixtureWithArchivedCategories(t, "cat-groceries", "cat-dining", "cat-income")
+		category := "cat-groceries"
+		if kind == domain.TransactionIncome {
+			category = "cat-income"
+		}
+		seeded := domain.Transaction{
+			HouseholdID: "house-1", Kind: kind, Description: "Cold Storage",
+			OccurredOn: time.Date(2026, 7, 18, 0, 0, 0, 0, time.UTC),
+			CategoryID: category, Amount: domain.Money{Amount: 5230, Currency: "SGD"},
+		}
+		if kind == domain.TransactionIncome {
+			seeded.ToAccountID = "dbs"
+		} else {
+			seeded.FromAccountID = "dbs"
+		}
+		created, err := repo.Create(ctx, seeded)
+		if err != nil {
+			t.Fatalf("seed: %v", err)
+		}
+		return svc, created.ID
+	}
+
+	t.Run("changing only the amount succeeds and keeps the category", func(t *testing.T) {
+		svc, id := setup(t, domain.TransactionExpense)
+		amount := int64(6000)
+		updated, err := svc.Update(ctx, "house-1", id, usecase.TransactionUpdate{AmountMinor: &amount}, transactionToday)
+		if err != nil {
+			t.Fatalf("update: %v", err)
+		}
+		if updated.Amount.Amount != 6000 || updated.CategoryID != "cat-groceries" {
+			t.Fatalf("got amount %d category %q, want 6000 and cat-groceries", updated.Amount.Amount, updated.CategoryID)
+		}
+	})
+
+	t.Run("resending the same category id succeeds", func(t *testing.T) {
+		svc, id := setup(t, domain.TransactionExpense)
+		same, desc := "cat-groceries", "Fairprice"
+		updated, err := svc.Update(ctx, "house-1", id, usecase.TransactionUpdate{CategoryID: &same, Description: &desc}, transactionToday)
+		if err != nil {
+			t.Fatalf("update: %v", err)
+		}
+		if updated.CategoryID != "cat-groceries" || updated.Description != "Fairprice" {
+			t.Fatalf("got category %q description %q", updated.CategoryID, updated.Description)
+		}
+	})
+
+	t.Run("moving to a different archived category is refused", func(t *testing.T) {
+		svc, id := setup(t, domain.TransactionExpense)
+		other := "cat-dining"
+		_, err := svc.Update(ctx, "house-1", id, usecase.TransactionUpdate{CategoryID: &other}, transactionToday)
+		if !errors.Is(err, domain.ErrCategoryKindMismatch) {
+			t.Fatalf("err = %v, want domain.ErrCategoryKindMismatch", err)
+		}
+	})
+
+	t.Run("keeping the category while changing expense to income is refused", func(t *testing.T) {
+		svc, id := setup(t, domain.TransactionExpense)
+		kind, to, noFrom := "income", "dbs", ""
+		_, err := svc.Update(ctx, "house-1", id, usecase.TransactionUpdate{Kind: &kind, ToAccountID: &to, FromAccountID: &noFrom}, transactionToday)
+		if !errors.Is(err, domain.ErrCategoryKindMismatch) {
+			t.Fatalf("err = %v, want domain.ErrCategoryKindMismatch", err)
+		}
+	})
+
+	t.Run("keeping the category while changing to a transfer is refused", func(t *testing.T) {
+		svc, id := setup(t, domain.TransactionExpense)
+		kind, to := "transfer", "ocbc"
+		_, err := svc.Update(ctx, "house-1", id, usecase.TransactionUpdate{Kind: &kind, ToAccountID: &to}, transactionToday)
+		if !errors.Is(err, domain.ErrCategoryKindMismatch) {
+			t.Fatalf("err = %v, want domain.ErrCategoryKindMismatch", err)
+		}
+	})
 }
 
 // The service derives the currency from the account. A request cannot name

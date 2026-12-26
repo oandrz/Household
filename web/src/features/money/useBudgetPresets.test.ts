@@ -2,6 +2,7 @@ import { createElement } from "react";
 import { renderHook, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { ApiError } from "../../api/client";
 import { stubFetchRoutes } from "../../test/fetchStub";
 import { budgetPresetsQueryKey, useBudgetPresets } from "./useBudgetPresets";
 
@@ -138,6 +139,43 @@ describe("useBudgetPresets", () => {
 
     expect(fetchMock).toHaveBeenCalledWith("/api/v1/budget-presets/preset-1", expect.objectContaining({ method: "DELETE" }));
     await waitFor(() => expect(result.current.presets).toEqual([]));
+  });
+
+  // Someone else in the household deleted it first. Without a refresh the row
+  // would stay on screen, offering to delete it again.
+  it("refreshes the list after a refusal too, and still throws it", async () => {
+    stubFetchRoutes({
+      "GET /api/v1/budget-presets": [
+        { status: 200, body: { presets: [normalMonth] } },
+        { status: 200, body: { presets: [] } },
+      ],
+      "DELETE /api/v1/budget-presets/preset-1": {
+        status: 404,
+        body: { error: { code: "NOT_FOUND", message: "That could not be found." } },
+      },
+    });
+    const { result } = renderUseBudgetPresets();
+    await waitFor(() => expect(result.current.presets).toHaveLength(1));
+
+    await expect(result.current.remove("preset-1")).rejects.toBeInstanceOf(ApiError);
+
+    await waitFor(() => expect(result.current.presets).toEqual([]));
+  });
+
+  it("reload asks for the list again after a failed load", async () => {
+    stubFetchRoutes({
+      "GET /api/v1/budget-presets": [
+        { status: 500, body: { error: { code: "INTERNAL", message: "Something broke." } } },
+        { status: 200, body: { presets: [normalMonth] } },
+      ],
+    });
+    const { result } = renderUseBudgetPresets();
+    await waitFor(() => expect(result.current.isError).toBe(true));
+
+    result.current.reload();
+
+    await waitFor(() => expect(result.current.presets).toEqual([normalMonth]));
+    expect(result.current.isError).toBe(false);
   });
 
   it("reports an error when the list response is malformed", async () => {

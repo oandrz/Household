@@ -16,6 +16,7 @@ import { NetWorthCard } from "../money/NetWorthCard";
 import { useHouseholdZone } from "../auth/useHouseholdZone";
 import { monthIn } from "../../lib/householdDate";
 import { useAccounts } from "../money/useAccounts";
+import { monthHasCaps } from "../money/monthHasCaps";
 import { useBudget } from "../money/useBudget";
 import { useGoals } from "../money/useGoals";
 import { useHouseholdMembers } from "../settings/useHouseholdMembers";
@@ -153,7 +154,7 @@ export function OverviewPage() {
           {isOwner && accounts.isSuccess && budget.data && members.isSuccess && invites.isSuccess && (
             <SetupChecklist
               hasAccount={accounts.data.accounts.length > 0}
-              hasBudget={budget.data.budget != null}
+              hasBudget={monthHasCaps(budget.data)}
               partner={partnerStep(members.data, invites.data)}
             />
           )}

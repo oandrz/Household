@@ -145,7 +145,21 @@ hearthctl api GET  '/transactions?month=2026-09&kind=expense'
 hearthctl api PATCH /transactions/<id> --data='{"description":"Coffee beans"}'
 hearthctl api DELETE /transactions/<id>
 hearthctl api PUT /budgets/2026-09 --data=@budget.json
-hearthctl api GET /api/v1/budget-presets   # the household's saved budgets
+hearthctl api GET /budget-presets          # the household's own budget templates
+```
+
+A budget month has two writes. `PATCH` changes only what it names, so it is the
+one to use for a single cap. `PUT` replaces the whole month: a category missing
+from the file loses its cap. Amounts are in minor units, so `80000` is
+S$800.00.
+
+```bash
+# set one cap and leave the rest of September alone; 0 is a cap of zero
+hearthctl api PATCH /budgets/2026-09 --data='{"caps":[{"categoryId":"<id>","capMinor":80000}]}'
+# take a cap away
+hearthctl api PATCH /budgets/2026-09 --data='{"clearCaps":["<id>"]}'
+# what the household usually spends per category, as caps to consider
+hearthctl api GET /budgets/2026-09/suggestions
 ```
 
 The portfolio has no typed commands of its own -- it is driven entirely through

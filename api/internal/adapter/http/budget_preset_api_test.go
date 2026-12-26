@@ -353,7 +353,7 @@ func TestBudgetPresetDuplicateNameIs409(t *testing.T) {
 
 	rec := env.authed(t, http.MethodPost, budgetPresetsPath, map[string]any{"name": "normal month"}, session, csrf)
 	body := assertErrorResponse(t, rec, http.StatusConflict, "BUDGET_PRESET_NAME_TAKEN")
-	if want := "A saved budget with that name already exists."; body.Error.Message != want {
+	if want := "A template with that name already exists."; body.Error.Message != want {
 		t.Fatalf("message = %q, want %q", body.Error.Message, want)
 	}
 }
@@ -364,7 +364,7 @@ func TestBudgetPresetBlankNameIs422(t *testing.T) {
 
 	rec := env.authed(t, http.MethodPost, budgetPresetsPath, map[string]any{"name": "   "}, session, csrf)
 	body := assertErrorResponse(t, rec, http.StatusUnprocessableEntity, "BUDGET_PRESET_NAME_REQUIRED")
-	if want := "A saved budget needs a name."; body.Error.Message != want {
+	if want := "A template needs a name."; body.Error.Message != want {
 		t.Fatalf("message = %q, want %q", body.Error.Message, want)
 	}
 }
@@ -383,7 +383,7 @@ func TestAtTheSavedBudgetCapCreateAnswersLimitReached(t *testing.T) {
 
 	rec := env.authed(t, http.MethodPost, budgetPresetsPath, map[string]any{"name": "One more"}, session, csrf)
 	body := assertErrorResponse(t, rec, http.StatusConflict, "LIMIT_REACHED")
-	if want := "This household has reached Hearth's limit of 200 saved budgets."; body.Error.Message != want {
+	if want := "This household has reached Hearth's limit of 200 templates."; body.Error.Message != want {
 		t.Fatalf("message = %q, want %q", body.Error.Message, want)
 	}
 }

@@ -60,6 +60,9 @@ const budgetCategoryLineSchema = z.object({
   name: z.string(),
   archived: z.boolean(),
   capMinor: z.number(),
+  // hasCap tells a cap of 0 ("spend nothing") from no cap at all; both
+  // arrive with capMinor 0.
+  hasCap: z.boolean(),
   spentMinor: z.number(),
   over: z.boolean(),
 });
@@ -96,9 +99,18 @@ export const budgetMonthResponseSchema = z.object({
   byPerson: z.array(budgetPersonSchema),
   excludedNoRate: z.number(),
   overCount: z.number(),
+  // false for a month no budget can be set for. Every change to its caps or
+  // income would be refused, so the page does not offer one.
+  editable: z.boolean(),
+  // "YYYY-MM" of an earlier month whose caps could be copied into this one,
+  // or null. An offer only: reading a month stores no caps.
+  copyableMonth: z.string().nullable(),
   // Expense spend saved with no category. The categories' spentMinor plus
   // this equals spentMinor; it has no cap and is not part of budgetedMinor.
   uncategorisedSpentMinor: z.number().int(),
+  // How many expenses that is, and those with no exchange rate as well: they
+  // add nothing to the amount above, but still need a category.
+  uncategorisedCount: z.number().int(),
   // Task 9's rollover stamp: nullable, not optional -- both are Go pointer
   // fields with no `omitempty` (budget_handlers.go's own comment), so they
   // always serialise, `null` until POST .../rollover succeeds for this
@@ -117,6 +129,13 @@ export const budgetMonthResponseSchema = z.object({
   rolloverAmountMinor: z.number().nullable(),
 });
 export type BudgetMonthResponse = z.infer<typeof budgetMonthResponseSchema>;
+
+// Mirrors budgetSuggestionsResponse, GET /budgets/{month}/suggestions. A
+// category with nothing to offer is left out, and a past month offers nothing.
+export const budgetSuggestionsResponseSchema = z.object({
+  suggestions: z.array(budgetLineSchema),
+});
+export type BudgetSuggestionsResponse = z.infer<typeof budgetSuggestionsResponseSchema>;
 
 // putBudgetResponseSchema mirrors putBudgetResponse -- PUT's own reply.
 // useBudget's `save` parses PUT's response with this schema (pinning it

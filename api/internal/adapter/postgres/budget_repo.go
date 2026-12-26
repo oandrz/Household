@@ -16,8 +16,8 @@ import (
 )
 
 // BudgetRepo keeps the pool alongside *sqlcgen.Queries, like InviteRepo and
-// SignupRepo, because Upsert needs to begin its own transaction that a
-// Queries built once at construction time cannot start on its own.
+// SignupRepo, because its writes need to begin their own transactions, which
+// a Queries built once at construction time cannot start on its own.
 type BudgetRepo struct {
 	q    *sqlcgen.Queries
 	pool *pgxpool.Pool
@@ -121,6 +121,84 @@ func (r *BudgetRepo) Upsert(ctx context.Context, b domain.Budget) (domain.Budget
 	return result, nil
 }
 
+// Merge changes only what m names, inside one transaction. The month's row is
+// locked before anything in it is written, so a second merge or an Upsert of
+// the same month waits for this one instead of overlapping it.
+//
+// Don't read the month here and write it back whole: two merges would each
+// write back the other's old caps, and one owner's change would vanish
+// (TestTwoMergesAtOnceKeepBothCaps).
+func (r *BudgetRepo) Merge(ctx context.Context, m usecase.BudgetMerge) error {
+	return pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
+		q := r.q.WithTx(tx)
+
+		if err := validateLineCategories(ctx, q, m.HouseholdID, m.SetCaps); err != nil {
+			return err
+		}
+
+		budgetID, found, err := lockMonthForMerge(ctx, q, m)
+		if err != nil || !found {
+			return err
+		}
+
+		if m.SetIncome != nil || m.ClearIncome {
+			if err := q.SetBudgetIncome(ctx, sqlcgen.SetBudgetIncomeParams{
+				ID:                  budgetID,
+				ExpectedIncomeMinor: expectedIncomeMinor(m.SetIncome),
+			}); err != nil {
+				return translate(err, "set budget income")
+			}
+		}
+		for _, line := range m.SetCaps {
+			if err := q.UpsertBudgetLine(ctx, sqlcgen.UpsertBudgetLineParams{
+				BudgetID:   budgetID,
+				CategoryID: uuid(line.CategoryID),
+				CapMinor:   line.Cap.Amount,
+			}); err != nil {
+				return translate(err, "upsert budget line")
+			}
+		}
+		if len(m.ClearCaps) > 0 {
+			ids := make([]pgtype.UUID, len(m.ClearCaps))
+			for i, id := range m.ClearCaps {
+				ids[i] = uuid(id)
+			}
+			if err := q.DeleteBudgetLinesForCategories(ctx, sqlcgen.DeleteBudgetLinesForCategoriesParams{
+				BudgetID:    budgetID,
+				CategoryIds: ids,
+			}); err != nil {
+				return translate(err, "delete budget lines for categories")
+			}
+		}
+		return nil
+	})
+}
+
+// lockMonthForMerge finds and locks the month's row, creating it only when m
+// sets something. found is false when m only clears and the month has no
+// row: there is nothing to clear, and a budget must never appear because
+// someone removed one.
+func lockMonthForMerge(ctx context.Context, q *sqlcgen.Queries, m usecase.BudgetMerge) (id pgtype.UUID, found bool, err error) {
+	household, month := uuid(m.HouseholdID), dateOnly(startOfMonth(m.Month))
+
+	if m.SetIncome != nil || len(m.SetCaps) > 0 {
+		id, err = q.EnsureBudget(ctx, sqlcgen.EnsureBudgetParams{HouseholdID: household, Month: month})
+		if err != nil {
+			return pgtype.UUID{}, false, translate(err, "ensure budget")
+		}
+		return id, true, nil
+	}
+
+	id, err = q.LockBudget(ctx, sqlcgen.LockBudgetParams{HouseholdID: household, Month: month})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return pgtype.UUID{}, false, nil
+	}
+	if err != nil {
+		return pgtype.UUID{}, false, translate(err, "lock budget")
+	}
+	return id, true, nil
+}
+
 // History returns the household's budgets for the closed months walked
 // back `months` from the viewed month, plus the viewed month itself if
 // budgeted -- newest first, with absent months simply missing. See
@@ -168,6 +246,19 @@ func (r *BudgetRepo) History(ctx context.Context, householdID string, month time
 			linesByBudget[row.ID], budgetRolloverStamp{row.RolledOverAt, row.RolloverGoalID, nil}))
 	}
 	return out, nil
+}
+
+// LatestWithCapsBefore reports the latest earlier month with a cap on a live
+// category; see LatestBudgetMonthWithCapsBefore for what counts.
+func (r *BudgetRepo) LatestWithCapsBefore(ctx context.Context, householdID string, month time.Time) (time.Time, error) {
+	found, err := r.q.LatestBudgetMonthWithCapsBefore(ctx, sqlcgen.LatestBudgetMonthWithCapsBeforeParams{
+		HouseholdID: uuid(householdID),
+		Month:       dateOnly(startOfMonth(month)),
+	})
+	if err != nil {
+		return time.Time{}, translate(err, "latest budget month with caps")
+	}
+	return startOfMonth(found.Time), nil
 }
 
 // RollOverToGoal writes a budget month's unspent money into a goal as one
@@ -278,7 +369,7 @@ func currencyOf(budgets []sqlcgen.ListBudgetsInRangeRow, budgetID pgtype.UUID) s
 	return ""
 }
 
-// validateLineCategories refuses an Upsert whose lines include a category
+// validateLineCategories refuses a write whose lines include a category
 // that is not this household's -- unknown, or another household's
 // outright, the case a foreign-key check alone can't catch, since the FK
 // only proves the row exists somewhere. Deduplicating before counting

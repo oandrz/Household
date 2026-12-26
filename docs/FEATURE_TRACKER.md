@@ -13,7 +13,25 @@ needed them to exist (see "Where things stand" below).
 | ⬜ | Not started |
 | 🚫 | Out of scope — three different reasons, and **the row always says which**: marked "· not built" by the design itself; cut outright by the product owner (the audit screen, §9 — the code was deleted); or **deferred past the current release** by the product owner, meaning it is expected back later (the Family calendar, §7). A 🚫 is not a promise that something will never exist — it is a statement that it is not this release's work, and the row says what would bring it back |
 
-**Where things stand:** 161 of 180 features built or partly built — and **five of the 180 are 🚫**, so the honest denominator for this release is 175.
+**Where things stand:** 164 of 183 features built or partly built — and **five of the 183 are 🚫**, so the honest denominator for this release is 178.
+
+> **Recounted 2026-12-25 (Budget as one editable page)**. The Edit budget
+> dialog is gone and its work is done on the page. In Money, "Edit budget
+> (modal)" becomes "Edit the budget on the page" and goes ✅ → 🟡 (not tried
+> on a real phone or with a screen reader), "Saved budgets" becomes
+> "Templates" and stays 🟡 (its five old gaps are closed, two smaller ones are
+> named), and three rows are added, all 🟡 with the gap in the row: suggested
+> caps, sorting uncategorised spending, and creating a category from any
+> picker. Money goes 45/7/8 → 44/11/8. Totals **137/27/14/5 = 183**
+> (25+7+18+9+44+17+0+0+7+10 = 137 built; 2+1+8+2+11+2+0+0+1+0 = 27 partial;
+> 0+1+2+1+8+2+0+0+0+0 = 14 not started; 3+1+1 = 5 out of scope), Built +
+> Partial **164**, denominator **178**. Recounted by script before and after
+> the edit; the first run reproduced the previous table (138/23/14/5 = 180)
+> exactly.
+> *Later the same day the last fixes went in (a new household's empty Budget
+> page, a template wiping an income just typed, keyboard focus, Safari). One of
+> the two gaps in "Templates" is closed; no row changed its mark, so the counts
+> stand.*
 
 > **Recounted 2026-12-20 (saved budgets, and the Budget fixes)**. Two rows
 > the design does not draw are added to Money's Budget table:
@@ -721,7 +739,7 @@ Transactions adds two more under **Categories**: the list and its
 first-use seeding (needed before Budget existed, for the transaction modal's
 own dropdown), and — added by the Budget update — renaming, creating and
 archiving a category, which the design's spec folds into the Edit-budget
-modal rather than a dedicated screen the dc.html mockup never drew. Goals
+modal (gone since 2026-12-25) rather than a dedicated screen the dc.html mockup never drew. Goals
 adds two more of its own, under **Goals** below: contributions — add,
 delete, list by source — and archive/restore, neither of which the design's
 mockup draws beyond the cards and the contributions summary themselves.
@@ -1282,13 +1300,13 @@ above now states Built + Partial **113** of **134**, denominator **129**.
 | Navigation shell | 7 | 1 | 1 | 0 |
 | Household settings | 18 | 8 | 2 | 0 |
 | Overview (home) | 9 | 2 | 1 | 0 |
-| Money | 45 | 7 | 8 | 0 |
+| Money | 44 | 11 | 8 | 0 |
 | Marriage | 17 | 2 | 2 | 0 |
 | Family | 0 | 0 | 0 | 3 |
 | Household extras | 0 | 0 | 0 | 1 |
 | Platform administration | 7 | 1 | 0 | 1 |
 | Automation | 10 | 0 | 0 | 0 |
-| **Total** | **138** | **23** | **14** | **5** |
+| **Total** | **137** | **27** | **14** | **5** |
 
 ---
 
@@ -1392,7 +1410,21 @@ The full checklist is at the end of `docs/LEARNING.md`.
 | Placeholder pages for unbuilt areas | ✅ | None are left. `/` stopped using it when the interim Overview shipped (M2, before Bills); `/money/$` — the last route still pointing at it — was replaced outright by `/money/bills` when Bills shipped (commit `946630e`), not merely joined by a sibling. The component itself is unreferenced today, kept rather than deleted because Family will want it again the moment it grows a route with no page behind it yet (Marriage no longer needs it — task 10 replaced its placeholder with the real `RetrosPage`, not a stand-in). Marriage's and Family's own placeholders were both deleted with their routes in `110ab0a` — a placeholder is honest as the *inside* of a space a household already has, and dishonest as a whole navigation destination offering a page that does not exist |
 | `⌘K` command palette | ⬜ | Shown in the sidebar header; no behaviour behind it |
 | "+ New space" | ✅ | See Household settings below |
-| Mobile-responsive layout | 🟡 | Every existing screen reflows down to 320px, same UI and structure, no redesign: `AppShell`'s sidebar becomes an off-canvas `NavDrawer` (reached through `MobileTopBar`'s hamburger) below `lg` (1024px), restoring the original two-column grid at `lg` and above via `lg:contents`; auth cards, page gutters (`PageContainer`) and modal field pairs (`FieldPair`) reflow at `sm`; full-height boxes (`Modal`, `NavDrawer`, every auth screen) use `dvh` rather than `vh` so iOS Safari's collapsing toolbar cannot hide content under it; interactive controls carry a 44px touch-target floor. Walked at 320/375/414/768/1024/1440 across every authenticated screen, sign-in, sign-up and one modal from each family (`docs/superpowers/plans/2026-08-15-mobile-responsive.md`, Task 10's own width matrix); the walk found one real failure — `BudgetModal`'s category rows overflowed their own dialog box at every width (a native `<dialog>` paints in the top layer, so `document.documentElement`'s check cannot see it; the dialog's own `scrollWidth` vs `clientWidth` can) — and it was fixed in the same task (`min-w-0` on the row's flexible name field, the same unshrinkable-flex-item class already on record for `<select>` and `BudgetStatCards`), not merely logged. Five gaps stayed under the 44px floor, each measured and deliberately left rather than missed: `MembersPanel`'s owner/limited role toggle (24.5px — raising it outgrows the 34px avatar beside it); the 16 `ToggleSwitch` instances across Settings and Money (23px — several sit 6–14px apart, and a larger target would make adjacent switches overlap, worse for hit accuracy than a small one); `BillRow`'s Mark paid/Archive/Restore/Undo controls (16.5px — raising them grows the stacked mobile cluster from ~89px to ~144px against a ~40px left block, and fixing it properly needs a row restructure the spec forbids); `BudgetRolloverCard`'s "Move into goal" link (genuinely inline mid-sentence, so `min-height` does not apply); and `BudgetPage`'s `‹`/`›` month arrows (raised on height only, `h-11` with no `w-11`, because the full square wraps "Edit budget" onto two lines in that row's real state). One structural gap, separate from the floor: `AppShell` leaves `<main>` `inert` if the drawer is open when the viewport is resized past `lg` — hamburger and backdrop are both `lg:hidden` by then, but `<nav>` is a sibling of `<main>`, never inert, and renders normally at `lg` via `lg:contents`, so Escape or any sidebar navigation both clear it; reachable by tablet rotation. Two pre-existing `md:` breakpoints (a third, un-migrated size step) survive in `BudgetStatCards.tsx` and `FinancesPage.tsx`, left alone rather than folded into the two-breakpoint (`sm`/`lg`) convention the rest of the round follows. **Two escapes found and fixed on 2026-09-01, after the round:** the sign-up completion screen (`/sign-up/$token`), built later and never in the round's width matrix, held its auth card at the full desktop 428px inside a 375px phone and scrolled the page sideways — its currency `<select>`'s longest option is that card's wrapper's min-content width, and a grid item's `min-width: auto` floors the track it sits in; fixed with `min-w-0` on all seven auth-card wrappers (the same wrapper is copy-pasted across six files) plus `break-words` where an address or a household name is echoed back, which `min-w-0` alone does not cover. And `BudgetPage`'s month-chip/History/Edit-budget row was 9px over the viewport at 320px and flex-shrunk into two-line labels at 375px; it now wraps. And every icon that was a Unicode character became an inline SVG (`components/icons.tsx`): `⏻` on sign out rendered as an empty button on the product owner's Samsung Fold 7, which has no font covering U+23FB — `☰` and the five `✕` controls were the same bet on the same device and went with it. Re-walked at 320/375/884/1440. **A third escape, found by the product owner on an iPhone on 2026-12-12 and fixed the same day:** tapping any field, "+ Add transaction"'s amount first, zoomed the whole page in and left it zoomed after the dialog closed, so the Transactions list stayed cut off at both edges. iOS Safari does that to any focused field under 16px, and every one of the app's 61 text fields across 11 screens and dialogs measured 12.5–13.5px. One unlayered rule in `index.css` now sets `input`, `select` and `textarea` to 16px below `lg` and on any coarse pointer (an iPad in landscape is 1194px wide); a desktop with a mouse keeps the design's 13.5px. Measured in Chromium emulating an iPhone 13: 61 of 61 under 16px before, 61 of 61 at 16px after, no page wider than the screen either way. Guarded by `iosInputZoomRule.test.ts`, which also refuses `maximum-scale` in the viewport tag. Not yet confirmed on a real iPhone, because no tool here runs WebKit's zoom. The row stays 🟡: the five 44px gaps and the `inert`-on-resize gap above are unchanged |
+| Mobile-responsive layout | 🟡 | Every existing screen reflows down to 320px, same UI and structure, no redesign: `AppShell`'s sidebar becomes an off-canvas `NavDrawer` (reached through `MobileTopBar`'s hamburger) below `lg` (1024px), restoring the original two-column grid at `lg` and above via `lg:contents`; auth cards, page gutters (`PageContainer`) and modal field pairs (`FieldPair`) reflow at `sm`; full-height boxes (`Modal`, `NavDrawer`, every auth screen) use `dvh` rather than `vh` so iOS Safari's collapsing toolbar cannot hide content under it; interactive controls carry a 44px touch-target floor. Walked at 320/375/414/768/1024/1440 across every authenticated screen, sign-in, sign-up and one modal from each family (`docs/superpowers/plans/2026-08-15-mobile-responsive.md`, Task 10's own width matrix); the walk found one real failure — `BudgetModal`'s category rows overflowed their own dialog box at every width (a native `<dialog>` paints in the top layer, so `document.documentElement`'s check cannot see it; the dialog's own `scrollWidth` vs `clientWidth` can) — and it was fixed in the same task (`min-w-0` on the row's flexible name field, the same unshrinkable-flex-item class already on record for `<select>` and `BudgetStatCards`), not merely logged. Five gaps stayed under the 44px floor (four since 2026-12-25), each measured and deliberately left rather than missed: `MembersPanel`'s owner/limited role toggle (24.5px — raising it outgrows the 34px avatar beside it); the 16 `ToggleSwitch` instances across Settings and Money (23px — several sit 6–14px apart, and a larger target would make adjacent switches overlap, worse for hit accuracy than a small one); `BillRow`'s Mark paid/Archive/Restore/Undo controls (16.5px — raising them grows the stacked mobile cluster from ~89px to ~144px against a ~40px left block, and fixing it properly needs a row restructure the spec forbids); `BudgetRolloverCard`'s "Move into goal" link (genuinely inline mid-sentence, so `min-height` does not apply); and `BudgetPage`'s `‹`/`›` month arrows (raised on height only at the time; **a full 44px square since 2026-12-25**, when the Edit budget button they had to share a line with went away). One structural gap, separate from the floor: `AppShell` leaves `<main>` `inert` if the drawer is open when the viewport is resized past `lg` — hamburger and backdrop are both `lg:hidden` by then, but `<nav>` is a sibling of `<main>`, never inert, and renders normally at `lg` via `lg:contents`, so Escape or any sidebar navigation both clear it; reachable by tablet rotation. Two pre-existing `md:` breakpoints (a third, un-migrated size step) survive in `BudgetStatCards.tsx` and `FinancesPage.tsx`, left alone rather than folded into the two-breakpoint (`sm`/`lg`) convention the rest of the round follows. **Two escapes found and fixed on 2026-09-01, after the round:** the sign-up completion screen (`/sign-up/$token`), built later and never in the round's width matrix, held its auth card at the full desktop 428px inside a 375px phone and scrolled the page sideways — its currency `<select>`'s longest option is that card's wrapper's min-content width, and a grid item's `min-width: auto` floors the track it sits in; fixed with `min-w-0` on all seven auth-card wrappers (the same wrapper is copy-pasted across six files) plus `break-words` where an address or a household name is echoed back, which `min-w-0` alone does not cover. And `BudgetPage`'s month-chip/History/Edit-budget row was 9px over the viewport at 320px and flex-shrunk into two-line labels at 375px; it now wraps. And every icon that was a Unicode character became an inline SVG (`components/icons.tsx`): `⏻` on sign out rendered as an empty button on the product owner's Samsung Fold 7, which has no font covering U+23FB — `☰` and the five `✕` controls were the same bet on the same device and went with it. Re-walked at 320/375/884/1440. **A third escape, found by the product owner on an iPhone on 2026-12-12 and fixed the same day:** tapping any field, "+ Add transaction"'s amount first, zoomed the whole page in and left it zoomed after the dialog closed, so the Transactions list stayed cut off at both edges. iOS Safari does that to any focused field under 16px, and every one of the app's 61 text fields across 11 screens and dialogs measured 12.5–13.5px. One unlayered rule in `index.css` now sets `input`, `select` and `textarea` to 16px below `lg` and on any coarse pointer (an iPad in landscape is 1194px wide); a desktop with a mouse keeps the design's 13.5px. Measured in Chromium emulating an iPhone 13: 61 of 61 under 16px before, 61 of 61 at 16px after, no page wider than the screen either way. Guarded by `iosInputZoomRule.test.ts`, which also refuses `maximum-scale` in the viewport tag. Not yet confirmed on a real iPhone, because no tool here runs WebKit's zoom. The row stays 🟡: the four remaining 44px gaps and the `inert`-on-resize gap above are unchanged |
+
+**A known fault in nine dialogs: a late save can close the wrong one.**
+Someone presses Save, closes the dialog before the answer comes, and opens it
+again, perhaps for another record. When the first save answers, it closes the
+dialog that is now open and what was typed there is gone. It affects
+`BillModal`, `GoalModal`, `HoldingModal`, `MarkPaidModal`, `TransactionModal`,
+`ProposeAgreementModal`, `RetroModal`, `VisionModal` and `NewSectionModal`.
+The last is the worst: its late answer opens the Propose dialog even when
+nothing was reopened. The cause is `await save(); onClose()`, which runs after
+the dialog has gone. `mutate(…, { onSuccess: onClose })` does not. Found
+2026-12-25 while fixing the same fault in Templates. Reproduced in a test only
+for `HoldingModal` (the test was not kept); the other eight are from reading the
+code. None is fixed. This is a note and not a row
+because it is a fault in features that already have rows, not a feature.
 
 ## 3 · Household settings
 
@@ -1423,7 +1455,7 @@ The full checklist is at the end of `docs/LEARNING.md`.
 | Notifications — monthly retro reminder | 🟡 | Same gap as the two rows above: stored and editable, never sent. Retros itself is built now (section 6), so this row has something real to remind a household of — the gap is only that nothing in this codebase runs on a clock |
 | Notifications — weekly family digest | 🟡 | Same gap: stored and editable, never sent |
 | Retention pruning (scheduled, and `adminctl prune` by hand) | ✅ | No UI. Since 2026-10-14 the API prunes itself once a day on every box, Telegram or not: `RetentionService` deletes `signups`, `telegram_link_requests` and `magic_links` that were used or lapsed more than 30 days ago, `login_attempts` older than 30 days, and invites nobody accepted that lapsed more than 30 days ago. Since 2026-10-16 it also deletes API tokens and sessions revoked or expired more than 30 days ago, except each person's most recently used session in a household, which the admin directory's "last active" reads. Accepted invites and `admin_audit_log` are kept. `cmd/adminctl prune --older-than=<days>` is the same service by hand, and anything under seven days is refused so a prune can never clear a live lockout. The unknown-address failure count is indexed (`login_attempts_email_at_idx`), and every failure list reads at most the newest ten. Checked on a built image with Telegram off: the start-up prune removed each old row and kept the recent, live, pending and accepted ones |
-| Per-household limits on stored data (no mockup) | ✅ | 2026-10-16, [ADR 13](adr/0013-per-household-limits-on-stored-data.md). What one household can store is capped: 3,000 transactions in a month and 100,000 in total; 200 each of accounts, categories, goals, bills, holdings, spaces and agreement sections, archived ones included; 200 saved budgets (since 2026-12-20), which are deleted rather than archived, so deleting one frees its place; 20,000 each of goal contributions, bill payments, holding buys and sells, valuations, income, retro actions and agreement proposals; 30 members, 20 pending invites, 20 active API tokens. Names are limited to 80 characters, a transaction description to 200, notes to 500, a holding unit to 20, each also held by a database `CHECK`. Budgets can be saved from January 2000 to two years ahead. A reached cap answers `409 LIMIT_REACHED` naming the thing and the number (the month, for the monthly cap), which every create form already shows; text inputs stop at their limit; the Telegram bot explains both instead of saying "try again". A keyed retry whose first attempt landed is still answered "already saved" at the cap. The checks run in the services, after every route guard, through the `HouseholdUsage` port. Tests: the domain numbers, each count against Postgres, each service at and one below its cap, `TestEveryCappedTextFieldAnswers422NotA500` over 28 field-and-route rows (the saved-budget name on POST, PUT and PATCH since 2026-12-21), `TestTheCapNeverAnswersBeforeTheGuards`, and the bot replies. Walked 2026-10-17 in a browser: at 200 accounts the account form shows "This household has reached Hearth's limit of 200 accounts. Archived accounts count towards it."; at 3,000 September transactions the transaction form shows "September 2026 already has 3,000 transactions, the most Hearth keeps for one month."; at 20 pending invites the invite form names that limit; the description box stops at 200 characters; and a normal session (every page, a transaction, a goal contribution, a bill payment) shows no limit message and no console error. **Not covered:** many households each within their own caps; the disk alarm in `deploy/PROVISION.md` §12 watches for that |
+| Per-household limits on stored data (no mockup) | ✅ | 2026-10-16, [ADR 13](adr/0013-per-household-limits-on-stored-data.md). What one household can store is capped: 3,000 transactions in a month and 100,000 in total; 200 each of accounts, categories, goals, bills, holdings, spaces and agreement sections, archived ones included; 200 budget templates (since 2026-12-20, then called saved budgets), which are deleted rather than archived, so deleting one frees its place; 20,000 each of goal contributions, bill payments, holding buys and sells, valuations, income, retro actions and agreement proposals; 30 members, 20 pending invites, 20 active API tokens. Names are limited to 80 characters, a transaction description to 200, notes to 500, a holding unit to 20, each also held by a database `CHECK`. Budgets can be saved from January 2000 to two years ahead. A reached cap answers `409 LIMIT_REACHED` naming the thing and the number (the month, for the monthly cap), which every create form already shows; text inputs stop at their limit; the Telegram bot explains both instead of saying "try again". A keyed retry whose first attempt landed is still answered "already saved" at the cap. The checks run in the services, after every route guard, through the `HouseholdUsage` port. Tests: the domain numbers, each count against Postgres, each service at and one below its cap, `TestEveryCappedTextFieldAnswers422NotA500` over 28 field-and-route rows (the saved-budget name on POST, PUT and PATCH since 2026-12-21), `TestTheCapNeverAnswersBeforeTheGuards`, and the bot replies. Walked 2026-10-17 in a browser: at 200 accounts the account form shows "This household has reached Hearth's limit of 200 accounts. Archived accounts count towards it."; at 3,000 September transactions the transaction form shows "September 2026 already has 3,000 transactions, the most Hearth keeps for one month."; at 20 pending invites the invite form names that limit; the description box stops at 200 characters; and a normal session (every page, a transaction, a goal contribution, a bill payment) shows no limit message and no console error. **Not covered:** many households each within their own caps; the disk alarm in `deploy/PROVISION.md` §12 watches for that |
 | Per-household request limits and time limits (no mockup) | ✅ | 2026-10-17, [ADR 14](adr/0014-per-household-request-limits-and-time-limits.md). Each household has a request allowance of 60, refilling at 10 a second, with at most 4 requests running at once and up to 56 more waiting their turn for up to 5 s; beyond that the API answers `429 RATE_LIMITED`, "This household is sending too many requests. Wait a few seconds and try again.", with `Retry-After`. The app shows that sentence, on its loading screen too. It runs right after the session check on every signed-in route, so `401` still comes first and `429` before every other guard. Every request has a 15-second deadline (`503 TIMEOUT`, "Hearth took too long to answer. Try again in a moment."), every query on the request pool 5 seconds, Go's write 20 s and nginx's wait 30 s, innermost first. nginx reuses up to 16 connections to the API, dropping idle ones at 60 s before Go's 90 s. The daily prune and `adminctl` run on their own 2-connection pool with 60 s per query. `hearthctl transaction import` sends 5 rows a second and waits out a `429`, resending the same keyed row. Tests: the limiter (refill, the line, a caller who leaves, the idle sweep, a clock stepping back, overlap under a barrier), `TestEverySignedInRouteIsHouseholdLimited` over 102 routes, `401` before `429` before `403`, the limits checked against the home screen's 11 calls and the pool, the timeout chain and the idle pairing read from `web/nginx.conf`, real-Postgres statement timeouts, and the import's pacing and retries. **Not covered:** many households at once, which the sign-up limits bound |
 | Connected accounts | ⬜ | Belongs with Money. Note that automatic bank sync is not available to an app like this — see Money below |
 
@@ -1445,7 +1477,7 @@ the designed Overview rather than being replaced.
 | Feature | State |
 |---|---|
 | Net worth card | ✅ — the figure, the not-computable case, and the month-to-date change badge, by reusing Finances' own card. The design's own Overview tile (`design/Household Dashboard.dc.html:305`) draws exactly three stacked lines — label, figure, change — and nothing else, in every iteration of the file; the only "Assets & liabilities" block anywhere in the design is a separate sibling card on the Finances page, which this product already builds as its own row below. There is no version of the Overview tile that was ever meant to carry a breakdown, so there is no gap left to name here |
-| July budget card — percentage used | 🟡 — percentage used plus the two figures behind it, and a "Set a budget" link when the household has never budgeted. No sparkline. Owner-only: `GET /budgets/{month}` is `requireCapability(money)` **and** `requireOwner` |
+| July budget card — percentage used | 🟡 — percentage used plus the two figures behind it, and "No caps set yet" with a "Set a budget" link for a month with no caps, even when an income is typed. When every cap is 0 it shows the two figures without a percentage. No sparkline. Owner-only: `GET /budgets/{month}` is `requireCapability(money)` **and** `requireOwner` |
 | Next bill card | ✅ — the next-due bill's name, amount and due date (or the overdue/autopay state in its place), reading `useBills`, the same hook and cache entry `/money/bills` itself uses |
 | Goals on track card | ✅ — the real `X of Y on track` figure and the next dated goal beneath it, reading `useGoals`, the same hook and cache entry `/money/goals` itself uses. A household whose every live goal is achieved reads "All goals reached": an achieved goal is counted in neither `datedCount` nor `noDateCount` and is never `nextGoal`, so all three clauses were null at once and the card painted its heading over blank space (`docs/LEARNING.md`, the zero-render pattern) |
 | Next retro card with carried-over actions | ✅ — shows the current month's retro (draft or finished), or the startable month as a prompt, plus its OPEN action count beneath. `GET /retros` carries both `actionCount` (the total) and `openActionCount` per row; the card reads the latter, the design's own "carried-over actions" figure. Shipped 🟡 first (Task 15, reading the total instead, which overstated outstanding work on a fully-ticked retro) — closed end to end (SQL subquery through the zod schema), leaving `RetroHistoryList`'s own "K actions, ticked or not" row reading the total it is supposed to |
@@ -1467,7 +1499,8 @@ on Family.
 
 Two rows above have no mockup of their own. The **setup checklist** has four
 steps: create your household, add an account, set a budget for the current
-month, and invite your partner. It is built from data the page already
+month (done once the month has at least one cap; an income alone is not a
+budget), and invite your partner. It is built from data the page already
 fetches. It disappears at four of four, so an established household is not
 shown a permanent chore list, and it never renders for a limited member, who
 can do none of it. The partner step arrived with the partner-invite lobby's
@@ -1514,7 +1547,7 @@ code *and* a walk confirming it. All five Money features are now walked.
 | Custom account types | ⬜ |
 | A ceiling on every amount a person enters (no mockup) | 🟡 — `domain.MaxAmountMinor` (1e14 minor units: S$1 trillion, Rp 1 trillion) and `domain.CheckAmountWithinLimit`. Every write path refuses more with 422 `AMOUNT_TOO_LARGE`: transactions (amount and amount received), account opening balance, bills (create, edit, mark paid), budget caps and expected income, goals (target, planned monthly, starting balance, contribution), holding events, prices and income; the web forms, `POST /transactions`, `hearthctl` CSV import and Telegram `/spend` all reach it. Walked in a real browser 2026-10-01. Built because one expense of int64 max was accepted and every money page of that household then answered 500 (QA ISSUE-001). **One gap closed 2026-10-01, two remain.** *Closed:* a holding's quantity × unit price could overflow with both figures inside the ceiling (100,000 units priced at S$1 trillion each); the price was stored, `POST …/valuations` answered 500 and `GET /holdings` answered 500 from then on. Now every write to a holding's events or prices is checked **before it is stored**, under the holding's row lock: the most the holding ever held × every recorded price (native and household-currency) must stay within `MaxAmountMinor`, or the write is refused with 422 `HOLDING_VALUE_TOO_LARGE` and nothing is written (`domain.CheckHoldingValueWithinLimit`, `HoldingService`'s `holdingRule`, `HoldingValuationRepository.UpsertWithFold`; design `docs/superpowers/specs/2026-10-01-hearth-holding-value-limit-design.md`). It is deliberately strict: it refuses some pairs no read multiplies (a large quantity sold long before a high price was recorded). Both orders walked in a real browser 2026-10-01 (quantity then price, price then quantity, and deleting a sale). *Still open, both named in the comment at the constant or in LEARNING:* (1) A row stored before either rule existed still breaks reads, and a holding already past the limit refuses every write except the repair (delete the purchase, or re-enter that day's price lower). Nothing here repairs old rows and **production has not been checked for one**: the read-only audit SQL in that design must return zero rows before this is deployed. The database CHECK constraints for the per-amount ceiling wait on that audit and are not built. (2) The ceiling is per amount: tens of thousands of rows at the ceiling in one account still overflow its balance, and the read then fails rather than showing a clamped total. |
 | Refuse a future-dated transaction, bill payment or goal contribution (no mockup) | ✅ — built 2026-10-01 (product-owner decision 2 of `docs/superpowers/specs/2026-10-01-hearth-household-calendar-design.md`, point 6 of [ADR 12](adr/0012-one-calendar-per-household.md); closes the date half of QA ISSUE-013). A recorded fact may not be dated after the household's today; a plan may. `TransactionService.Create`/`CreateOrReplay`/`Update`, `BillService.MarkPaid` and `GoalService.AddContribution` each take the household's today and answer `422 INVALID_DATE`, "That date is in the future.", the answer holdings already gave (one error, `domain.ErrDateInFuture`, one helper, `usecase/fact_date.go`). Every channel goes through those services: the browser, `hearthctl add` and its CSV import, and Telegram, whose row is dated today by the server. Existing rows stay; an edit is checked only when it changes the stored day, so a row dated after today can still have its description corrected. Plans are untouched: a bill's next due date, a goal's target month, a budget month. The forms have no rule of their own and show the server's sentence. Walked in a real browser: each of the three refused dated tomorrow with nothing written, saved dated today, and followed the household's zone rather than the browser's when the zone was moved a day behind. **Not walked:** the real `hearthctl` binary against a running stack; the token path it uses is pinned by a Go test |
-| Warning in Settings before a primary-currency change strands every account | ⬜ |
+| Warning in Settings before a primary-currency change strands every account | ⬜ *(budget caps have one since 2026-12-25: "Budget caps keep their numbers. Check them after changing currency."; accounts still have none)* |
 
 **Cashflow — is the household leaving money over?** Six rows the design does
 not draw, from `docs/superpowers/specs/2026-10-25-hearth-cashflow-design.md`.
@@ -1702,78 +1735,100 @@ right but isn't.
 |---|---|
 | Category list, seeded on first use | ✅ |
 | Rename, create and archive a category | ✅ |
+| Create a category from any picker (no mockup — see below) | 🟡 *(not tried on a real phone or with a screen reader)* |
 
 **The list, the seeding, and editing are all built.** The starter set of
-thirteen categories (`domain.StarterCategories()`) is created the first time
-a household's own list is read — by `GET /api/v1/categories` or the
-transaction modal's dropdown — not at household creation, so provisioning a
-new household stays untouched by a feature it does not need. Renaming,
-creating and archiving a category happens inline in the Edit-budget modal
-(`BudgetModal.tsx`, Task 14) rather than a separate "Edit categories" screen —
-the design's own spec (not the original dc.html mockup) folds those controls
-into the same modal a household is already capping categories in, which is
-why this feature adds a row the design's mockup itself has no dedicated
-screen for.
+thirteen categories (`domain.StarterCategories()`) is created the first time a
+household's list is read **or a category is created**, whichever comes first,
+and not when the household is made. Renaming, creating, archiving and restoring
+happen in the rows of the Budget page, for expense and income categories alike.
+There is no separate "Edit categories" screen. A name already in use is refused
+whatever its capitals, archived and income categories included.
+
+**A new category can also be made where one is needed (2026-12-25).** The
+category field in the transaction form, the bill form and "Sort these" is one
+that filters as you type (`CategoryPicker.tsx`). Text that matches nothing
+offers "Create …"; the name of an archived category offers "Restore …". While
+the list is open a line above it says "Type a new name to add a category.",
+because testers who only opened the list did not find this. The
+new category is real at once, even if the form is then cancelled. A form will
+not save while the field holds text that names no category, so nothing is
+quietly saved as uncategorised. Before this, a household looking for its own
+category in the transaction form had to know to go to Budget, open Edit budget
+and look at the end of a dropdown.
 
 **Budget**
 
 | Feature | State |
 |---|---|
 | Envelope per category with pace | ✅ |
-| Empty state with Family-of-four, 50/30/20 and import templates | ✅ |
+| Start a month with no caps: copy an earlier month, use the usual spending, or a template | ✅ |
 | Spending by person | ✅ |
 | Unattributed row on Spending by person (no mockup — see below) | ✅ |
 | Uncategorised row on the category list (no mockup — see below) | ✅ |
-| Edit budget (modal) | ✅ |
+| Edit the budget on the page: caps, income and categories, saved as you go (replaces the design's modal) | 🟡 *(not tried in Firefox, in desktop Safari, on a real phone or with a screen reader; walked in Chromium at phone and desktop widths, and in part in WebKit, Safari's engine, at 320px)* |
+| Suggested caps from what the household usually spends (no mockup — see below) | 🟡 *(in Safari, Tab skips "Use it" unless the Mac is set to tab to buttons, so someone using only the keyboard goes past it)* |
+| Sort uncategorised spending, from the Uncategorised row (no mockup — see below) | 🟡 *(three known gaps: when two people sort the same expense the later choice wins, and neither is told; closing the dialog while a new category is still being created leaves that expense uncategorised; a save refused after the dialog was closed is not announced)* |
 | Budget history (modal) | 🟡 *(Export CSV deferred — `apiFetch`'s JSON-only contract, transactions decision 7)* |
 | Roll unspent into savings | 🟡 *(the manual move ships; the design's automatic month-end toggle does not)* |
-| Saved budgets — name a budget and reuse it for any month (no mockup — see below) | 🟡 *(five known gaps: a rename refused after Cancel brings its "name taken" message back; a delete answered 404 leaves the row on screen; an empty month says nothing when the saved-budget list fails to load; at 200 saved budgets "Replace?" can never be reached; a card's category count and total include lines on archived categories, which loading drops)* |
+| Templates — save a month's caps under a name and use them for any month; called "Saved budgets" until 2026-12-25 (no mockup — see below) | 🟡 *(the five gaps this row used to name are closed; a smaller one is left: a save refused after the dialog was closed is not announced)* |
 
-**A household can create, edit and review a budget end to end now.** The
-four stat cards (Budgeted, Spent, Remaining, Daily pace), the per-category
-caps grid with the over state, and Spending by person all render live from
-`GET /budgets/{month}` — `BudgetPage.tsx` and its own card components, backed
-by `useBudget`. The empty state (`budget: null`) renders the design's real
-"No budget set for &lt;Month&gt; yet" panel, both templates and the
-conditional "Import last month" card, with every template's caps computed for
-real (`budgetTemplates.ts`: exact name mapping onto the household's live
-categories, `missing` for anything unmatched, the 50/30/20 proportional split
-with its 20%-headroom flooring, computed live as income is typed). Clicking a
-template, or "Create your first budget", opens the real Edit-budget modal
-(`BudgetModal.tsx`) rather than a stub: three cards (expected income,
-Allocated, Left to allocate — the last two hidden as a pair while income is
-blank), one editable row per capped category (rename, cap, ✕ to drop the cap,
-archive), and "+ Add a category" (an existing uncapped category, or a brand
-new one). Save runs every queued category create/rename/archive first, in
-order, through their own endpoints, then issues one `PUT` with the full line
-set; a failure anywhere in that sequence keeps the modal open with the error
-inline and never fires the remaining calls, including the `PUT`. A 409 name
-collision names the taken name (the server's own message doesn't carry it,
-so the modal composes it from the name it just attempted); a name that
-belongs to an *archived* category offers restore instead of silently 409ing
-on `categories_household_id_name_key` (the gotcha Task 13's review flagged).
-**Two fixes from the 2026-12-17 persona test landed on 2026-12-20.** Below
-`sm` (640px) each row is two lines, the name across the full width and the
-cap, Archive and ✕ underneath, because at 320px the name field had shrunk
-to about 24px and a tester typed caps into name fields; measured 2026-12-20,
-the narrowest name field is 238px at 320px and 278px at 360px, and the
-dialog never scrolls sideways at 320, 360, 375 or 1440. And a refused cap or
-income now says what is wrong: not a number, below zero ("A cap can't be
-negative. Check "Groceries"."), or above the ceiling ("The most a cap can be
-is S$1,000,000,000,000.00."). The message sits directly under the bad
-field, which gets a red outline, `aria-invalid` and the cursor
-(`budgetModalValidation.ts`).
-Task 15 closed a real gap Task 14 left behind: there was no way to *open* the
-Edit-budget modal for a month that already had one, only from the empty
-state's templates — a household could create a budget but never change it
-again through the UI. The header's own "Edit budget" button
-(`openEditBudget` in `BudgetPage.tsx`) now normalises the month's existing
-`budget.expectedIncomeMinor`/`lines` into the same prefill shape a template
-produces, exactly as `BudgetModal.tsx`'s own header comment anticipated this
-task would. Task 15 also shipped Budget history: a "History" button next to
+**The Budget page is the editor (2026-12-25).** Until then this area was marked
+✅ while its owner said "I can't create my own budget" and "I can't add my own
+category": both could be done, but only inside the Edit budget dialog, and a
+new category only through the last choice of a dropdown there. The dialog is
+gone, and with it the "Edit budget" and "Import last month" buttons.
+
+- **Every expense category is a row and its cap is typed in the row.** Enter
+  saves it and moves to the next cap; leaving the field saves it; Escape puts
+  the old value back. Blank means "no cap" and `0` means "spend nothing here".
+  A refused number keeps what was typed and says what is wrong under the field.
+- **A new household finds its rows there.** The twelve starter categories are
+  created by the first thing that needs them, and that can be this page: until
+  2026-12-25 a household that pressed "Set a budget" straight after sign-up
+  found no rows at all.
+- **Expected income is typed at the top**, with "Left to budget" beside it, or
+  how far the caps go over the income.
+- **"+ New category" adds a row** and puts the cursor in its cap. The ⋯ menu
+  renames or archives. Archived and income categories sit in two closed
+  sections at the bottom.
+- **Nothing typed is lost on the way out.** Changing month or leaving the page
+  saves first. If a number cannot be saved the page says so, and asks "Leave
+  this page?" when the person was going somewhere else. A save the server does
+  not answer is given up after 30 seconds and says so, so it cannot hold up the
+  rest.
+- **The month is in the address** (`/money/budget?month=2027-01`), so Back, a
+  reload and a shared link all work.
+- **A month no budget can be set for says so as it opens** (before January
+  2000, or more than two years ahead). Its amounts are grey and cannot be typed
+  in, and Copy, "Use my usual spending", "Use it" and Templates are not
+  offered. What was spent still shows, and categories can still be managed.
+
+Two owners editing different caps at the same time both keep theirs, because
+each save names only what changed. How it works is in
+`docs/SYSTEM_DESIGN.md` §5, "Budget — typing a cap on the page". The four stat
+cards (Budgeted, Spent, Remaining, Daily pace) show once a month has a cap, and
+Spending by person is unchanged.
+
+**A month with no caps offers three ways to start.** "Copy October" copies the
+latest earlier month that has caps, however long ago; "Use my usual spending"
+takes every suggestion; "Templates" opens the templates. Each is one press.
+**A new month is never filled by itself**: the product owner decided that in
+July and again on 2026-12-24. Copy and "Use my usual spending" only fill what
+is still blank.
+
+**Suggested caps have no mockup.** Under a row with no cap, and under a cap
+being edited, the page says "You usually spend about S$75.00." with "Use it". The figure is the average of the
+last three full months, leaving out months where nothing at all was logged,
+rounded up to a whole dollar. Nothing is stored until it is pressed.
+
+**Sorting uncategorised spending has no mockup either.** The Uncategorised row
+has "Sort these". It lists that month's expenses with no category; picking one
+saves it and the row goes.
+
+**Budget history:** a "History" button next to
 the ‹ › picker opens `BudgetHistoryModal.tsx`, fetching `GET
-/budgets/history?months=6` only while open (`useBudgetHistory.ts`, gated the
-same way `useBudget.ts`'s own prevMonth query is). Three summary cards (avg
+/budgets/history?months=6` only while open (`useBudgetHistory.ts`). Three summary cards (avg
 monthly spend, avg saved/month, months under budget) are computed over
 **closed, budgeted** months only — the current month (still "so far") and any
 closed month with every cap removed are excluded from all three, not
@@ -1827,58 +1882,42 @@ reason as Unattributed (2026-12-20).** An expense saved with no category
 counted in Spent and in no category row, so on the seed household the rows
 came to S$5,193.50 under a Spent of S$5,194.50. `BudgetService` now tallies
 that spend on its own, `GET /budgets/{month}` carries it as
-`uncategorisedSpentMinor`, and the page draws a last "Uncategorised" row
-whenever it is above zero: the amount spent, no cap, no bar, never "over",
-and not part of Budgeted. The frontend never works the figure out itself.
+`uncategorisedSpentMinor`, and the page draws a last "Uncategorised" row: the
+amount spent, no cap, no bar, never "over", and not part of Budgeted. **Since
+2026-12-25 the row shows while any expense has no category**
+(`uncategorisedCount`), not while the amount is above zero: an expense in a
+currency with no exchange rate adds nothing to the amount and still needs
+sorting. The frontend never works the figure out itself.
 Walked 2026-12-20 on September 2026: the rows plus "Uncategorised S$1.00"
 add up to Spent. See `docs/LEARNING.md`, "the same defect, a second time,
 on the Categories card".
 
-**Saved budgets have no mockup: the product owner asked for them on
-2026-12-20** (`docs/superpowers/specs/2026-12-20-saved-budgets-and-budget-fixes-design.md`).
-A household names a budget ("Normal month") and reuses it for any month,
-not only the month after. *Making one:* Edit budget's "Save as a named
-budget…" saves the dialog's current income and caps under a name, and does
-**not** save the month; that stays "Save budget"'s job. It is greyed out,
-with "Save budget first, so these category changes are kept.", while a new
-category, rename, archive or restore is waiting, because until then the
-saved budget would have nothing to point at; a change to caps or income
-alone never greys it out (the product owner's choice). Caps on archived
-categories are left out. A name already in use, ignoring case, asks
-"Replace the saved budget '…'?". *Using one:* an empty month lists the
-saved budgets as cards after the built-in templates, newest first, each
-with its category count and total; Edit budget on any month has a "Load a
-saved budget" picker, which asks "Replace this month's caps with '…'?" when
-the dialog's rows have changed. Either way the dialog fills and nothing is
-written until "Save budget". A line whose category was archived since the
-budget was saved is not loaded; it is listed under "Archived since this was
-saved" with an "Add" that restores the category. *Managing them:* a "Saved
-budgets" header button, shown on an empty month too (where History and
-Edit budget stay hidden), opens a dialog to rename or delete each one;
-delete asks first and is permanent. **Each month keeps its own copy:**
-loading a saved budget copies its numbers, so changing or deleting the
-saved budget never changes a month or History. Owner-only, the same as
-budgets: five routes under `/budget-presets` behind money + owner, writes
-behind CSRF, 200 per household (ADR 13). Walked 2026-12-20 at 360px and
-1440px: saved September as "Normal month" without changing September,
-used it on an empty December, changed one cap and saved December, renamed
-it, deleted it, and December and History were unchanged; at 320px the
-header (month, History, Saved budgets, Edit budget) wraps to two lines and
-does not scroll sideways. **The row is 🟡 for five known gaps:** a
-rename refused by the server *after* the person pressed Cancel puts the
-"name taken" message back under the closed row; a delete answered 404
-(someone else deleted it first) says so but leaves the row on screen until
-the list is next loaded; if the saved-budget list fails to load, an empty
-month shows the built-in cards only, with no message (the Saved budgets
-dialog does say it failed); at the cap of 200 saved budgets, saving under
-a name that already exists answers "limit of 200 saved budgets" and never
-asks "Replace the saved budget …?", because creating checks the cap before
-it looks at the name, so the person must delete one before they can update
-one; and a saved-budget card's category count and total count every stored
-line, including lines on categories archived since it was saved, which
-loading then drops (the dialog lists those under "Archived since this was
-saved", so the card reads more than the dialog loads). No `hearthctl` subcommand: `hearthctl api`
-reaches the routes (`docs/CLI.md`).
+**Templates have no mockup: the product owner asked for them on
+2026-12-20** (`docs/superpowers/specs/2026-12-20-saved-budgets-and-budget-fixes-design.md`),
+under the name "saved budgets". Since 2026-12-25 a person sees one word,
+Templates, for these and for the two built-in ones (Family of four, 50 / 30 /
+20). The code and the tables still say "budget preset". *Making one:*
+Templates, then "Save January as a template…", stores the month's income and
+caps under a name; caps on archived categories are left out. A name already in
+use, whatever its capitals, asks "Replace 'Normal month'?". *Using one:* "Use"
+shows every cap and how many it replaces, and sends nothing; "Use for January
+2027" saves exactly what is shown. A category the household lacks or has
+archived is listed with "Add" or "Restore". A template with no income keeps the
+month's income. *Managing them:* rename, or delete, which asks first and is
+permanent. **Each month keeps its own copy,** so changing or deleting a
+template never changes a month or History. Owner-only, the same as budgets:
+five routes under `/budget-presets` behind money + owner, writes behind CSRF,
+200 per household (ADR 13). No `hearthctl` subcommand: `hearthctl api` reaches
+the routes (`docs/CLI.md`).
+
+**The five gaps this row named are closed, each checked in the code.** A
+rename refused after Cancel no longer brings its message back
+(`RenameTemplateForm` holds its own error and goes with the form). A delete
+answered 404 says so and the row goes. A list that fails to load says so with
+"Try again". Saving under a name in use asks "Replace?" at 200 templates too:
+Save waits for the list, because only the list can say the name is taken when
+the household is at the limit. The count and total on a card leave out archived
+categories.
 
 **Goals**
 
@@ -2310,7 +2349,7 @@ the design drew it. Decision and shape in
 | Household access list — every member's tokens and chats (no mockup) | ✅ | Not in the design at all: previously an owner could not answer "who and what can get into our household right now?" without a terminal, and could not see a partner's token or chat at all. New route `GET /api/v1/household/access`, **browser session only** (`requireCookieSession` — a leaked API token must never be able to enumerate every member's token prefixes and chat usernames). The handler reads the caller's role and picks the scope itself: an **owner** gets `AccessListService.ForHousehold` (every member's tokens and chats); a **limited member** gets `ForMember` (their own only) — the frontend never decides this. `telegramEnabled` is true only when a bot is configured **and** the household's `telegram_sign_in` flag is on; false hides the Linked chats group and withholds chat data entirely. `AccessPanel.tsx` renders both groups plus a one-line pointer to the pending-invites list already in Members (not repeated here, spec decision 2). Spec: `docs/superpowers/specs/2026-09-23-hearth-household-access-list-design.md`. **Walked 2026-09-23 — 14 of 14**, in real Chromium with owner, partner and limited-member sessions: `docs/superpowers/plans/2026-09-23-hearth-household-access-list-m3-verification.md` |
 | Telegram chat commands — `/spend`, `/income`, `/balance`, `/recent`, `/help` | ✅ | [ADR 8](adr/0008-authorisation-at-each-channels-inbound-edge.md), spec `docs/superpowers/specs/2026-09-08-hearth-telegram-commands-design.md`. A fixed grammar with quoted names; amounts parsed in the account's currency with integer arithmetic (`domain.ParseAmount`, JPY 0 places, BHD 3); account defaults to the household's only cash account or is refused with the list; categories offered by kind; dated today, paid by the sender; the update id is the idempotency key so Telegram's redelivery replays. The guard — owner **and** money, chat resolved to a membership first — is the adapter's `Commander`, the channel's edge, not a service. Nineteen tests across domain, usecase and adapter, including the poller dispatching only with `WithCommands`. **Walked live on 2026-09-08** against a development bot (`@HearthOinkDevBot`) once the owner created one — the shared production token had made the dev poller lose every update to the other consumer (`terminated by other getUpdates request`). The owner sent `/balance`, `/spend 4.50 coffee` and `/recent` from their already-linked chat; the ledger holds `expense 450 coffee` with idempotency key `telegram-update-172668165`. Not walked by hand: the unlinked-chat refusal and the limited-member refusal (both need a second Telegram account; covered by adapter tests) |
 | Telegram free text — "spent 84.50 on groceries", read by a language model, written on `/yes` | ✅ | Stage 5b of the same spec. `usecase.IntentParser` port; `adapter/anthropic` implements it with `claude-opus-5` at effort low, one strict `log_transaction` tool, the household's names in the prompt, and a fail-closed read (no tool call, a refusal, or an unknown kind is "none"). **Never a write on its own**: the Commander shows the reading back and holds it five minutes; `/yes` writes it keyed by the sentence's update id, `/no` discards, a stale or second `/yes` writes nothing. The guard runs before the parser, so a stranger's sentence never reaches the API. Off unless `ANTHROPIC_API_KEY` is set — the bot says "commands only". Tested against a fake Messages API that pins the request shape, plus the confirm flow end to end with mutations for "write before /yes" and "/yes after expiry". **Now OpenRouter only:** an open-weight model through `adapter/openrouter` (plain `net/http`, forced tool call, `OPENROUTER_API_KEY` + up to three `OPENROUTER_MODEL` ids tried in order), with prompt, schema and the fail-closed reader in `adapter/intent`; every parser call capped at 30 s by the Commander. Built first on Claude; the owner's first call was refused for lack of credits, they chose free models, and the Claude adapter was removed (04c4da9 holds it). **Walked live on 2026-09-08** from the owner's chat on `@HearthOinkDevBot` with the three-model free list: "spent 12.30 on lunch" read back and written on `/yes` — the ledger holds `expense 1230 lunch` keyed `telegram-update-172668172`, once; "hello there" answered "could not read that as an expense or income" and wrote nothing. Two earlier attempts failed on a single model's `429` and on a four-id list (OpenRouter caps it at three), both now refused or routed around at boot. **Known, accepted:** no per-chat ceiling on parser calls for an authorised owner yet (a stranger's or limited member's sentence never reaches the API, and is not even answered); on free models that costs nothing, so it waits for a paid one |
-| Daily digest — the bot speaks first: bills due within three days, budget lines past 80% | ✅ | Stage 6, spec `docs/superpowers/specs/2026-09-08-hearth-nudges-design.md`, [ADR 9](adr/0009-scheduled-work-runs-inside-the-api.md). Rules, not a model; one message per linked owner-with-Money per household per day; autopay bills excluded; nothing to say means no message. At-most-once by a claimed `nudge_deliveries` row (migration `00017`), released on a failed send. Scheduler in-process on a 15-minute tick; `NUDGES_AT` + `NUDGES_TIMEZONE`, both or neither, refused without Telegram. The recipients query is ADR 8's outbound half (owner **and** Money). **Walked live 2026-09-08**: a bill due in two days, `nudge sent` in the log (Telegram accepted the send), one ledger row, and a restart that sent nothing; the rendered message and a live `/nudges off` → `on` are still to be seen by the owner. **Known gap:** one time zone for the whole install; the column belongs on `households` when a second zone signs up |
+| Daily digest — the bot speaks first: bills due within three days, budget lines past 80% | ✅ | Stage 6, spec `docs/superpowers/specs/2026-09-08-hearth-nudges-design.md`, [ADR 9](adr/0009-scheduled-work-runs-inside-the-api.md). Rules, not a model; one message per linked owner-with-Money per household per day; autopay bills excluded; nothing to say means no message. At-most-once by a claimed `nudge_deliveries` row (migration `00017`), released on a failed send. Scheduler in-process on a 15-minute tick; `NUDGES_AT` + `NUDGES_TIMEZONE`, both or neither, refused without Telegram. The recipients query is ADR 8's outbound half (owner **and** Money). **Walked live 2026-09-08**: a bill due in two days, `nudge sent` in the log (Telegram accepted the send), one ledger row, and a restart that sent nothing; the rendered message and a live `/nudges off` → `on` are still to be seen by the owner. **Known gaps:** one time zone for the whole install; the column belongs on `households` when a second zone signs up. And it says nothing about spending against a cap of 0, although the Budget page shows that as over: there is no percentage of 0 to be past 80% of |
 | `/nudges on\|off` — stop or resume the digest for this chat | ✅ | Same guard as `/spend`; stored on `telegram_accounts.nudges_enabled` (per phone, not per household). Says "not configured on this install" when the digest is off rather than saving a choice nothing reads. Tested: the toggle, usage on anything else, a limited member never reaches it; the postgres recipients test proves an opted-out owner is skipped |
 
 ## Suggested order

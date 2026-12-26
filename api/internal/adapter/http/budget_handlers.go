@@ -11,7 +11,7 @@ import (
 	"github.com/andreasoentoro/hearth/api/internal/usecase"
 )
 
-// maxBudgetRequestBodyBytes replaces maxRequestBodyBytes for PUT
+// maxBudgetRequestBodyBytes replaces maxRequestBodyBytes for PUT and PATCH
 // /budgets/{month} and the saved-budget writes: each can carry a line for
 // every category the household has, a list that is unbounded elsewhere in
 // this codebase (see decodeJSONBodyLimit in errors.go). 16 KiB holds several
@@ -30,9 +30,9 @@ const (
 	maxHistoryMonths     = 24
 )
 
-// budgetLineDTO is both the wire shape of one PUT line and one GET line --
-// {categoryId, capMinor} reads and writes identically, so one type serves
-// both directions rather than two structs that would drift apart.
+// budgetLineDTO is the wire shape of one PUT line, one PATCH cap and one GET
+// line -- {categoryId, capMinor} reads and writes identically, so one type
+// serves every direction rather than several structs that would drift apart.
 type budgetLineDTO struct {
 	CategoryID string `json:"categoryId"`
 	CapMinor   int64  `json:"capMinor"`
@@ -51,8 +51,11 @@ type budgetCategoryDTO struct {
 	Name       string `json:"name"`
 	Archived   bool   `json:"archived"`
 	CapMinor   int64  `json:"capMinor"`
-	SpentMinor int64  `json:"spentMinor"`
-	Over       bool   `json:"over"`
+	// HasCap tells a cap of 0 ("spend nothing") from no cap at all; both
+	// have capMinor 0.
+	HasCap     bool  `json:"hasCap"`
+	SpentMinor int64 `json:"spentMinor"`
+	Over       bool  `json:"over"`
 }
 
 type budgetPersonDTO struct {
@@ -89,10 +92,23 @@ type budgetMonthResponse struct {
 	ExcludedNoRate int `json:"excludedNoRate"`
 	OverCount      int `json:"overCount"`
 
+	// Editable is false for a month no budget can be set for. The page then
+	// says so before anything is typed, and does not repeat the limit itself.
+	Editable bool `json:"editable"`
+
+	// CopyableMonth is "YYYY-MM" of an earlier month whose caps could be
+	// copied here, or null. It is an offer only: the GET stores no caps.
+	CopyableMonth *string `json:"copyableMonth"`
+
 	// UncategorisedSpentMinor is the expense spend saved with no category:
 	// the categories' spentMinor plus this equals spentMinor. 0 when there
 	// is none, never omitted.
 	UncategorisedSpentMinor int64 `json:"uncategorisedSpentMinor"`
+
+	// UncategorisedCount is how many expenses have no category, including
+	// those with no exchange rate, which uncategorisedSpentMinor cannot
+	// show. The Budget screen offers to sort them while it is above 0.
+	UncategorisedCount int `json:"uncategorisedCount"`
 
 	// RolledOverAt and RolloverGoalID tell the Budget screen a month was
 	// already rolled over, without a second request: both nil until POST
@@ -136,6 +152,16 @@ type saveBudgetRequest struct {
 	Lines               []budgetLineDTO `json:"lines"`
 }
 
+// mergeBudgetRequest is PATCH's body. It names only what changes: a field
+// left out, or null, leaves that part of the month alone. That is why
+// removing something has a field of its own -- null could not mean both.
+type mergeBudgetRequest struct {
+	ExpectedIncomeMinor *int64          `json:"expectedIncomeMinor"`
+	ClearExpectedIncome bool            `json:"clearExpectedIncome"`
+	Caps                []budgetLineDTO `json:"caps"`
+	ClearCaps           []string        `json:"clearCaps"`
+}
+
 // rolloverBudgetRequest is POST .../rollover's whole body: which goal
 // receives the month's unspent money. Every refusal (month open, nothing
 // unspent, archived/wrong-currency goal, already rolled over) is
@@ -172,6 +198,42 @@ func handleGetBudgetMonth(deps Deps) http.HandlerFunc {
 	}
 }
 
+// budgetSuggestionDTO is one offered cap. Offered only: the page decides
+// whether to save it.
+type budgetSuggestionDTO struct {
+	CategoryID string `json:"categoryId"`
+	CapMinor   int64  `json:"capMinor"`
+}
+
+type budgetSuggestionsResponse struct {
+	Suggestions []budgetSuggestionDTO `json:"suggestions"`
+}
+
+// handleBudgetSuggestions answers what the household usually spends per
+// category, for the page to offer beside a category with no cap. It reads and
+// stores nothing.
+func handleBudgetSuggestions(deps Deps) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		scope, _ := RequestScope(r)
+		month, ok := parseBudgetMonth(w, r)
+		if !ok {
+			return
+		}
+
+		suggestions, err := deps.Budgets.Suggestions(r.Context(), scope.HouseholdID, month, scope.Today)
+		if err != nil {
+			MapDomainError(w, r, err)
+			return
+		}
+		// Built with make so an empty answer encodes as [] and not null.
+		out := budgetSuggestionsResponse{Suggestions: make([]budgetSuggestionDTO, 0, len(suggestions))}
+		for _, s := range suggestions {
+			out.Suggestions = append(out.Suggestions, budgetSuggestionDTO{CategoryID: s.CategoryID, CapMinor: s.Cap.Amount})
+		}
+		WriteJSON(w, http.StatusOK, out)
+	}
+}
+
 // handlePutBudgetMonth saves a whole month's budget (full replace) and
 // answers with what was actually stored -- the same shape
 // writeTransaction/writeAccount use, except Save's own return value
@@ -201,6 +263,41 @@ func handlePutBudgetMonth(deps Deps) http.HandlerFunc {
 			return
 		}
 		WriteJSON(w, http.StatusOK, putBudgetResponse{Budget: toBudgetDTO(budget)})
+	}
+}
+
+// handlePatchBudgetMonth changes only what the request names and answers with
+// the same body as GET, so the page can redraw from the reply: one new cap
+// moves the totals as well as its own row.
+func handlePatchBudgetMonth(deps Deps) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		scope, _ := RequestScope(r)
+		month, ok := parseBudgetMonth(w, r)
+		if !ok {
+			return
+		}
+
+		var req mergeBudgetRequest
+		if !decodeJSONBodyLimit(w, r, &req, maxBudgetRequestBodyBytes) {
+			return
+		}
+
+		caps := make([]usecase.BudgetLineInput, 0, len(req.Caps))
+		for _, c := range req.Caps {
+			caps = append(caps, usecase.BudgetLineInput{CategoryID: c.CategoryID, CapMinor: c.CapMinor})
+		}
+
+		view, err := deps.Budgets.Merge(r.Context(), scope.HouseholdID, month, usecase.BudgetMergeInput{
+			ExpectedIncomeMinor: req.ExpectedIncomeMinor,
+			ClearExpectedIncome: req.ClearExpectedIncome,
+			Caps:                caps,
+			ClearCaps:           req.ClearCaps,
+		}, scope.Today)
+		if err != nil {
+			MapDomainError(w, r, err)
+			return
+		}
+		WriteJSON(w, http.StatusOK, toBudgetMonthResponse(view))
 	}
 }
 
@@ -303,14 +400,20 @@ func toBudgetMonthResponse(view usecase.BudgetMonthView) budgetMonthResponse {
 		ByPerson:            make([]budgetPersonDTO, 0, len(view.ByPerson)),
 		ExcludedNoRate:      len(view.ExcludedNoRate),
 		OverCount:           view.OverCount,
+		Editable:            view.Editable,
 		RolledOverAt:        view.RolledOverAt,
 		RolloverAmountMinor: view.RolloverAmountMinor,
 
 		UncategorisedSpentMinor: view.UncategorisedSpent.Amount,
+		UncategorisedCount:      view.UncategorisedCount,
 	}
 	if view.Budget != nil {
 		dto := toBudgetDTO(*view.Budget)
 		out.Budget = &dto
+	}
+	if view.CopyableMonth != nil {
+		month := view.CopyableMonth.Format(monthLayout)
+		out.CopyableMonth = &month
 	}
 	if view.RolloverGoalID != "" {
 		id := view.RolloverGoalID
@@ -322,6 +425,7 @@ func toBudgetMonthResponse(view usecase.BudgetMonthView) budgetMonthResponse {
 			Name:       c.CategoryName,
 			Archived:   c.Archived,
 			CapMinor:   c.Cap.Amount,
+			HasCap:     c.HasCap,
 			SpentMinor: c.Spent.Amount,
 			Over:       c.Over,
 		})

@@ -1,5 +1,5 @@
 -- CountCategoriesInHousehold answers how many of the given category ids
--- actually belong to this household. BudgetRepo.Upsert compares this against
+-- actually belong to this household. BudgetRepo compares this against
 -- the number of distinct ids it asked about, inside the same transaction as
 -- the write, and refuses on a mismatch -- the categories table's own FK only
 -- proves a category exists somewhere, never that it is this household's.
@@ -62,6 +62,33 @@ DELETE FROM budget_lines WHERE budget_id = $1;
 -- name: InsertBudgetLine :exec
 INSERT INTO budget_lines (budget_id, category_id, cap_minor) VALUES ($1, $2, $3);
 
+-- EnsureBudget returns the month's row, creating it when there is none, and
+-- holds its lock until the transaction ends. The update of updated_at is
+-- what does both for a row that already exists: DO NOTHING would return no
+-- row and lock nothing. It never names expected_income_minor, so a merge
+-- that only sets a cap cannot blank the income.
+-- name: EnsureBudget :one
+INSERT INTO budgets (household_id, month) VALUES ($1, $2)
+ON CONFLICT (household_id, month) DO UPDATE SET updated_at = now()
+RETURNING id;
+
+-- LockBudget is EnsureBudget for a merge that only clears: the same lock,
+-- but no row is created when the month has none.
+-- name: LockBudget :one
+SELECT id FROM budgets WHERE household_id = $1 AND month = $2 FOR UPDATE;
+
+-- SetBudgetIncome writes the expected income alone; NULL clears it.
+-- name: SetBudgetIncome :exec
+UPDATE budgets SET expected_income_minor = $2, updated_at = now() WHERE id = $1;
+
+-- name: UpsertBudgetLine :exec
+INSERT INTO budget_lines (budget_id, category_id, cap_minor) VALUES ($1, $2, $3)
+ON CONFLICT (budget_id, category_id) DO UPDATE SET cap_minor = EXCLUDED.cap_minor;
+
+-- name: DeleteBudgetLinesForCategories :exec
+DELETE FROM budget_lines
+WHERE budget_id = $1 AND category_id = ANY(sqlc.arg(category_ids)::uuid[]);
+
 -- ListBudgetsInRange returns the household's budgeted months between
 -- from_month and month inclusive, newest first. It filters rows that
 -- already exist rather than generating one per month, so an unbudgeted
@@ -81,6 +108,21 @@ ORDER BY b.month DESC;
 SELECT budget_id, category_id, cap_minor FROM budget_lines
 WHERE budget_id = ANY(sqlc.arg(budget_ids)::uuid[])
 ORDER BY budget_id, category_id;
+
+-- LatestBudgetMonthWithCapsBefore finds the month "Copy from" can offer: the
+-- latest month before the one asked about that holds a cap on a category
+-- still in use. The join to categories is what skips a month whose only caps
+-- are on archived categories -- copying those would write lines the owner
+-- can no longer see. A month with only an expected income has no lines and
+-- is absent from the join.
+-- name: LatestBudgetMonthWithCapsBefore :one
+SELECT b.month
+FROM budgets b
+JOIN budget_lines l ON l.budget_id = b.id
+JOIN categories c ON c.id = l.category_id AND c.archived_at IS NULL
+WHERE b.household_id = $1 AND b.month < $2
+ORDER BY b.month DESC
+LIMIT 1;
 
 -- StampBudgetRollover sets a budget month's rollover stamp, but only if not
 -- already stamped: "AND rolled_over_at IS NULL" is what stops two

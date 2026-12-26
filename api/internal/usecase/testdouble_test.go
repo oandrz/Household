@@ -2418,6 +2418,10 @@ type fakeBudgetRepo struct {
 	// than pre-validating. nil means "accept anything," the default.
 	knownCategoryIDs map[string]bool
 
+	// latestWithCapsErr, when set, is what LatestWithCapsBefore answers, for
+	// a test about a read that breaks.
+	latestWithCapsErr error
+
 	// rolledOver holds, per household-month key, the goal id a month's
 	// unspent money was rolled into. domain.Budget also carries
 	// RolledOverAt/RolloverGoalID, so this map is not the only place that
@@ -2516,6 +2520,45 @@ func (r *fakeBudgetRepo) Upsert(_ context.Context, b domain.Budget) (domain.Budg
 	return b, nil
 }
 
+// Merge changes only what m names, and creates the month's row only when m
+// sets something, as the port requires of the real repository.
+func (r *fakeBudgetRepo) Merge(ctx context.Context, m usecase.BudgetMerge) error {
+	b, err := r.Get(ctx, m.HouseholdID, m.Month)
+	if errors.Is(err, domain.ErrNotFound) {
+		if m.SetIncome == nil && len(m.SetCaps) == 0 {
+			return nil
+		}
+		b = domain.Budget{HouseholdID: m.HouseholdID, Month: m.Month}
+	} else if err != nil {
+		return err
+	}
+
+	if m.SetIncome != nil {
+		b.ExpectedIncome = m.SetIncome
+	}
+	if m.ClearIncome {
+		b.ExpectedIncome = nil
+	}
+
+	replaced := make(map[string]bool, len(m.SetCaps)+len(m.ClearCaps))
+	for _, line := range m.SetCaps {
+		replaced[line.CategoryID] = true
+	}
+	for _, id := range m.ClearCaps {
+		replaced[id] = true
+	}
+	lines := make([]domain.BudgetLine, 0, len(b.Lines)+len(m.SetCaps))
+	for _, line := range b.Lines {
+		if !replaced[line.CategoryID] {
+			lines = append(lines, line)
+		}
+	}
+	b.Lines = append(lines, m.SetCaps...)
+
+	_, err = r.Upsert(ctx, b)
+	return err
+}
+
 // History walks backward from the viewed month, including it only if
 // budgeted, then the `months` closed months before it -- skipping any month
 // with no row rather than zero-filling it, exactly as the port requires.
@@ -2533,6 +2576,23 @@ func (r *fakeBudgetRepo) History(_ context.Context, householdID string, month ti
 		}
 	}
 	return out, nil
+}
+
+// LatestWithCapsBefore walks back from the month before `month` to the
+// earliest month a budget could exist, returning the first that holds a line.
+// It does not know which categories are archived: leaving those out is the real
+// query's job, tested against Postgres.
+func (r *fakeBudgetRepo) LatestWithCapsBefore(_ context.Context, householdID string, month time.Time) (time.Time, error) {
+	if r.latestWithCapsErr != nil {
+		return time.Time{}, r.latestWithCapsErr
+	}
+	viewed := time.Date(month.Year(), month.Month(), 1, 0, 0, 0, 0, time.UTC)
+	for m := viewed.AddDate(0, -1, 0); m.Year() >= 2000; m = m.AddDate(0, -1, 0) {
+		if len(r.budgets[budgetKey(householdID, m)].Lines) > 0 {
+			return m, nil
+		}
+	}
+	return time.Time{}, domain.ErrNotFound
 }
 
 // RollOverToGoal mirrors the real one-transaction write: stamp the month
@@ -3022,12 +3082,27 @@ func (f *fakeTransactionRepo) MonthTotals(_ context.Context, householdID string,
 // fakeCategoryLookup answers the two questions validation asks, and nothing
 // else -- the narrow port it stands in for.
 type fakeCategoryLookup struct {
-	kinds map[string]domain.CategoryKind // category id -> kind, for one household
+	kinds    map[string]domain.CategoryKind // category id -> kind, for one household
+	archived map[string]bool                // category ids archived since they were made
 }
 
+// BelongsToHousehold answers false for an archived category, as the Postgres
+// adapter does: it means "a category somebody may choose now", not "a
+// category that exists". Kind still answers for an archived one.
 func (f *fakeCategoryLookup) BelongsToHousehold(_ context.Context, _, categoryID string) (bool, error) {
 	_, ok := f.kinds[categoryID]
-	return ok, nil
+	return ok && !f.archived[categoryID], nil
+}
+
+// archive marks categories archived, the way the Budget page's one-click
+// archive does after records already use them.
+func (f *fakeCategoryLookup) archive(ids ...string) {
+	if f.archived == nil {
+		f.archived = map[string]bool{}
+	}
+	for _, id := range ids {
+		f.archived[id] = true
+	}
 }
 
 func (f *fakeCategoryLookup) Kind(_ context.Context, _, categoryID string) (domain.CategoryKind, error) {

@@ -1,11 +1,16 @@
 package httpadapter_test
 
 import (
+	"context"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/andreasoentoro/hearth/api/internal/domain"
 )
 
 // --- Budget month, save and history routes ---------------------------------
@@ -94,6 +99,30 @@ func (env *testEnv) mustCreateExpense(t *testing.T, session, csrf *http.Cookie, 
 	}
 }
 
+// mustArchiveCategory archives categoryID through the API, the way the Budget
+// page's one-click archive does.
+func (env *testEnv) mustArchiveCategory(t *testing.T, session, csrf *http.Cookie, categoryID string) {
+	t.Helper()
+	rec := env.authed(t, http.MethodPost, "/api/v1/categories/"+categoryID+"/archive", nil, session, csrf)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("archive category: status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+}
+
+// mustCreateArchivedExpenseCategory makes a new expense category and archives
+// it at once: a category nobody uses yet, which must still be refused as a
+// choice.
+func (env *testEnv) mustCreateArchivedExpenseCategory(t *testing.T, session, csrf *http.Cookie, name string) string {
+	t.Helper()
+	rec := env.authed(t, http.MethodPost, "/api/v1/categories", map[string]any{"name": name}, session, csrf)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create category: status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	id := decodeCategoryBody(t, rec).Category.ID
+	env.mustArchiveCategory(t, session, csrf, id)
+	return id
+}
+
 // mustPutBudget PUTs body to path and fails the test if the save itself did
 // not succeed.
 func (env *testEnv) mustPutBudget(t *testing.T, session, csrf *http.Cookie, path string, body map[string]any) {
@@ -105,15 +134,15 @@ func (env *testEnv) mustPutBudget(t *testing.T, session, csrf *http.Cookie, path
 }
 
 // TestBudgetRoutesRequireMoneyAndOwner applies
-// TestTransactionRoutesRequireMoneyAndOwner's shape to the three budget
-// routes: reads and the write sit behind CapMoney AND requireOwner, same as
+// TestTransactionRoutesRequireMoneyAndOwner's shape to the budget
+// routes: reads and writes sit behind CapMoney AND requireOwner, same as
 // transactions and categories -- a half-redacted Budget screen would be as
 // broken as a half-redacted ledger (router.go's txn-group comment).
 //
 // wantOwner pins the exact status an owner receives, not merely "not
 // 401/403": a route wired with a nil deps.Budgets would pass both guards
-// and panic into a 500, which a looser check would miss. PUT's owner case
-// is a bare, bodyless PUT that fails to decode -- 400 INVALID_BODY --
+// and panic into a 500, which a looser check would miss. PUT's and PATCH's
+// owner cases are bare, bodyless requests that fail to decode -- 400 INVALID_BODY --
 // proof the guards passed without needing a valid payload (the round-trip
 // tests below cover that).
 func TestBudgetRoutesRequireMoneyAndOwner(t *testing.T) {
@@ -126,7 +155,9 @@ func TestBudgetRoutesRequireMoneyAndOwner(t *testing.T) {
 	}{
 		{http.MethodGet, month, http.StatusOK},
 		{http.MethodGet, "/api/v1/budgets/history", http.StatusOK},
+		{http.MethodGet, month + "/suggestions", http.StatusOK},
 		{http.MethodPut, month, http.StatusBadRequest},
+		{http.MethodPatch, month, http.StatusBadRequest},
 		// A bare POST fails at the same decodeJSONBody step the bare PUT above
 		// does, proving the guards passed and the route is wired -- no real
 		// goalId or closed month needed (the dedicated rollover tests below
@@ -163,8 +194,8 @@ func TestBudgetRoutesRequireMoneyAndOwner(t *testing.T) {
 }
 
 // TestBudgetWriteRouteRequiresCSRF mirrors
-// TestTransactionWriteRoutesRequireCSRF for both mutating budget routes --
-// PUT and POST .../rollover, which joins PUT's CSRF group (router.go). No
+// TestTransactionWriteRoutesRequireCSRF for the mutating budget routes --
+// PUT, PATCH and POST .../rollover, one CSRF group in router.go. No
 // token, and a token that doesn't match the cookie, must both refuse with
 // CSRF_INVALID specifically, not merely the 403 that requireOwner above it
 // would also produce.
@@ -175,6 +206,7 @@ func TestBudgetWriteRouteRequiresCSRF(t *testing.T) {
 
 	routes := []struct{ method, path string }{
 		{http.MethodPut, path},
+		{http.MethodPatch, path},
 		{http.MethodPost, path + "/rollover"},
 	}
 
@@ -201,8 +233,8 @@ func TestBudgetWriteRouteRequiresCSRF(t *testing.T) {
 // TestBudgetMalformedMonthIs400 pins the INVALID_MONTH/400 shape --
 // deliberately different from the 422 the transactions month filter answers
 // for the same case (transaction_handlers.go's parseTransactionFilter). GET,
-// PUT and POST .../rollover all parse {month} through the same
-// parseBudgetMonth helper, so all three must answer identically; it runs
+// PUT, PATCH and POST .../rollover all parse {month} through the same
+// parseBudgetMonth helper, so all must answer identically; it runs
 // before decodeJSONBody, so the rollover case needs no valid goalId here.
 func TestBudgetMalformedMonthIs400(t *testing.T) {
 	env := newTestEnv(t)
@@ -212,6 +244,10 @@ func TestBudgetMalformedMonthIs400(t *testing.T) {
 	assertErrorResponse(t, rec, http.StatusBadRequest, "INVALID_MONTH")
 
 	rec = env.authed(t, http.MethodPut, "/api/v1/budgets/2026-7", map[string]any{"lines": []any{}}, session, csrf)
+	assertErrorResponse(t, rec, http.StatusBadRequest, "INVALID_MONTH")
+
+	rec = env.authed(t, http.MethodPatch, "/api/v1/budgets/2026-7",
+		map[string]any{"clearExpectedIncome": true}, session, csrf)
 	assertErrorResponse(t, rec, http.StatusBadRequest, "INVALID_MONTH")
 
 	rec = env.authed(t, http.MethodPost, "/api/v1/budgets/2026-7/rollover",
@@ -321,6 +357,82 @@ func TestBudgetMonthReportsUncategorisedSpend(t *testing.T) {
 	}
 }
 
+// TestBudgetMonthSaysWhetherItCanBeChanged: a pointer, so that a field missing
+// from the body is not read as false. The months are two either side of the
+// limit, so the test cannot fail at midnight on the last day of a month.
+func TestBudgetMonthSaysWhetherItCanBeChanged(t *testing.T) {
+	env := newTestEnv(t)
+	session, _ := env.signIn(t, env.ownerEmail, env.ownerPassword)
+	now := time.Now().UTC()
+	thisMonth := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
+
+	for _, c := range []struct {
+		month time.Time
+		want  bool
+	}{
+		{thisMonth.AddDate(0, domain.BudgetMonthsAhead-2, 0), true},
+		{thisMonth.AddDate(0, domain.BudgetMonthsAhead+2, 0), false},
+		{time.Date(1999, 12, 1, 0, 0, 0, 0, time.UTC), false},
+	} {
+		rec := env.authedGet(t, monthPath(c.month), session)
+		var body struct {
+			Editable *bool `json:"editable"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+			t.Fatalf("%s: decode: %v (body = %s)", monthPath(c.month), err, rec.Body.String())
+		}
+		if body.Editable == nil || *body.Editable != c.want {
+			t.Errorf("%s: editable = %v, want %t (body = %s)", monthPath(c.month), body.Editable, c.want, rec.Body.String())
+		}
+	}
+}
+
+// TestBudgetMonthCountsAnUncategorisedExpenseWithNoRate: the test env's rate
+// provider knows SGD and IDR only, so a USD expense adds nothing to
+// uncategorisedSpentMinor. uncategorisedCount is how the screen still learns
+// of it, from both routes that answer with the whole month.
+func TestBudgetMonthCountsAnUncategorisedExpenseWithNoRate(t *testing.T) {
+	env := newTestEnv(t)
+	session, csrf := env.signIn(t, env.ownerEmail, env.ownerPassword)
+	today := time.Now().UTC()
+
+	check := func(when string, rec *httptest.ResponseRecorder, wantCount int) {
+		t.Helper()
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s: status = %d, want 200 (body = %s)", when, rec.Code, rec.Body.String())
+		}
+		var body struct {
+			UncategorisedCount      *int  `json:"uncategorisedCount"`
+			UncategorisedSpentMinor int64 `json:"uncategorisedSpentMinor"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+			t.Fatalf("%s: decode: %v (body = %s)", when, err, rec.Body.String())
+		}
+		if body.UncategorisedCount == nil {
+			t.Fatalf("%s: uncategorisedCount missing from the body: %s", when, rec.Body.String())
+		}
+		if *body.UncategorisedCount != wantCount || body.UncategorisedSpentMinor != 0 {
+			t.Fatalf("%s: uncategorisedCount = %d, uncategorisedSpentMinor = %d; want %d and 0",
+				when, *body.UncategorisedCount, body.UncategorisedSpentMinor, wantCount)
+		}
+	}
+
+	check("before", env.authedGet(t, monthPath(today), session), 0)
+
+	usdAccount := env.mustCreateAccountWithCurrency(t, session, csrf, "USD")
+	rec := env.authed(t, http.MethodPost, "/api/v1/transactions", map[string]any{
+		"kind": "expense", "occurredOn": today.Format("2006-01-02"), "description": "Hotel",
+		"fromAccountId": usdAccount, "amountMinor": 12050,
+	}, session, csrf)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create expense: status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+
+	check("GET", env.authedGet(t, monthPath(today), session), 1)
+	check("PATCH", env.authed(t, http.MethodPatch, monthPath(today),
+		map[string]any{"expectedIncomeMinor": 500_000}, session, csrf), 1)
+}
+
 // budgetBody is the shared decode shape for both GET and PUT budget
 // responses -- toBudgetDTO in budget_handlers.go produces the same
 // "budget": {...} shape from either endpoint, so one struct reads both.
@@ -341,6 +453,46 @@ func decodeBudgetBody(t *testing.T, rec *httptest.ResponseRecorder) budgetBody {
 		t.Fatalf("decode budget body: %v (body = %s)", err, rec.Body.String())
 	}
 	return body
+}
+
+// TestBudgetSuggestionsOfferLastMonthsSpendAndStoreNothing: spending last
+// month gives this month a suggestion in the documented wire shape, and
+// asking for it writes no budget. A month before this one gets [] and never
+// null.
+func TestBudgetSuggestionsOfferLastMonthsSpendAndStoreNothing(t *testing.T) {
+	env := newTestEnv(t)
+	session, csrf := env.signIn(t, env.ownerEmail, env.ownerPassword)
+	categoryID, _ := env.firstExpenseCategory(t, session)
+	accountID := env.mustCreateAccountID(t, session, csrf)
+	thisMonth := time.Now().UTC()
+	lastMonth := time.Date(thisMonth.Year(), thisMonth.Month(), 1, 0, 0, 0, 0, time.UTC).AddDate(0, -1, 0)
+	env.mustCreateExpense(t, session, csrf, lastMonth.Format("2006-01-02"), categoryID, accountID, 7_450)
+
+	rec := env.authedGet(t, monthPath(thisMonth)+"/suggestions", session)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	var got struct {
+		Suggestions []struct {
+			CategoryID string `json:"categoryId"`
+			CapMinor   int64  `json:"capMinor"`
+		} `json:"suggestions"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatalf("decode: %v (body = %s)", err, rec.Body.String())
+	}
+	if len(got.Suggestions) != 1 || got.Suggestions[0].CategoryID != categoryID || got.Suggestions[0].CapMinor != 7_500 {
+		t.Fatalf("suggestions = %+v, want one: %s at 7500", got.Suggestions, categoryID)
+	}
+
+	if month := decodeBudgetBody(t, env.authedGet(t, monthPath(thisMonth), session)); len(month.Budget.Lines) != 0 {
+		t.Fatalf("budget = %+v after asking for suggestions, want none stored", month.Budget)
+	}
+
+	rec = env.authedGet(t, monthPath(lastMonth)+"/suggestions", session)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"suggestions":[]`) {
+		t.Fatalf("past month: status = %d, body = %s, want an empty list, not null", rec.Code, rec.Body.String())
+	}
 }
 
 // TestBudgetPutRoundTripsThroughGet pins "PUT round-trips": a save's own
@@ -1047,7 +1199,7 @@ func listHasCategory(t *testing.T, env *testEnv, session *http.Cookie, path, cat
 }
 
 // TestCategoryCreateRenameRoundTrip pins the create-then-rename case:
-// Create trims the name and always answers CategoryExpense, and Rename
+// Create trims the name and, with no kind sent, answers CategoryExpense, and Rename
 // changes the name on the same row without disturbing its id or kind.
 func TestCategoryCreateRenameRoundTrip(t *testing.T) {
 	env := newTestEnv(t)
@@ -1083,6 +1235,52 @@ func TestCategoryCreateRenameRoundTrip(t *testing.T) {
 	}
 }
 
+// TestCategoryCreateTakesAKindAndRefusesAnUnknownOne pins the wire rule: an
+// absent kind means expense, "income" is honoured, and anything else is
+// a 422 rather than a silent default.
+func TestCategoryCreateTakesAKindAndRefusesAnUnknownOne(t *testing.T) {
+	env := newTestEnv(t)
+	session, csrf := env.signIn(t, env.ownerEmail, env.ownerPassword)
+
+	for _, tc := range []struct {
+		name string
+		body map[string]any
+		want string
+	}{
+		{"Kind omitted", map[string]any{"name": "Kind omitted"}, "expense"},
+		{"Kind income", map[string]any{"name": "Kind income", "kind": "income"}, "income"},
+		{"Kind expense", map[string]any{"name": "Kind expense", "kind": "expense"}, "expense"},
+	} {
+		rec := env.authed(t, http.MethodPost, "/api/v1/categories", tc.body, session, csrf)
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("create %q: status = %d, body = %s", tc.name, rec.Code, rec.Body.String())
+		}
+		if got := decodeCategoryBody(t, rec).Category.Kind; got != tc.want {
+			t.Fatalf("create %q: kind = %q, want %q", tc.name, got, tc.want)
+		}
+	}
+
+	rec := env.authed(t, http.MethodPost, "/api/v1/categories",
+		map[string]any{"name": "Kind spending", "kind": "spending"}, session, csrf)
+	refused := assertErrorResponse(t, rec, http.StatusUnprocessableEntity, "INVALID_CATEGORY")
+	// Someone creating a category has no transaction in hand.
+	if got, want := refused.Error.Message, "A category's kind must be expense or income."; got != want {
+		t.Fatalf("unknown kind: message = %q, want %q", got, want)
+	}
+}
+
+// TestCategoryCreateDifferingOnlyInCapitalsIs409 pins the same collision at
+// the wire, against a starter-set name.
+func TestCategoryCreateDifferingOnlyInCapitalsIs409(t *testing.T) {
+	env := newTestEnv(t)
+	session, csrf := env.signIn(t, env.ownerEmail, env.ownerPassword)
+	_, existingName := env.firstExpenseCategory(t, session)
+
+	rec := env.authed(t, http.MethodPost, "/api/v1/categories",
+		map[string]any{"name": strings.ToUpper(existingName)}, session, csrf)
+	assertErrorResponse(t, rec, http.StatusConflict, "CATEGORY_NAME_TAKEN")
+}
+
 // TestCategoryCreateRenameDuplicateNameIs409 pins "duplicate
 // name -> 409 CATEGORY_NAME_TAKEN" for both routes that can collide:
 // Create against an existing starter-set name, and Rename onto another
@@ -1111,7 +1309,7 @@ func TestCategoryCreateRenameDuplicateNameIs409(t *testing.T) {
 // TestCategoryArchiveOmitsFromListRestoreUndoes pins
 // "archive->list omits/includes correctly; restore undoes": the
 // default list (the modal's dropdown) stops offering an archived category,
-// ?includeArchived=true (Budget's "Edit categories" screen) keeps showing
+// ?includeArchived=true (the Budget page's list) keeps showing
 // it with archived: true, and Restore puts it back in the default list.
 func TestCategoryArchiveOmitsFromListRestoreUndoes(t *testing.T) {
 	env := newTestEnv(t)
@@ -1181,4 +1379,186 @@ func TestCategoryRenameUnknownIDIsNotFound(t *testing.T) {
 	rec := env.authed(t, http.MethodPatch, "/api/v1/categories/"+zeroUUID,
 		map[string]any{"name": "Anything"}, session, csrf)
 	assertErrorResponse(t, rec, http.StatusNotFound, "NOT_FOUND")
+}
+
+// TestANewHouseholdsFirstMonthHasTheStarterCategories: Overview reads the
+// month before any page reads /categories. The month must already have the
+// categories a cap can be typed for, and still start no budget.
+func TestANewHouseholdsFirstMonthHasTheStarterCategories(t *testing.T) {
+	env := newTestEnv(t)
+	session, _ := env.signIn(t, env.ownerEmail, env.ownerPassword)
+
+	rec := env.authedGet(t, monthPath(time.Now().UTC()), session)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	var body struct {
+		Budget     any `json:"budget"`
+		Categories []struct {
+			Name   string `json:"name"`
+			HasCap bool   `json:"hasCap"`
+		} `json:"categories"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if len(body.Categories) != 12 || body.Categories[0].Name != "Groceries" || body.Categories[0].HasCap {
+		t.Fatalf("categories = %+v, want the 12 starter expenses, Groceries first, with no caps", body.Categories)
+	}
+	if body.Budget != nil {
+		t.Fatalf("budget = %v, want null", body.Budget)
+	}
+	var budgets int
+	if err := env.db.Pool().QueryRow(context.Background(), `SELECT count(*) FROM budgets`).Scan(&budgets); err != nil {
+		t.Fatalf("count budgets: %v", err)
+	}
+	if budgets != 0 {
+		t.Fatalf("budgets rows = %d, want 0: a read must store no budget", budgets)
+	}
+}
+
+// TestReadingABudgetMonthStoresNothing: opening a month, past, current or
+// future, never writes a budget. The owner copies caps by pressing a button,
+// so the read only names the month that could be copied.
+func TestReadingABudgetMonthStoresNothing(t *testing.T) {
+	env := newTestEnv(t)
+	session, csrf := env.signIn(t, env.ownerEmail, env.ownerPassword)
+	categoryID, _ := env.firstExpenseCategory(t, session)
+
+	thisMonth := time.Date(time.Now().UTC().Year(), time.Now().UTC().Month(), 1, 0, 0, 0, 0, time.UTC)
+	budgeted := thisMonth.AddDate(0, -1, 0)
+	env.mustPutBudget(t, session, csrf, monthPath(budgeted), map[string]any{
+		"lines": []map[string]any{{"categoryId": categoryID, "capMinor": 80_000}},
+	})
+
+	countBudgets := func() int {
+		t.Helper()
+		var n int
+		if err := env.db.Pool().QueryRow(context.Background(), `SELECT count(*) FROM budgets`).Scan(&n); err != nil {
+			t.Fatalf("count budgets: %v", err)
+		}
+		return n
+	}
+	before := countBudgets()
+
+	cases := []struct {
+		name       string
+		month      time.Time
+		wantCopyOf string // "" = null
+	}{
+		{"current month", thisMonth, budgeted.Format("2006-01")},
+		{"next month", thisMonth.AddDate(0, 1, 0), budgeted.Format("2006-01")},
+		{"past unbudgeted month", budgeted.AddDate(0, -3, 0), ""},
+	}
+	for _, c := range cases {
+		rec := env.authedGet(t, monthPath(c.month), session)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s: status = %d, body = %s", c.name, rec.Code, rec.Body.String())
+		}
+		var body struct {
+			Budget        any     `json:"budget"`
+			CopyableMonth *string `json:"copyableMonth"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+			t.Fatalf("%s: decode: %v", c.name, err)
+		}
+		if body.Budget != nil {
+			t.Fatalf("%s: budget = %v, want null", c.name, body.Budget)
+		}
+		switch {
+		case c.wantCopyOf == "" && body.CopyableMonth != nil:
+			t.Fatalf("%s: copyableMonth = %q, want null", c.name, *body.CopyableMonth)
+		case c.wantCopyOf != "" && (body.CopyableMonth == nil || *body.CopyableMonth != c.wantCopyOf):
+			t.Fatalf("%s: copyableMonth = %v, want %q", c.name, body.CopyableMonth, c.wantCopyOf)
+		}
+		if got := countBudgets(); got != before {
+			t.Fatalf("%s: budgets rows = %d, want %d: a read must store nothing", c.name, got, before)
+		}
+	}
+}
+
+// TestBudgetPatchAnswersTheMonthWithOnlyTheNamedCapChanged: PATCH answers
+// with the same body GET gives, holding the new cap and everything the
+// request did not name.
+func TestBudgetPatchAnswersTheMonthWithOnlyTheNamedCapChanged(t *testing.T) {
+	env := newTestEnv(t)
+	session, csrf := env.signIn(t, env.ownerEmail, env.ownerPassword)
+	path := monthPath(time.Now().UTC())
+	categoryIDs := env.expenseCategoryIDs(t, session)
+	groceries, transport := categoryIDs[0], categoryIDs[1]
+	env.mustPutBudget(t, session, csrf, path, map[string]any{
+		"expectedIncomeMinor": 650_000,
+		"lines": []map[string]any{
+			{"categoryId": groceries, "capMinor": 80_000},
+			{"categoryId": transport, "capMinor": 30_000},
+		},
+	})
+
+	// patch sends one change, and checks its answer is what a GET says too.
+	patch := func(body map[string]any) (caps map[string]int64, incomeMinor *int64) {
+		t.Helper()
+		rec := env.authed(t, http.MethodPatch, path, body, session, csrf)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("PATCH %v: status = %d, body = %s", body, rec.Code, rec.Body.String())
+		}
+		if get := env.authedGet(t, path, session); get.Body.String() != rec.Body.String() {
+			t.Fatalf("PATCH %v answered\n%s\nbut GET says\n%s", body, rec.Body.String(), get.Body.String())
+		}
+		got := decodeBudgetBody(t, rec)
+		caps = map[string]int64{}
+		for _, line := range got.Budget.Lines {
+			caps[line.CategoryID] = line.CapMinor
+		}
+		return caps, got.Budget.ExpectedIncomeMinor
+	}
+
+	caps, income := patch(map[string]any{
+		"caps": []map[string]any{{"categoryId": groceries, "capMinor": 90_000}},
+	})
+	if want := map[string]int64{groceries: 90_000, transport: 30_000}; !maps.Equal(caps, want) {
+		t.Fatalf("caps after setting one = %v, want %v", caps, want)
+	}
+	if income == nil || *income != 650_000 {
+		t.Fatalf("expectedIncomeMinor = %v, want the 650000 the request never named", income)
+	}
+
+	caps, income = patch(map[string]any{"clearCaps": []string{transport}, "clearExpectedIncome": true})
+	if want := map[string]int64{groceries: 90_000}; !maps.Equal(caps, want) {
+		t.Fatalf("caps after clearing one = %v, want %v", caps, want)
+	}
+	if income != nil {
+		t.Fatalf("expectedIncomeMinor = %d, want null after clearing it", *income)
+	}
+
+	rec := env.authed(t, http.MethodPatch, path, map[string]any{}, session, csrf)
+	assertErrorResponse(t, rec, http.StatusUnprocessableEntity, "INVALID_BUDGET_CHANGE")
+}
+
+// TestBudgetPatchKeepsTheRolloverRecord: changing a cap in a month already
+// rolled over must not touch the record of what was moved.
+func TestBudgetPatchKeepsTheRolloverRecord(t *testing.T) {
+	env := newTestEnv(t)
+	session, csrf := env.signIn(t, env.ownerEmail, env.ownerPassword)
+	path, moved := env.mustBudgetClosedMonth(t, session, csrf, 200_000)
+	categoryID, _ := env.firstExpenseCategory(t, session)
+	goal := env.mustCreateGoal(t, session, csrf, map[string]any{
+		"name": "Rollover target", "targetMinor": 1_000_000, "plannedMonthlyMinor": 50_000,
+	})
+	rec := env.authed(t, http.MethodPost, path+"/rollover", map[string]any{"goalId": goal.Goal.ID}, session, csrf)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("rollover: status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+
+	rec = env.authed(t, http.MethodPatch, path, map[string]any{
+		"caps": []map[string]any{{"categoryId": categoryID, "capMinor": 120_000}},
+	}, session, csrf)
+
+	assertRolloverFieldsSet(t, rec, goal.Goal.ID)
+	got := decodeBudgetMonthRollover(t, rec)
+	if got.RemainingMinor != 120_000 {
+		t.Fatalf("remainingMinor = %d, want 120000: the cap did not change", got.RemainingMinor)
+	}
+	if got.RolloverAmountMinor == nil || *got.RolloverAmountMinor != moved {
+		t.Fatalf("rolloverAmountMinor = %v, want the %d that was moved", got.RolloverAmountMinor, moved)
+	}
 }

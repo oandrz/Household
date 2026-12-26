@@ -211,8 +211,9 @@ func (r *TransactionRepo) List(ctx context.Context, householdID string, f usecas
 	}
 
 	params := sqlcgen.ListTransactionsParams{
-		HouseholdID: uuid(householdID),
-		RowLimit:    int32(limit + 1),
+		HouseholdID:   uuid(householdID),
+		RowLimit:      int32(limit + 1),
+		Uncategorised: f.Uncategorised,
 	}
 	if f.Kind != "" {
 		kind := f.Kind

@@ -22,6 +22,7 @@ import { useGoals } from "../money/useGoals";
 import { BUDGET_COPY } from "../money/budgetCopy";
 import { GOAL_COPY } from "../money/goalCopy";
 import { formatMoney } from "../money/formatMoney";
+import { monthHasCaps } from "../money/monthHasCaps";
 import { formatPercentUsed } from "../money/percentUsedCopy";
 import { RETRO_COPY, monthNameOnly } from "./retroCopy";
 
@@ -48,27 +49,21 @@ export function MoneyCheckInPanel({ month }: { month: string }) {
   }
 
   const b = budget.data;
-  // Review finding: `b.percentOk` is NOT the right gate for "no budget set"
-  // -- domain.PercentUsed's own doc comment says ok=false covers TWO
-  // different situations (no budget row at all, and a real budget row with
-  // every category cap at zero), but BudgetPage.tsx:334 gates its own empty
-  // state on `data.budget === null` alone. A household that creates a
-  // budget and then removes every cap still has a real budget row
-  // (BudgetPage's own populated screen -- History, Edit budget -- proves
-  // it), so gating on `percentOk` here would show "No budget set" for a
-  // household Budget itself says has one: exactly the "two screens
-  // disagree" shape the no-recomputation rule exists to prevent. Mirrors
-  // BudgetPage's own gate exactly, then treats "budget exists, nothing
-  // capped" as its own honest third state rather than folding it into
-  // either the true empty state or a 0% that "nothing tracked" never means
-  // (this feature has already shipped four zero-render defects, Tasks
-  // 10-12's own "0 done"/"0 actions"/empty meta/empty notes).
+  // percentOk is false for three different months, and each has its own words:
+  // one with no budget at all, one with a budget and no caps in it (only an
+  // income, say), and one whose every cap is 0. None is shown a 0% that
+  // nothing was measured for.
   const budgetClause =
     b.budget === null
       ? BUDGET_COPY.emptyHeadline(monthNameOnly(b.month))
-      : b.percentOk
+      : monthHasCaps(b)
         ? [
-            formatPercentUsed(b.percentUsed, b.spentMinor),
+            b.percentOk
+              ? formatPercentUsed(b.percentUsed, b.spentMinor)
+              : RETRO_COPY.checkInSpentOf(
+                  formatMoney(b.spentMinor, b.currency),
+                  formatMoney(b.budgetedMinor, b.currency),
+                ),
             // dailyPaceOk gates the whole "on pace to save" figure the same
             // way BudgetStatCards.tsx's own fourth card is gated --
             // server-computed, hidden when Remaining <= 0 or the viewed

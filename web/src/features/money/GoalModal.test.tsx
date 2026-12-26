@@ -1,4 +1,4 @@
-// Follows BudgetModal.test.tsx/AccountModal.test.tsx's conventions:
+// Follows AccountModal.test.tsx's conventions:
 // renderWithRouter for a fresh QueryClient, stubFetchRoutes for every
 // request (it throws on anything unregistered), fireEvent + findBy*/waitFor
 // for the async gaps a real mount always has, and every input driven through
@@ -13,8 +13,7 @@
 // GoalModal calls `useGoals({ enabled: false })` itself (see GoalModal.tsx's
 // own header comment on why) rather than taking a mutation as a prop, so
 // this file only ever stubs the specific write each test fires -- there is
-// no baseline GET this modal makes on its own to stub everywhere, unlike
-// BudgetModal.test.tsx's own GET /budgets/<month>.
+// no baseline GET this modal makes on its own to stub everywhere.
 //
 // "Today" is faked to 2026-08-15 (leaving every other timer real, so
 // findBy*/waitFor's own polling still works) -- BudgetPage.test.tsx's own
@@ -86,8 +85,7 @@ function renderModal(
   return { fetchMock, onClose, onSaved };
 }
 
-// Only the writes matter for these assertions -- BudgetModal.test.tsx's own
-// mutatingCalls helper, restated here since GoalModal.tsx fires no GET of
+// Only the writes matter for these assertions. GoalModal.tsx fires no GET of
 // its own to filter out (a request appearing at all beyond what a test
 // registered would already throw via stubFetchRoutes).
 function mutatingCalls(fetchMock: ReturnType<typeof stubFetchRoutes>): string[] {

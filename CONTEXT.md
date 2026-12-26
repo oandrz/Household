@@ -22,6 +22,19 @@ The state of an amount whose currency has no rate to the primary currency; the
 amount is left out of the total and listed as excluded, never counted as zero.
 _Avoid_: unconvertible, missing FX, zero-rated
 
+**Cap**:
+The most a household plans to spend on one category in one month. A cap of 0 is
+a cap: it means "spend nothing here". A blank one is no cap at all, and that
+category is not part of the budget.
+_Avoid_: calling a blank cap 0
+
+**Template**:
+A named set of caps, with an expected income if one was given, that a household
+can use for any month. The month gets its own copy, so changing the template
+later changes no month. Two come with Hearth; the rest are the household's own.
+_Avoid_: saved budget, preset (in anything a person reads; the code and the
+routes say "budget preset")
+
 ### Calendar
 
 **Household day**:

@@ -23,10 +23,11 @@ gets rebuilt.
 
 ### 1. Fixing an instance rarely fixes the class
 
-This happened **twenty-seven times** — one bullet each below, and the count is
+This happened **thirty-two times** — one bullet each below, and the count is
 the number of bullets, so recount it when you add one (it had already drifted
 by one before the UX-repair round noticed, and again on 2026-10-01: the count
-read twenty-four over twenty-five bullets). Almost every time, the fix was
+read twenty-four over twenty-five bullets, and on 2026-12-25 twenty-seven over
+thirty-one). Almost every time, the fix was
 correct and the sibling kept the bug; two of them are the variant where
 nothing was broken at all until a field's or a product's meaning moved under
 a reader nobody thought to look at, and one is the variant where an earlier
@@ -550,6 +551,17 @@ count stays the number of bullets.)
   prints its name, so adding or renaming one left the cached report short a row
   or labelling one with a dead name. Found by grepping for the shape of the
   first fix, which is checklist step 3, rather than by hitting it: `dacc4c1`.
+- **Changing the currency refreshed Cashflow and not Budget (2026-12-25).**
+  `useUpdateHousehold` marked the household, `me` and Cashflow as out of date.
+  Budget kept showing the old currency for up to 30 seconds more. The new line in
+  Settings, "Check them after changing currency", sends people to Budget in just
+  that time. Renaming a category had the same fault: Transactions
+  and Bills kept the old name. Found by listing every query key that
+  holds a budget figure or a category name, then asking of each write whether it
+  refreshes them all. No test, review or tester had met it. The first account of
+  this one was itself wrong: it said a typed cap would be saved a hundred times
+  too large. Trying it in the browser showed otherwise, because every currency
+  is stored in hundredths. Reproduce a fault before writing down what it costs.
 - **Overflow was guarded at two places it could happen and left open at the
   third, and the fix for the third left a fourth (QA ISSUE-001,
   2026-10-01).** `Money.Add` refuses to wrap, and so does `Rate.Apply` (see
@@ -797,6 +809,23 @@ other `grid-cols-3` rows all on full pages, all already one column below `sm`.
 is a phone even on a desktop. A walk that looks at a screenshot must also
 measure, because a figure that spills out by 20px looks deliberate at a
 glance.**
+
+**A late save closes the wrong dialog, 2026-12-25: found in one, present in
+nine more.** In Templates, someone could press "Use for January", close the
+dialog before the answer came, and open it again. The first answer then closed
+the dialog they were now working in. The cause is `await save(); onClose()`:
+the code after `await` runs even when the dialog it belonged to has gone, and
+`onClose` closes whatever is open now. The sibling hunt read every dialog and
+found the same shape in nine (`docs/FEATURE_TRACKER.md` §2 lists them).
+Reproduced in a test only for `HoldingModal` (the test was not kept); the other
+eight are from reading the code. None is fixed. `NewSectionModal` is the worst: its late
+answer opens another dialog even when nothing was reopened. `mutate(…, {
+onSuccess: onClose })` does not have the fault, because TanStack Query drops
+that callback once the dialog has unmounted. They were left because they belong
+to other features. What would have caught it sooner: a test that
+answers the save *after* closing and reopening. Every dialog test here answered
+before anyone could press anything else. **After an `await`, ask whether the
+screen that started it is still there.**
 
 ### 2. A test that cannot fail protects nothing
 
@@ -2289,6 +2318,11 @@ Three things about running those mutation checks that cost time:
   known. **Assigned to Task 9**, not left as a standing deferral: whoever
   picks it up should start from "unbounded min-content in a narrow grid
   cell," not from the breakpoint count.
+  **And the breakpoint was wrong too (2026-12-25).** The fix was measured at
+  320px, where it was reported. Four columns from `md` left the same text running
+  out of its card at 768 and 1024px, and nobody measured the card there. Now four columns start at `xl`, a long amount can wrap,
+  and each card was measured at eight widths with S$12,345.67/day in it. **A fix
+  for a width problem is measured on both sides of every breakpoint it has.**
 
 - Mobile-responsive round, Task 10: **jsdom cannot see a breakpoint.** The
   frontend suite held 47 test files and 477 tests, all green, through every
@@ -2762,6 +2796,26 @@ The last bullet is the same mistake made the first time round, not in a fix.
   (`EmailClaimRepository.Complete`), with a Postgres test that no session or
   token survives `Complete` even when `RevokeAccess` is never called.
 
+- **Copy read the month before it joined the queue, 2026-12-25.** Every save on
+  the Budget page waits in one queue, so an old answer can never land on top of
+  a new one. "Copy October" read both months first and only then queued its
+  write. Type a cap, press Copy straight after: Copy had read the month without
+  that cap, took the row for empty, and wrote October's figure over the number
+  just typed. No message, and the screen agreed with the server. Review found
+  it, not a test: each test of Copy started from a page with nothing being
+  saved. Fixed by doing the reading inside the queued job too (`fillMutation`
+  in `useBudget.ts`). **A queue protects only what happens inside it. If a write
+  depends on something you read, the read belongs in the queue as well.**
+  **The same mistake again, one button away, found the same day.** Using a
+  template also waited in the queue, but the income it sent was the one on
+  screen when the button was drawn. A template with no income "keeps the
+  month's": type an income, open Templates, press Use before the save is
+  answered, and it sent back "no income" and wiped it. An income set by the
+  other owner went the same way. The sibling hunt after Copy had looked for
+  writes that *read* the month; this one never read, it used what the page held.
+  Fixed the same way (`applyTemplate`). **When a write replaces everything, ask
+  of each value it sends where it came from and how old it is.**
+
 **Ask what interval the guard actually covers, and what can arrive outside it.**
 
 ### 5. Silent partial success is worse than loud failure
@@ -2976,6 +3030,17 @@ touched no Go code means `main` is red too.** Bump the `go` line in
 `api/go.mod` and both `FROM golang:` lines in `api/Dockerfile` to the "Fixed
 in" version, using the image's multi-platform index digest, and don't hunt
 for the cause in the diff.
+
+**A lockfile pins only what is installed from it, 2026-12-25.** Four tests
+about the browser's Back and Forward failed in the project folder on this Mac
+and passed in a copy installed fresh with `npm ci`. The code was the same. `web/node_modules` on the Mac was older than
+`package-lock.json` (`@tanstack/history` 1.162.0 against 1.162.4), and the old
+version undid a stopped move with `history.go(1)` whichever way it had gone.
+Every earlier run on the Mac had been testing old libraries too, silently. What
+would have caught it sooner: `npm ci` in `web/` whenever the lockfile changes.
+**When two copies disagree about the same code, compare the
+installed versions before reading the code**:
+`grep '"version"' node_modules/<package>/package.json` against the lockfile.
 
 ### 8. Configuration that lies
 
@@ -3849,6 +3914,59 @@ backgrounded.
   successful sign-in on another day, with delivery as real as production's** —
   not as a developer with the dev mail catcher and the old password still in
   their head.
+
+- **Marked ✅, and its owner said "I can't create my own budget", 2026-12-24.**
+  "Edit budget (modal)" and "Rename, create and archive a category" were both ✅,
+  tested and walked. The product owner, using the product, said he could not add
+  his own category or create his own budget. Both were possible. A new category
+  was the last choice of a dropdown inside the Edit budget dialog, and nothing
+  on the page or in the transaction form said so. Fixing the wording would not
+  have helped: the page showed the figures and a different place changed them.
+  Now the figures are edited where they are shown, and any category field can
+  create the category being typed. What would have caught it sooner: **giving
+  someone the goal and not the steps.** A walk written from the list of what
+  was built already knows where everything is, which is the one thing the owner
+  did not know.
+  The rule for a tick: could a person who has never seen this feature find it
+  from the screen where they would want it?
+
+- **A new household's Budget page had no rows, 2026-12-25.** The starter
+  categories were created by the first request for the category list. Overview
+  does not make that request; it asks for the budget month, and "Set a budget"
+  opens Budget from the same answer, kept for 30 seconds. So the first thing a
+  new household saw was a page for typing caps with nothing to type one in.
+  Every test and every tester had used a household that already had categories:
+  the tests looked a category up first, which created them, and the seed has the
+  full set.
+  Only a walk that began at sign-up met it. Fixed by creating them in
+  `BudgetService.Month` too. The test that guards it makes the month its very
+  first request; the older "reading stores nothing" test could not see this,
+  because it asked for a category first. **When something is created "on first
+  use", list everything that can be first, and test each on a household that
+  has done nothing yet.** And walk every new page once from sign-up, not from
+  the seed.
+
+- **"+ Create" only showed to people who already knew, 2026-12-25.** The
+  category field in the transaction and bill forms could create a category, but
+  the choice appeared only after a new name was typed. The open list showed
+  only existing categories. Two of the four persona testers missed it, and one
+  decided it was not possible: the owner's first complaint again, in another
+  place. Now a line above the list says "Type a new name to add a category."
+  **When a control's best feature appears only after the right input, say so
+  before it.**
+
+- **The Budget page offered what the server was going to refuse, 2026-12-25.**
+  No budget can be set more than two years ahead, or before 2000. The rule was
+  checked only on saving, so such a month opened with fields, "Use it",
+  templates and Copy, and every one of them failed after the person had done
+  the work. Now the month's answer carries `editable`, from the same function
+  that refuses the save, and the page says so at once. **A rule that refuses a
+  whole screen's work belongs in what the screen loads, not only in what it
+  sends.** Two things on the way: the first draft of the "no Use it button"
+  test stubbed the suggestions with a wrong field name, so there was never a
+  button to hide (pattern 2: prove a thing appears before testing that it is
+  gone). And `readOnly` fields still looked like boxes to type in, which only a
+  screenshot showed.
 
 ### 16. A claim about the code is not evidence until someone checks it against the code
 
@@ -5586,6 +5704,25 @@ the code is not evidence until checked against it):
   converted), check the derived figure against the cap's promise, not just
   the input.**
 
+- **An amount of 0 was read as "nothing here", 2026-12-25.** The Uncategorised
+  row, and its "Sort these" button, showed while the uncategorised amount was
+  above 0. An expense in a currency with no exchange rate cannot be converted,
+  so it adds 0. A month whose only uncategorised expense was one of those had
+  no row and no button, although an expense was waiting for a category. The API
+  now sends a count, taken before the rate is looked up. Review found it; every
+  test expense was in a currency with a rate. **"How many" and "how much" are
+  two questions. Don't answer the first with the second, least of all where an
+  amount can be left out of the sum.**
+- **Archiving a category locked everything in it, 2026-12-25.** Editing the
+  *amount* of a bill or transaction whose category had been archived answered
+  `422`, about a category the person had not touched. The form sends every field
+  back, and the service checked the category as if it had just been chosen. It
+  had always been so, but was hard to meet while archiving meant a trip into a
+  dialog; one click on the Budget page would have made it common. An unchanged
+  category now skips the "still in use" check. **When a rule means "may be
+  chosen today", apply it to a change, not to a value the record already has.
+  And when a page makes an action easier, try what that action used to break.**
+
 ### Database and repositories
 
 - `MarkInviteAccepted` had no guard and no `RETURNING`, so two concurrent
@@ -7145,6 +7282,74 @@ route with a missing guard has no second line of defence.
   branch and is left as it is. If it is picked up, order the dialog's rows
   by the category's `sort_order`, the order the page already uses.
 
+- **A press that did nothing, because the page moved under it, 2026-12-25.**
+  Type a cap, then press ⋯ on a lower row. Pressing the mouse button takes
+  focus out of the field, which saves it. The answer came back before the button
+  was let go, a line of text under the field went away, and the rows moved up
+  30px to 65px. The browser counts a click only when the press and the release
+  land on the same thing, so nothing opened and nothing was said. "Use my usual
+  spending" failed the same way: its whole line left the page mid-press. No
+  test saw it, because a test's click has no time between down and up. It was
+  found by driving a real browser with the button held for 90ms. Fixed by
+  keeping what is drawn still until the press ends (`useSteadyWhilePressed.ts`).
+  **Where leaving a field saves it, test the next press with the button held
+  down for a moment** (pattern 3).
+- **A listener taken off and put back on every render missed the press that
+  caused the render, 2026-12-25.** In "Sort these", pressing another row while
+  one list was open closed the list, everything moved, and the press landed on
+  something else. The picker re-added its press listeners after each render, and
+  the press itself made the dialog render, so for that moment none were
+  attached. They now stay attached while the list is open and call the newest
+  handler. The first test for this passed on the broken code and had to be
+  rewritten (pattern 2). **Listeners on `document` should depend on "is it open",
+  not on a function that is new each render.**
+- **Focus can vanish without a `blur`, 2026-12-25.** "Use it" goes away once the
+  suggestion no longer applies. If it had the focus at that moment, the browser
+  moved focus to the page itself and sent no event. The amount saves when focus
+  leaves the field and its button, so it was never saved, and a keyboard user
+  was back at the top. The field now
+  takes the focus back when that happens. **When a control can disappear while
+  focused, decide where the focus goes; don't count on `blur` to tell you.**
+- **Holding a page change open while asking a question put the address and the
+  screen out of step, 2026-12-25.** The first "leave this page?" guard let the
+  router keep the move waiting until the person answered. A second Back, or a
+  link pressed meanwhile, left the address showing one month and the page
+  another. Each fix found another overlap. The version that works never holds a
+  move: it stops it at once, remembers only where the person was going, and
+  "Leave" starts a new move. A check of every sequence of three presses, with
+  good and refused saves, ended with address and page agreeing 128 times out of
+  128. **When fixes to overlapping waits keep finding one more case, remove the
+  waiting.** Two smaller faults came with it. The phone's navigation drawer
+  closed only when the page changed, so a stopped move left it open over the
+  field that needed attention; it now closes when a link is pressed. And the
+  router's `useBlocker` drops the `#…` part of an address, which the password
+  banner's link needs, so the guard uses `router.history.block`.
+- **Safari kept the page where it was after moving the cursor, 2026-12-25.**
+  A phone tester left Budget with a bad number far down the list and pressed
+  Stay. The number had the cursor, and the page stayed at the top. The code
+  called `focus()` and then `select()`. Chromium scrolls inside `focus()`.
+  WebKit scrolls a moment later, and `select()` cancels it. So every jump on this
+  page was affected, a stopped month arrow too, not only the reported one. It
+  looked like the dialog's fault until each call was logged on its own. Fixed in
+  the one function that moves the cursor (`focusById`). **"It has focus" does not
+  mean "it can be seen": measure where the field is, and in WebKit as well**
+  (pattern 3).
+- **Taking the whole page away while it loads takes the keyboard too,
+  2026-12-25.** `if (loading) return <p>Loading…</p>` is in many pages here. On
+  Budget it removed the month arrow that had just been pressed, so someone
+  stepping through months by keyboard was back at the top after each new one.
+  The header now stays, at the same place in the tree; one more `<div>` around it
+  in one of the states is enough to lose the focus again, which is how the test
+  was checked. **Keep the control that started the loading on the page.**
+- **An error message above the buttons moves them as someone presses,
+  2026-12-25.** A refused category name appeared between the field and Add, so
+  the next tap landed on Cancel or on nothing. It is below them now. The same
+  idea as the rows that moved mid-press, above: **what appears after a press must
+  not move what will be pressed next.**
+- **Two open items about the Edit budget dialog are closed because the dialog is
+  gone (2026-12-25).** The page lists categories in one order, `sort_order`, and
+  copying an earlier month leaves out archived categories, as templates do.
+
 ### Tooling and infrastructure
 
 - **The first Dependabot run proposed Postgres 17 → 18 inside a routine
@@ -7523,6 +7728,11 @@ route with a missing guard has no second line of defence.
   was stale. `docker compose restart web` fixed it. **Probe every file the
   change touched, not only one.** One fresh file does not mean the whole
   change is being served.
+  **Again on 2026-12-25**, for both containers, all through the Budget page
+  work: neither Vite nor `air` noticed edits made on the Mac. In one browser
+  check the income messages came up blank because Vite was still serving the
+  old `budgetCopy.ts`. It cost minutes, not hours, because the plan said from
+  the start: restart `api` and `web`, check the served file, then test.
 
 - **A secret leaked through an error nobody constructed: `http.NewRequestWithContext`
   returns a `*url.Error` that embeds the whole request URL, and Telegram's API
@@ -8500,7 +8710,9 @@ no test suite can hold.
 
 ## Before you call something done
 
-1. `make lint && make test` — both, on the tree you are about to integrate.
+1. `make lint && make test` — both, on the tree you are about to integrate,
+   with `web/node_modules` installed from the current lockfile (`npm ci`,
+   pattern 7).
 2. Mutate at least one new test: break the code, watch it fail *for the
    reason you expect*, restore. A mutation that kills a different test, or
    fails on the right test for the wrong reason, has not proven anything yet.

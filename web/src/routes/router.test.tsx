@@ -497,10 +497,8 @@ describe("the real route tree", () => {
   // RequireCapability parent, which redirects identically. This is the test
   // that fails until moneyBudgetRoute is added to addChildren.
   it("mounts the Budget page at /money/budget for a caller who has the money capability", async () => {
-    // Task 12 wired BudgetPage to useBudget/useCurrencies, so this now needs
-    // both stubbed -- BudgetPage.tsx opens on the household's current month,
-    // so `Date` is faked to a fixed mid-July 2026 day first (`toFake:
-    // ["Date"]` only, so timers stay real) to pin which month it requests.
+    // The route opens on the household's current month, so `Date` is faked
+    // (`Date` only, so timers stay real) to pin which month is requested.
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-07-15T12:00:00Z"));
     stubFetchRoutes({
@@ -527,6 +525,9 @@ describe("the real route tree", () => {
           byPerson: [],
           excludedNoRate: 0,
           overCount: 0,
+          copyableMonth: null,
+          editable: true,
+          uncategorisedCount: 0,
           uncategorisedSpentMinor: 0,
           rolledOverAt: null,
           rolloverGoalId: null,
@@ -540,6 +541,42 @@ describe("the real route tree", () => {
     expect(await screen.findByTestId("budget-page")).toBeInTheDocument();
     expect(router.state.location.pathname).toBe("/money/budget");
     // Real timers restored in this file's shared afterEach below.
+  });
+
+  // The month is in the address, so Back, a reload and a shared link all land on
+  // the same month.
+  describe("/money/budget?month=", () => {
+    const ORIGINAL_TZ = process.env.TZ;
+    afterEach(() => {
+      if (ORIGINAL_TZ === undefined) delete process.env.TZ;
+      else process.env.TZ = ORIGINAL_TZ;
+    });
+
+    // 23:00 UTC on 30 September: 16:00 that day in Los Angeles, where the
+    // browser is, and 07:00 on 1 October in Singapore, where the household is.
+    // No budget is registered: which month is asked for is the whole test. The
+    // page asks for more than one thing about it.
+    async function monthsAskedFor(path: string) {
+      process.env.TZ = "America/Los_Angeles";
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date("2026-09-30T23:00:00Z"));
+      const fetchMock = stubFetchRoutes({ "GET /api/v1/auth/me": { status: 200, body: meFixture() } });
+      renderApp(path);
+      await screen.findByTestId("budget-load-error");
+      const months = fetchMock.mock.calls.flatMap(([input]) => /^\/api\/v1\/budgets\/([^/]+)/.exec(String(input))?.[1] ?? []);
+      return [...new Set(months)];
+    }
+
+    it("opens the month in the address", async () => {
+      expect(await monthsAskedFor("/money/budget?month=2026-05")).toEqual(["2026-05"]);
+    });
+
+    it.each(["", "?month=nonsense", "?month=2026-5", "?month=2026-13"])(
+      "opens the household's current month for %j, whatever zone the browser is in",
+      async (search) => {
+        expect(await monthsAskedFor(`/money/budget${search}`)).toEqual(["2026-10"]);
+      },
+    );
   });
 
   // Task 11's own analogue of the transactions/budget redirect tests above:

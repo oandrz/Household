@@ -2,8 +2,8 @@
 // primary action beside it at twice the width.
 //
 // Extracted because the same pair of buttons, class for class, had been
-// copied into twelve modals: Invite member, New space, New section, Propose
-// agreement, Retro, Vision, Budget, Transaction, Goal, Account, Bill and
+// copied into eleven modals: Invite member, New space, New section, Propose
+// agreement, Retro, Vision, Transaction, Goal, Account, Bill and
 // Mark paid.
 //
 // The secondary button is Cancel in every one of them but RetroModal, where it
@@ -13,7 +13,7 @@
 // Whether the primary button submits the form is a REQUIRED choice, never a
 // default. A type="submit" button is the one the browser clicks when someone
 // presses Enter in any text field of that form. RetroModal, VisionModal,
-// BudgetModal, NewSectionModal and ProposeAgreementModal must not have one:
+// NewSectionModal and ProposeAgreementModal must not have one:
 // Enter once finished a retro -- which cannot be undone -- and threw away the
 // action the household was still typing (useRetroDraft.ts's `finish`
 // comment). A default of "submit" would bring that back for the next modal

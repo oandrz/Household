@@ -4,6 +4,7 @@
 import { Link } from "@tanstack/react-router";
 import { useCurrencies } from "../auth/useAuth";
 import { formatMoney } from "../money/formatMoney";
+import { monthHasCaps } from "../money/monthHasCaps";
 import { formatPercentUsed } from "../money/percentUsedCopy";
 import type { BudgetMonthResponse } from "../money/budgetSchemas";
 import { OVERVIEW_COPY } from "./copy";
@@ -21,9 +22,9 @@ export function BudgetCard({ month }: { month: BudgetMonthResponse }) {
         {OVERVIEW_COPY.budgetHeading}
       </h2>
 
-      {month.budget === null ? (
+      {!monthHasCaps(month) ? (
         <>
-          <p className="mt-1.5 text-[15px] text-ink">{OVERVIEW_COPY.budgetNone}</p>
+          <p className="mt-1.5 text-[15px] text-ink">{OVERVIEW_COPY.budgetNoCaps}</p>
           {/* inline-flex items-center min-h-11 lg:min-h-0: an <a> never
               centers its own content the way a <button> does --
               TransactionFilters.tsx's own SELECT_CLASS comment has the
@@ -38,11 +39,16 @@ export function BudgetCard({ month }: { month: BudgetMonthResponse }) {
         </>
       ) : (
         <>
-          <p className="mt-1.5 text-[30px] font-semibold tracking-[-0.03em] text-ink">
-            {formatPercentUsed(month.percentUsed, month.spentMinor)}
-          </p>
-          <p className="mt-1 text-[11.5px] text-muted">
-            {OVERVIEW_COPY.budgetOf(
+          {/* percentOk is false when every cap is 0: there is nothing to
+              measure against, so the amounts stand alone, at the size "No
+              caps set yet" has. */}
+          {month.percentOk && (
+            <p className="mt-1.5 text-[30px] font-semibold tracking-[-0.03em] text-ink">
+              {formatPercentUsed(month.percentUsed, month.spentMinor)}
+            </p>
+          )}
+          <p className={month.percentOk ? "mt-1 text-[11.5px] text-muted" : "mt-1.5 text-[15px] text-ink"}>
+            {(month.percentOk ? OVERVIEW_COPY.budgetOf : OVERVIEW_COPY.budgetSpentOf)(
               formatMoney(month.spentMinor, month.currency, symbol),
               formatMoney(month.budgetedMinor, month.currency, symbol),
             )}

@@ -1,10 +1,10 @@
-// Follows GoalModal.test.tsx/BudgetModal.test.tsx's conventions:
+// Follows GoalModal.test.tsx's conventions:
 // renderWithRouter for a fresh QueryClient, stubFetchRoutes for every
 // request (it throws on anything unregistered), fireEvent + findBy*/waitFor
 // for the async gaps a real mount always has, and every input driven through
 // fireEvent.change.
 //
-// BillModal calls useAccounts/useCategories/useHouseholdMembers itself (see
+// BillModal loads its accounts, categories and members itself (see
 // BillModal.tsx's own header comment on why), so every scenario here
 // registers all three GETs even when a test never looks at their data --
 // stubFetchRoutes throws on an unregistered request, and the modal fires all
@@ -78,8 +78,9 @@ const CATEGORIES = {
   status: 200,
   body: {
     categories: [
-      { id: "cat-1", name: "Utilities", kind: "expense" },
-      { id: "cat-2", name: "Streaming", kind: "expense" },
+      { id: "cat-1", name: "Utilities", kind: "expense", archived: false },
+      { id: "cat-2", name: "Streaming", kind: "expense", archived: false },
+      { id: "cat-3", name: "Old phone", kind: "expense", archived: true },
     ],
   },
 };
@@ -102,7 +103,7 @@ const MEMBERS = {
 
 const BASE_ROUTES = {
   "GET /api/v1/accounts": ACCOUNTS,
-  "GET /api/v1/categories": CATEGORIES,
+  "GET /api/v1/categories?includeArchived=true": CATEGORIES,
   "GET /api/v1/household/members": MEMBERS,
 };
 
@@ -142,7 +143,7 @@ function renderModal(
   return { fetchMock, onClose, onSaved };
 }
 
-// Only the writes matter for these assertions -- BudgetModal.test.tsx's own
+// Only the writes matter for these assertions -- GoalModal.test.tsx's own
 // mutatingCalls helper, restated here since the three GETs above fire on
 // every mount regardless of what a given test does next.
 function mutatingCalls(fetchMock: ReturnType<typeof stubFetchRoutes>): string[] {
@@ -205,7 +206,8 @@ describe("BillModal", () => {
     fireEvent.change(screen.getByLabelText("Bill name"), { target: { value: "StarHub" } });
     fireEvent.change(screen.getByLabelText("Amount"), { target: { value: "68.00" } });
     fireEvent.change(screen.getByLabelText("Next due"), { target: { value: "2026-08-20" } });
-    fireEvent.change(screen.getByLabelText("Category"), { target: { value: "cat-1" } });
+    fireEvent.click(screen.getByLabelText("Category"));
+    fireEvent.click(await screen.findByRole("option", { name: "Utilities" }));
     fireEvent.click(screen.getByRole("button", { name: "Add bill" }));
 
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
@@ -244,7 +246,7 @@ describe("BillModal", () => {
     expect(screen.getByLabelText("Amount")).toHaveValue("68.00");
     expect(screen.getByLabelText("Repeats")).toHaveValue("monthly");
     expect(screen.getByLabelText("Next due")).toHaveValue("2026-08-20");
-    expect(screen.getByLabelText("Category")).toHaveValue("cat-1");
+    await waitFor(() => expect(screen.getByLabelText("Category")).toHaveValue("Utilities"));
     expect(screen.getByLabelText("Pay from")).toHaveValue("acct-1");
     expect(screen.getByLabelText("Paid by")).toHaveValue("mem-1");
     expect(screen.getByRole("switch", { name: "On autopay" })).toHaveAttribute("aria-checked", "false");
@@ -273,6 +275,87 @@ describe("BillModal", () => {
     expect(patchBody).not.toHaveProperty("archivedAt");
     expect(patchBody).not.toHaveProperty("archived");
     expect(mutatingCalls(fetchMock)).toEqual([`PATCH /api/v1/bills/${bill.id}`]);
+  });
+
+  it("clears the category with No category", async () => {
+    const bill = billFixture();
+    let patchBody: Record<string, unknown> | undefined;
+    const { onSaved } = renderModal(
+      { mode: "edit", bill },
+      {
+        [`PATCH /api/v1/bills/${bill.id}`]: {
+          status: 200,
+          body: { bill },
+          capture: (body) => {
+            patchBody = body as Record<string, unknown>;
+          },
+        },
+      },
+    );
+    fireEvent.click(await screen.findByLabelText("Category"));
+    fireEvent.click(await screen.findByRole("option", { name: "No category" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(patchBody).toMatchObject({ clearCategory: true });
+    expect(patchBody).not.toHaveProperty("categoryId");
+  });
+
+  it("holds back the press of Save that would drop a typed category name", async () => {
+    const bill = billFixture();
+    const { fetchMock, onSaved } = renderModal(
+      { mode: "edit", bill },
+      { [`PATCH /api/v1/bills/${bill.id}`]: { status: 200, body: { bill } } },
+    );
+    fireEvent.click(await screen.findByLabelText("Category"));
+    await screen.findByRole("option", { name: "Utilities" });
+    fireEvent.change(screen.getByLabelText("Category"), { target: { value: "pet foo" } });
+
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(screen.getByRole("alert")).toHaveTextContent('"pet foo" was not saved as a category.');
+    expect(mutatingCalls(fetchMock)).toEqual([]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+  });
+
+  it("still names the bill's category after it has been archived", async () => {
+    renderModal({ mode: "edit", bill: billFixture({ categoryId: "cat-3", categoryName: "Old phone" }) });
+
+    await waitFor(() => expect(screen.getByLabelText("Category")).toHaveValue("Old phone (archived)"));
+  });
+
+  it("saves a new bill with a category created in the form, and cannot be saved while it is being created", async () => {
+    const pets = { id: "cat-pets", name: "Pet insurance", kind: "expense", archived: false };
+    let postBody: unknown;
+    const { onSaved } = renderModal(undefined, {
+      "GET /api/v1/categories?includeArchived=true": [
+        CATEGORIES,
+        { status: 200, body: { categories: [...CATEGORIES.body.categories, pets] } },
+      ],
+      "POST /api/v1/categories": { status: 201, body: { category: pets } },
+      "POST /api/v1/bills": {
+        status: 201,
+        body: { bill: billFixture({ id: "bill-new" }) },
+        capture: (body) => {
+          postBody = body;
+        },
+      },
+    });
+    fireEvent.change(await screen.findByLabelText("Bill name"), { target: { value: "Vet plan" } });
+    fireEvent.change(screen.getByLabelText("Amount"), { target: { value: "30.00" } });
+    fireEvent.click(screen.getByLabelText("Category"));
+    await screen.findByRole("option", { name: "Utilities" });
+    fireEvent.change(screen.getByLabelText("Category"), { target: { value: "Pet insurance" } });
+
+    fireEvent.click(screen.getByRole("option", { name: '+ Create "Pet insurance"' }));
+    const save = screen.getByRole("button", { name: "Add bill" });
+    expect(save).toBeDisabled();
+
+    await waitFor(() => expect(save).toBeEnabled());
+    fireEvent.click(save);
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(postBody).toMatchObject({ name: "Vet plan", categoryId: "cat-pets" });
   });
 
   // BillService.Update refuses a patch pointing at an ARCHIVED account. This
@@ -345,7 +428,7 @@ describe("BillModal", () => {
   // Loading and failed used to be one state (`if (!accounts.data)`), so a
   // failed GET /accounts left this modal on "Loading…" for as long as it
   // stayed open -- react-query stops retrying, so nothing ever arrived to
-  // replace it. BudgetModal.tsx closed this exact shape.
+  // replace it.
   it("a failed accounts fetch says so instead of showing Loading forever", async () => {
     renderModal(
       { mode: "create" },

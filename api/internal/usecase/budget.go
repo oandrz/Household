@@ -20,8 +20,12 @@ type BudgetCategoryView struct {
 	CategoryName string
 	Archived     bool
 	Cap          domain.Money
-	Spent        domain.Money
-	Over         bool
+	// HasCap is true when the month has a line for this category. A line of
+	// 0 means "spend nothing" and has HasCap true; no line has HasCap false.
+	// Cap alone cannot tell them apart, since both read 0.
+	HasCap bool
+	Spent  domain.Money
+	Over   bool
 }
 
 // BudgetPersonView is one row of "Spending by person".
@@ -60,10 +64,27 @@ type BudgetMonthView struct {
 	ExcludedNoRate []ExcludedTransaction
 	OverCount      int
 
+	// Editable is whether this month's caps and income may be changed:
+	// domain.BudgetMonthAllowed, the rule every write is refused by. A month
+	// outside it can still be read, because money can be spent on any date.
+	Editable bool
+
+	// CopyableMonth is the latest earlier month whose caps could be copied
+	// into this one. It is only ever offered, never applied: reading a month
+	// stores no caps. nil when this month already has caps, or no earlier
+	// month has any.
+	CopyableMonth *time.Time
+
 	// UncategorisedSpent is the expense spend saved with no category. It has
 	// no cap and is not part of Budgeted. Zero, in the primary currency,
 	// when there is none.
 	UncategorisedSpent domain.Money
+
+	// UncategorisedCount is how many of the month's expenses have no
+	// category. A count beside the amount, because the amount cannot say
+	// that none are left: an expense with no exchange rate adds nothing to
+	// it, yet still needs a category, so it is counted here.
+	UncategorisedCount int
 
 	// RolledOverAt and RolloverGoalID mirror domain.Budget's own rollover
 	// stamp, read out to the top level so callers need not reach through
@@ -95,12 +116,24 @@ type BudgetHistoryMonth struct {
 	Closed   bool // false only for the month containing `today`
 }
 
-// BudgetLineInput is one row Save receives: a category and its cap in minor
-// units. It carries no currency -- Save derives that from the household, the
-// same reason NewTransaction carries no currency field.
+// BudgetLineInput is one cap as Save, Merge and the templates receive it: a
+// category and its cap in minor units. It carries no currency -- the service
+// derives that from the household, the same reason NewTransaction carries no
+// currency field.
 type BudgetLineInput struct {
 	CategoryID string
 	CapMinor   int64
+}
+
+// BudgetMergeInput is what Merge receives: the change to one month, naming
+// only what changes. A nil ExpectedIncomeMinor means "leave the income
+// alone", so removing it is ClearExpectedIncome's job. Like BudgetLineInput
+// it carries no currency.
+type BudgetMergeInput struct {
+	ExpectedIncomeMinor *int64
+	ClearExpectedIncome bool
+	Caps                []BudgetLineInput
+	ClearCaps           []string // category ids
 }
 
 // BudgetDeps gathers every port BudgetService needs, mirroring
@@ -147,6 +180,9 @@ func NewBudgetService(d BudgetDeps) *BudgetService {
 // excluded from Spent, its category and its person alike, and named in
 // ExcludedNoRate -- a quietly short total must never look like a correct
 // one.
+//
+// It never stores a budget. The one thing it may store is the starter
+// categories, for a household that has none (see CategoryService.List).
 func (s *BudgetService) Month(ctx context.Context, householdID string, month, today time.Time) (BudgetMonthView, error) {
 	household, err := s.d.Households.Get(ctx, householdID)
 	if err != nil {
@@ -173,6 +209,12 @@ func (s *BudgetService) Month(ctx context.Context, householdID string, month, to
 		budget = &b
 	}
 
+	// Overview asks for the month before anything asks for the category list,
+	// so this can be a new household's first look at its categories. Without
+	// them the Budget page has no row to type a cap in.
+	if err := s.d.Categories.EnsureSeeded(ctx, householdID, domain.StarterCategories()); err != nil {
+		return BudgetMonthView{}, err
+	}
 	// includeArchived=true: an archived category's cap must still render --
 	// archiving hides a category from new-cap pickers, not its history.
 	categories, err := s.d.Categories.List(ctx, householdID, true)
@@ -216,6 +258,17 @@ func (s *BudgetService) Month(ctx context.Context, householdID string, month, to
 		dailyPace, dailyPaceOK = 0, false
 	}
 
+	var copyableMonth *time.Time
+	if budget == nil || len(budget.Lines) == 0 {
+		latest, err := s.d.Budgets.LatestWithCapsBefore(ctx, householdID, month)
+		switch {
+		case err == nil:
+			copyableMonth = &latest
+		case !errors.Is(err, domain.ErrNotFound):
+			return BudgetMonthView{}, err
+		}
+	}
+
 	// A never-budgeted month has no stamp to report either -- nil/"" is
 	// budget == nil's own answer, not a separate case to handle.
 	var rolledOverAt *time.Time
@@ -233,6 +286,7 @@ func (s *BudgetService) Month(ctx context.Context, householdID string, month, to
 		Budget:              budget,
 		Categories:          categoryViews,
 		UncategorisedSpent:  tally.uncategorised,
+		UncategorisedCount:  tally.uncategorisedCount,
 		Budgeted:            budgeted,
 		Spent:               tally.spent,
 		Remaining:           remaining,
@@ -244,6 +298,8 @@ func (s *BudgetService) Month(ctx context.Context, householdID string, month, to
 		ByPerson:            byPerson,
 		ExcludedNoRate:      tally.excluded,
 		OverCount:           overCount,
+		Editable:            domain.BudgetMonthAllowed(month, today),
+		CopyableMonth:       copyableMonth,
 		RolledOverAt:        rolledOverAt,
 		RolloverGoalID:      rolloverGoalID,
 		RolloverAmountMinor: rolloverAmountMinor,
@@ -277,7 +333,9 @@ type spendTally struct {
 	spent         domain.Money
 	byCategory    map[string]domain.Money
 	uncategorised domain.Money
-	byPerson      map[string]domain.Money
+	// Also counts what is in excluded: see BudgetMonthView.UncategorisedCount.
+	uncategorisedCount int
+	byPerson           map[string]domain.Money
 	// personOrder keeps ByPerson deterministic: real members in
 	// first-appearance order (MonthTotals' own stable order), with "" always
 	// appended last after tallySpend's loop -- ranging over byPerson
@@ -307,6 +365,11 @@ func (s *BudgetService) tallySpend(ctx context.Context, views []TransactionView,
 		// income transaction added there must never move Spent.
 		if t.Kind != domain.TransactionExpense {
 			continue
+		}
+		// Before the rate is looked up: an expense that cannot be converted
+		// is left out of every sum below, but it still needs a category.
+		if t.CategoryID == "" {
+			tally.uncategorisedCount++
 		}
 
 		inPrimary, hasRate, err := conv.TryConvert(ctx, t.Amount)
@@ -428,6 +491,7 @@ func buildCategoryViews(categories []domain.Category, caps, spentByCategory map[
 			CategoryName: cat.Name,
 			Archived:     cat.IsArchived(),
 			Cap:          capMoney,
+			HasCap:       hasCap,
 			Spent:        catSpent,
 			Over:         over,
 		})
@@ -507,9 +571,79 @@ func (s *BudgetService) Save(ctx context.Context, householdID string, month time
 	return s.d.Budgets.Upsert(ctx, budget)
 }
 
+// Merge changes only what in names and answers with the whole month as it
+// now stands. It is how one cap is saved on its own; Save replaces the month.
+//
+// Amounts follow Save's rules. A change that names nothing, or both sets and
+// clears the income, is domain.ErrBudgetChangeInvalid. A category named more
+// than once, whether set twice, cleared twice or both, is
+// domain.ErrBudgetLineDuplicate: there is no telling which was meant.
+func (s *BudgetService) Merge(ctx context.Context, householdID string, month time.Time, in BudgetMergeInput, today time.Time) (BudgetMonthView, error) {
+	if !domain.BudgetMonthAllowed(month, today) {
+		return BudgetMonthView{}, domain.ErrBudgetMonthOutOfRange
+	}
+	if err := validateBudgetMerge(in); err != nil {
+		return BudgetMonthView{}, err
+	}
+
+	household, err := s.d.Households.Get(ctx, householdID)
+	if err != nil {
+		return BudgetMonthView{}, err
+	}
+	merge := BudgetMerge{
+		HouseholdID: householdID,
+		Month:       month,
+		ClearIncome: in.ClearExpectedIncome,
+		ClearCaps:   in.ClearCaps,
+	}
+	if in.ExpectedIncomeMinor != nil {
+		income, err := domain.NewMoney(*in.ExpectedIncomeMinor, household.PrimaryCurrency)
+		if err != nil {
+			return BudgetMonthView{}, err
+		}
+		merge.SetIncome = &income
+	}
+	merge.SetCaps, err = buildBudgetLines(in.Caps, household.PrimaryCurrency)
+	if err != nil {
+		return BudgetMonthView{}, err
+	}
+
+	if err := s.d.Budgets.Merge(ctx, merge); err != nil {
+		return BudgetMonthView{}, err
+	}
+	return s.Month(ctx, householdID, month, today)
+}
+
+// validateBudgetMerge refuses a change that says nothing or contradicts
+// itself, then holds its amounts to the same rules as a whole budget's.
+func validateBudgetMerge(in BudgetMergeInput) error {
+	setsIncome := in.ExpectedIncomeMinor != nil
+	if !setsIncome && !in.ClearExpectedIncome && len(in.Caps) == 0 && len(in.ClearCaps) == 0 {
+		return domain.ErrBudgetChangeInvalid
+	}
+	if setsIncome && in.ClearExpectedIncome {
+		return domain.ErrBudgetChangeInvalid
+	}
+	if err := validateBudgetAmounts(in.ExpectedIncomeMinor, in.Caps); err != nil {
+		return err
+	}
+
+	named := make(map[string]bool, len(in.Caps)+len(in.ClearCaps))
+	for _, line := range in.Caps {
+		named[line.CategoryID] = true
+	}
+	for _, id := range in.ClearCaps {
+		if named[id] {
+			return domain.ErrBudgetLineDuplicate
+		}
+		named[id] = true
+	}
+	return nil
+}
+
 // validateBudgetAmounts refuses an income or cap a budget cannot hold, before
-// any repository is called. It is shared by a month's budget and a saved
-// budget so the two cannot disagree about what a valid amount is.
+// any repository is called. It is shared by a month's budget, a change to one
+// and a saved budget, so they cannot disagree about what a valid amount is.
 func validateBudgetAmounts(expectedIncomeMinor *int64, lines []BudgetLineInput) error {
 	if expectedIncomeMinor != nil && *expectedIncomeMinor < 0 {
 		return domain.ErrBudgetIncomeNegative
@@ -651,6 +785,11 @@ func (s *BudgetService) History(ctx context.Context, householdID string, month, 
 	current := startOfMonth(today)
 	out := make([]BudgetHistoryMonth, 0, len(budgets))
 	for _, b := range budgets {
+		// A month holding only an expected income was never budgeted, so it
+		// has no place in the history of budgets.
+		if len(b.Lines) == 0 {
+			continue
+		}
 		view, err := s.Month(ctx, householdID, b.Month, today)
 		if err != nil {
 			return nil, err

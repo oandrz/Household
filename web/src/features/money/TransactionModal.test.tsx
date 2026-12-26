@@ -1,12 +1,13 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../../api/client";
-import { stubFetchRoutes } from "../../test/fetchStub";
+import { stubFetchRoutes, type RouteResponse } from "../../test/fetchStub";
 import { meRoute } from "../../test/meFixture";
 import { TransactionModal, type TransactionFormValues } from "./TransactionModal";
 import type { Account } from "./schemas";
-import type { Category, Transaction } from "./transactionSchemas";
+import type { Category } from "./budgetSchemas";
+import type { Transaction } from "./transactionSchemas";
 
 const ORIGINAL_TZ = process.env.TZ;
 
@@ -54,8 +55,8 @@ const MEMBERS = [
 ];
 
 const CATEGORIES: Category[] = [
-  { id: "cat-groceries", name: "Groceries", kind: "expense" },
-  { id: "cat-salary", name: "Salary", kind: "income" },
+  { id: "cat-groceries", name: "Groceries", kind: "expense", archived: false },
+  { id: "cat-salary", name: "Salary", kind: "income", archived: false },
 ];
 
 const EXPENSE_TRANSACTION: Transaction = {
@@ -85,7 +86,7 @@ const EXPENSE_TRANSACTION: Transaction = {
 // every other modal test here already uses fireEvent, so this follows suit
 // rather than adding a new package mid-task.
 //
-// useCategories() fires a real query on every mount, so its route is always
+// CategoryPicker fires a real query on every mount, so its route is always
 // registered here -- stubFetchRoutes throws on an unregistered route rather
 // than silently letting a fetch through unmatched.
 function renderModal(
@@ -96,12 +97,14 @@ function renderModal(
   }> = {},
   categories: Category[] = CATEGORIES,
   householdZone = "Asia/Singapore",
+  extraRoutes: Record<string, RouteResponse | RouteResponse[]> = {},
 ) {
   stubFetchRoutes({
     // The date field defaults to the household's today, read off the me
     // bundle's time zone.
     ...meRoute(householdZone),
-    "GET /api/v1/categories": { status: 200, body: { categories } },
+    "GET /api/v1/categories?includeArchived=true": { status: 200, body: { categories } },
+    ...extraRoutes,
   });
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const onClose = vi.fn();
@@ -123,6 +126,12 @@ function renderModal(
       </QueryClientProvider>,
     ),
   };
+}
+
+async function pickGroceries() {
+  fireEvent.click(screen.getByLabelText(/category/i));
+  fireEvent.click(await screen.findByRole("option", { name: "Groceries" }));
+  expect(screen.getByLabelText(/category/i)).toHaveValue("Groceries");
 }
 
 describe("TransactionModal", () => {
@@ -199,14 +208,14 @@ describe("TransactionModal", () => {
   it("only offers categories matching the transaction's kind", async () => {
     renderModal();
 
-    const expenseSelect = await screen.findByLabelText(/category/i);
-    await waitFor(() => expect(within(expenseSelect).getByText("Groceries")).toBeInTheDocument());
-    expect(within(expenseSelect).queryByText("Salary")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText(/category/i));
+    expect(await screen.findByRole("option", { name: "Groceries" })).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: "Salary" })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Income" }));
-    const incomeSelect = screen.getByLabelText(/category/i);
-    await waitFor(() => expect(within(incomeSelect).getByText("Salary")).toBeInTheDocument());
-    expect(within(incomeSelect).queryByText("Groceries")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText(/category/i));
+    expect(await screen.findByRole("option", { name: "Salary" })).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: "Groceries" })).not.toBeInTheDocument();
   });
 
   // Submitting empty used to be intercepted by the browser's own constraint
@@ -340,26 +349,16 @@ describe("TransactionModal", () => {
     expect(screen.getByLabelText(/account/i)).toHaveValue("dbs");
   });
 
-  // Review finding 1: categoryId used to be set once and only ever changed by
-  // the select's own onChange -- switching kind changed which categories are
-  // *displayed* but never touched the held id. Picking Groceries on Expense,
-  // then switching to Income, left "cat-groceries" sitting in state while the
-  // select itself showed nothing selected; both submit branches sent it
-  // verbatim, and the backend refused it with a rejection that pointed at a
-  // field that looked empty.
+  // A category belongs to one kind. Picking Groceries on Expense and then
+  // switching to Income once left "cat-groceries" in state while the field
+  // looked empty, and the server refused the save.
   it("does not carry a stale category id across a kind switch", async () => {
     const { onSubmit } = renderModal({ onSubmit: vi.fn().mockResolvedValue(undefined) });
 
-    const categorySelect = await screen.findByLabelText(/category/i);
-    // The categories query resolves asynchronously; selecting "cat-groceries"
-    // before its <option> exists would be a silent no-op, same as selecting a
-    // not-yet-registered account -- so this waits for the option itself, not
-    // just the select, mirroring AccountModal.test.tsx's own IDR-option wait.
-    await screen.findByRole("option", { name: "Groceries" });
-    fireEvent.change(categorySelect, { target: { value: "cat-groceries" } });
-    expect(categorySelect).toHaveValue("cat-groceries");
+    await pickGroceries();
 
     fireEvent.click(screen.getByRole("button", { name: "Income" }));
+    expect(screen.getByLabelText(/category/i)).toHaveValue("");
     fireEvent.change(screen.getByLabelText(/description/i), { target: { value: "Salary" } });
     fireEvent.change(screen.getByLabelText("Amount"), { target: { value: "1000.00" } });
     fireEvent.change(screen.getByLabelText(/account/i), { target: { value: "dbs" } });
@@ -367,6 +366,74 @@ describe("TransactionModal", () => {
 
     await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
     expect(onSubmit.mock.calls[0][0].categoryId).toBeNull();
+  });
+
+  it("saves with a category created in the form, and cannot be saved while it is being created", async () => {
+    const pets = { id: "cat-pets", name: "Pet food", kind: "expense" as const, archived: false };
+    const { onSubmit } = renderModal({}, CATEGORIES, undefined, {
+      "GET /api/v1/categories?includeArchived=true": [
+        { status: 200, body: { categories: CATEGORIES } },
+        { status: 200, body: { categories: [...CATEGORIES, pets] } },
+      ],
+      "POST /api/v1/categories": { status: 201, body: { category: pets } },
+    });
+    fireEvent.change(screen.getByLabelText(/description/i), { target: { value: "Kibble" } });
+    fireEvent.change(screen.getByLabelText("Amount"), { target: { value: "20.00" } });
+    fireEvent.click(screen.getByLabelText(/category/i));
+    await screen.findByRole("option", { name: "Groceries" });
+    fireEvent.change(screen.getByLabelText(/category/i), { target: { value: "Pet food" } });
+
+    fireEvent.click(screen.getByRole("option", { name: '+ Create "Pet food"' }));
+    const save = screen.getByRole("button", { name: /save transaction/i });
+    expect(save).toBeDisabled();
+
+    await waitFor(() => expect(save).toBeEnabled());
+    expect(screen.getByLabelText(/category/i)).toHaveValue("Pet food");
+    fireEvent.click(save);
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    expect(onSubmit.mock.calls[0][0].categoryId).toBe("cat-pets");
+  });
+
+  it("holds back the press of Save that would drop a typed category name", async () => {
+    const { onSubmit, onClose } = renderModal();
+    fireEvent.change(screen.getByLabelText(/description/i), { target: { value: "Kibble" } });
+    fireEvent.change(screen.getByLabelText("Amount"), { target: { value: "20.00" } });
+    fireEvent.click(screen.getByLabelText(/category/i));
+    await screen.findByRole("option", { name: "Groceries" });
+    fireEvent.change(screen.getByLabelText(/category/i), { target: { value: "pet foo" } });
+
+    fireEvent.click(screen.getByRole("button", { name: /save transaction/i }));
+    expect(screen.getByRole("alert")).toHaveTextContent('"pet foo" was not saved as a category.');
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: /save transaction/i }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(onSubmit.mock.calls[0][0].categoryId).toBeNull();
+  });
+
+  it("does not pick an expense category that finishes being created after switching to Income", async () => {
+    const pets = { id: "cat-pets", name: "Pet food", kind: "expense" as const, archived: false };
+    renderModal();
+    fireEvent.click(screen.getByLabelText(/category/i));
+    await screen.findByRole("option", { name: "Groceries" });
+    fireEvent.change(screen.getByLabelText(/category/i), { target: { value: "Pet food" } });
+
+    let answerPost: (response: Response) => void = () => {};
+    const slowPost = vi.fn((_url: string, init?: RequestInit) =>
+      init?.method === "POST"
+        ? new Promise<Response>((resolve) => (answerPost = resolve))
+        : Promise.resolve(new Response(JSON.stringify({ categories: [...CATEGORIES, pets] }), { status: 200 })),
+    );
+    vi.stubGlobal("fetch", slowPost);
+    fireEvent.click(screen.getByRole("option", { name: '+ Create "Pet food"' }));
+    await waitFor(() => expect(slowPost).toHaveBeenCalled());
+
+    fireEvent.click(screen.getByRole("button", { name: "Income" }));
+    await act(async () => answerPost(new Response(JSON.stringify({ category: pets }), { status: 201 })));
+
+    await waitFor(() => expect(screen.getByRole("button", { name: /save transaction/i })).toBeEnabled());
+    expect(screen.getByLabelText(/category/i)).toHaveValue("");
   });
 
   // Review finding 2: receivedAmountTouched used to gate both "mirror the
@@ -416,18 +483,15 @@ describe("TransactionModal", () => {
   // one already active -- and every kind button calls it on every click,
   // including a re-click of the kind already showing. Picking a category,
   // then clicking that same kind's own button again, silently reverted the
-  // select to blank.
+  // field to blank.
   it("keeps a chosen category when the already-active kind is clicked again", async () => {
     renderModal();
 
-    const categorySelect = await screen.findByLabelText(/category/i);
-    await screen.findByRole("option", { name: "Groceries" });
-    fireEvent.change(categorySelect, { target: { value: "cat-groceries" } });
-    expect(categorySelect).toHaveValue("cat-groceries");
+    await pickGroceries();
 
     fireEvent.click(screen.getByRole("button", { name: "Expense" }));
 
-    expect(screen.getByLabelText(/category/i)).toHaveValue("cat-groceries");
+    expect(screen.getByLabelText(/category/i)).toHaveValue("Groceries");
   });
 
   // Same regression, the monetary path: a same-currency transfer's bank-fee

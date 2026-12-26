@@ -19,7 +19,6 @@ export const BUDGET_COPY = {
   daysLeftInMonth: (days: number, month: string) =>
     `${days} day${days === 1 ? "" : "s"} left in ${month}`,
 
-  editBudget: "Edit budget",
   history: "History",
 
   budgeted: "Budgeted",
@@ -36,12 +35,10 @@ export const BUDGET_COPY = {
   perDayLeft: "/day left",
 
   categories: "Categories",
-  editCategories: "Edit categories",
   // Matches AccountsPanel.tsx's own "(archived)" marker shape -- one
   // convention for "this still shows because history stays true, but you
   // can't pick it again" across the app.
   archivedMarker: "(archived)",
-  overMarker: "· over",
   // The Categories card's last row: spend saved with no category, so the
   // rows add up to Spent.
   uncategorised: "Uncategorised",
@@ -77,14 +74,8 @@ export const BUDGET_COPY = {
   // currencies against, only the count.
   excludedNoRate: excludedNoRateFragment,
 
-  // The empty state (Household Dashboard.dc.html's Budget screen, "Set
-  // state" -> "never budgeted"). Task 12 shipped a holding placeholder here;
-  // this is the design's real copy, word for word.
+  // The Money check-in's words for a month nobody has budgeted.
   emptyHeadline: (month: string) => `No budget set for ${month} yet`,
-  emptyBody:
-    "A budget gives every dollar a job. Set a monthly cap per category and Hearth tracks the spending you log against it.",
-  createFirstBudget: "Create your first budget",
-  startFromTemplate: "Start from a template",
 
   templateFamilyOfFour: "Family of four",
   // The design's own card reads "10 categories · SGD" -- spec decision 6
@@ -94,21 +85,10 @@ export const BUDGET_COPY = {
   templateFamilyOfFourSubtitle: (currency: string) => `10 categories · ${currency}`,
   templateFiftyThirtyTwenty: "50 / 30 / 20",
   templateFiftyThirtyTwentySubtitle: "Needs · wants · savings",
-  templateImportLastMonth: "Import last month",
-  templateImportLastMonthSubtitle: (prevMonth: string) => `Copy ${prevMonth}'s caps`,
-  // A saved budget's card on an empty month: how many categories it caps and
-  // their total, on one line like the template cards' "10 categories · SGD",
-  // so every card in the row is the same two lines tall.
+  // One of the household's own templates, on one line like the built-in ones.
   savedBudgetSubtitle: (count: number, total: string) =>
     `${count === 1 ? "1 category" : `${count} categories`} · ${total}`,
-  // When the include-archived category list failed, saved budgets can be
-  // neither loaded nor saved, so the cards on an empty month and the two
-  // controls in Edit budget are disabled, and this says why.
-  savedBudgetsCategoriesLoadError: "Couldn't load your categories, so saved budgets can't be used right now.",
-
-  // Shown in the (Task 14) modal the instant the 50/30/20 card is clicked,
-  // while its prefill still has zero lines -- spec decision 6: that
-  // template "has nothing to split" without an income figure on file.
+  // The 50/30/20 preview before there is an income to split.
   fiftyThirtyTwentyPrompt: "Enter your expected income and we'll split it 50/30/20",
 
   loadError: "Couldn't load your budget.",
@@ -124,97 +104,182 @@ export const BUDGET_COPY = {
   ownerOnlyHeading: "Owner only",
   ownerOnlyBody: "Budget is visible to the household owner. Ask them if you'd like to see where things stand.",
 
-  // BudgetModal.tsx (Task 14) copy below.
   expectedIncome: "Expected income",
-  allocated: "Allocated",
-  leftToAllocate: "Left to allocate",
-  categoryName: "Category name",
-  cap: "Cap",
-  removeRow: "Remove",
-  archiveRow: "Archive",
-  addACategory: "+ Add a category",
-  chooseACategory: "Choose a category…",
-  newCategoryOption: "New category…",
-  newCategoryName: "New category name",
-  addCategory: "Add",
-  saveBudget: "Save budget",
   cancel: "Cancel",
-  // The suggestion list built from a template's `missing` names (spec
-  // decision 6, budgetTemplates.ts's own comment) -- a name the template
-  // named but the household has no live category for yet.
-  suggestedByTemplate: "Suggested by this template",
-  // The same list when a saved budget was loaded: categories it capped that
-  // the household archived after saving it. "Add" restores one with its cap.
-  archivedSinceSaved: "Archived since this was saved",
-  // Shown on a row whose "Add" resolved to an ARCHIVED category rather than
-  // a brand-new one (the archived-name gotcha the Task 13 review flagged:
-  // creating a category with a name an archived row already holds 409s on
-  // categories_household_id_name_key). Saving restores it instead of
-  // creating a duplicate name the database would refuse anyway.
-  willRestore: "Archived — saving will restore it instead of creating a duplicate.",
-  // 409 CATEGORY_NAME_TAKEN's server message is generic ("A category with
-  // that name already exists.", no name in `details`) -- named here from
-  // the name the modal itself just attempted, which it already knows
-  // client-side, rather than waiting on a server response that never
-  // carries it.
+  // Said before the name is sent. The server's own refusal does not name it.
   categoryNameTaken: (name: string) => `"${name}" is already a category name in this household.`,
-  // Save's field checks (budgetModalValidation.ts). Each names what is wrong
-  // rather than one "enter a number" for every refusal, so a person who typed
-  // a real number is never told to type a number.
-  capNotANumber: (name: string) => `Enter a cap for "${name}" as a number, or leave it blank for 0.`,
+  // Why an amount was refused. Each says what is wrong rather than one "enter a
+  // number" for every refusal, so a person who typed a real number is never
+  // told to type a number.
+  capNotANumber: (name: string) => `Enter a cap for "${name}" as a number, or leave it blank for no cap.`,
   capNegative: (name: string) => `A cap can't be negative. Check "${name}".`,
   incomeNotANumber: "Enter income as a number, or leave it blank.",
   incomeNegative: "Expected income can't be negative.",
   amountTooLarge: (max: string) => `The most a cap can be is ${max}.`,
-  categoryNeedsName: "Every category needs a name.",
 
-  // The saved-budget picker at the top of Edit budget. Loading one replaces
-  // the dialog's income and every row, so it asks first once anything has
-  // been changed.
-  loadSavedBudget: "Load a saved budget",
-  chooseASavedBudget: "Choose a saved budget…",
-  // Under the picker once a saved budget has filled the dialog. The picker
-  // itself goes back to its prompt, so the same one can be picked again to
-  // start over.
-  filledFromSavedBudget: (name: string) => `Filled from '${name}'.`,
-  replaceMonthCaps: (name: string) => `Replace this month's caps with '${name}'?`,
+  // A month that can be looked at and not changed. The server decides which;
+  // this only says its rule in words.
+  monthNotEditable: (month: string) =>
+    `No budget can be set for ${month}. Budgets go from January 2000 up to two years ahead.`,
+
+  // The page's own income bar. Budgeted there is the same figure, and the same
+  // word, as the card below it.
+  leftToBudget: "Left to budget",
+  incomeTooLarge: (max: string) => `The most income can be is ${max}.`,
+  overIncome: (amount: string) => `${amount} over your income`,
+  // Under an amount field whose save failed with no reason from the server.
+  amountSaveError: "Something went wrong. Please try again.",
+
+  // The list of categories, where caps are typed and categories are managed.
+  sheet: {
+    category: "Category",
+    cap: "Cap",
+    spent: "Spent",
+    left: "Left",
+    // The same two figures as words, on a phone, where there are no headings.
+    spentWord: "spent",
+    leftWord: "left",
+    over: (amount: string) => `${amount} over`,
+    noFigure: "–",
+    capFor: (name: string) => `Cap for ${name}`,
+    // What an empty cap field says, so that it reads as something to do.
+    setCap: "Set cap",
+    // Offered as the cap, from what the last three months cost.
+    usuallySpend: (amount: string) => `You usually spend about ${amount}.`,
+    useIt: "Use it",
+    newCategory: "+ New category",
+    newCategoryName: "New category name",
+    add: "Add",
+    moreActionsFor: (name: string) => `More actions for ${name}`,
+    rename: "Rename",
+    archive: "Archive",
+    restore: "Restore",
+    restoreNamed: (name: string) => `Restore ${name}`,
+    newNameFor: (name: string) => `New name for ${name}`,
+    saveName: "Save name",
+    saveError: "Something went wrong. Please try again.",
+    archivedCategories: (count: number) => `Archived categories (${count})`,
+    incomeCategories: (count: number) => `Income categories (${count})`,
+  },
+
+  // Giving the month's uncategorised spending a category.
+  sortUncategorised: {
+    open: "Sort these",
+    title: (month: string) => `Uncategorised in ${month}`,
+    howItSaves: "Pick a category and it is saved straight away.",
+    // Names the expense, because every row has the same field.
+    categoryFor: (description: string, date: string, amount: string) =>
+      `Category for ${description}, ${date}, ${amount}`,
+    loading: "Loading…",
+    allSorted: "All sorted",
+    loadMore: "Load more",
+    loadError: "Couldn't load these expenses.",
+    saving: "Saving…",
+    saveError: "Something went wrong. Please try again.",
+    noLongerThere: "This expense is no longer there. It may have been deleted on another device.",
+    refreshList: "Refresh the list",
+    refreshing: "Refreshing…",
+    refreshError: "Couldn't refresh the list. Please try again.",
+  },
+
+  // The ways to start a month that has no caps yet.
+  startMonth: {
+    startWith: "Start with:",
+    copy: (month: string) => `Copy ${month}`,
+    nothingToCopy: (month: string) => `${month} has no caps left to copy.`,
+    useUsualSpending: "Use my usual spending",
+    noUsualSpendingLeft: "No categories left to fill in from your usual spending.",
+    startError: "Something went wrong. Please try again.",
+  },
+
+  leaveUnsaved: {
+    title: "Leave this page?",
+    // `label` is the field's own name, "Cap for Groceries", put mid-sentence.
+    isNotSaved: (label: string) => `Your ${label.charAt(0).toLowerCase()}${label.slice(1)} isn't saved.`,
+    stay: "Stay",
+    leave: "Leave without saving",
+  },
+
+  // The category field in the transaction and bill forms (CategoryPicker.tsx).
+  categoryPicker: {
+    listLabel: "Categories",
+    newNameHint: "Type a new name to add a category.",
+    choose: "Choose a category",
+    loading: "Loading…",
+    create: (name: string) => `+ Create "${name}"`,
+    restore: (name: string) => `Restore "${name}"`,
+    creating: "Creating…",
+    restoring: "Restoring…",
+    archivedName: (name: string) => `${name} (archived)`,
+    // A category is chosen but its name is not known, usually because the
+    // list could not be loaded. Never the "no category" text: that is untrue.
+    keptUnnamed: "Current category kept",
+    nameClash: (name: string, kind: "expense" | "income") =>
+      `"${name}" is already an ${kind} category. Choose another name.`,
+    notSaved: (text: string) => `"${text}" was not saved as a category. Open the list to pick it or create it.`,
+    loadError: "Couldn't load your categories.",
+    saveError: "Something went wrong. Please try again.",
+  },
+
+  // Saving the month as a template, when the name is taken. The "no" button
+  // says what it does, rather than being a second Cancel in the same dialog.
   replace: "Replace",
-  // The confirms' "no" buttons each say what happens, rather than a second
-  // and third "Cancel" beside the dialog's own Cancel.
-  keepMyChanges: "Keep my changes",
-  // "Save as a named budget…" beside Save budget. Its own Save button says
-  // "named budget" so it can never be read as the month's Save budget.
-  saveAsNamedBudget: "Save as a named budget…",
-  savedBudgetName: "Name for this saved budget",
-  saveNamedBudget: "Save named budget",
-  replaceSavedBudget: (name: string) => `Replace the saved budget '${name}'?`,
   chooseAnotherName: "Choose another name",
   notNow: "Not now",
-  saveBudgetFirst: "Save budget first, so these category changes are kept.",
-  // Without this the save is silent: the dialog stays open and nothing else
-  // on screen changes.
   savedAsNamedBudget: (name: string) => `Saved as '${name}'.`,
 
-  // The Saved budgets dialog, opened from the page header: the household's
-  // saved budgets, each with Rename and Delete.
-  savedBudgets: "Saved budgets",
-  savedBudgetsLoading: "Loading…",
-  savedBudgetsLoadError: "Couldn't load your saved budgets.",
-  savedBudgetsEmpty: "Set up a month the way you like it, then press 'Save as a named budget' in Edit budget.",
-  renameSavedBudget: "Rename",
-  newSavedBudgetName: (name: string) => `New name for '${name}'`,
-  saveName: "Save name",
-  deleteSavedBudget: "Delete",
-  // Says the delete is permanent, and that no month loses its caps: each
-  // month keeps its own copy of whatever it was filled from.
-  deleteSavedBudgetConfirm: (name: string) =>
-    `Delete the saved budget '${name}'? This can't be undone. Months that used it keep their caps.`,
-  keepIt: "Keep it",
-  deleteIt: "Delete it",
-  // A 404 on rename or delete: someone else in the household deleted it
-  // first. The server's own "That could not be found." doesn't say what.
-  savedBudgetAlreadyDeleted: "This saved budget has already been deleted.",
-  somethingWentWrong: "Something went wrong. Please try again.",
+  // The Templates dialog, opened from the page header, and its button.
+  templates: {
+    title: "Templates",
+    loading: "Loading…",
+    tryAgain: "Try again",
+    somethingWentWrong: "Something went wrong. Please try again.",
+
+    // The household's own templates.
+    yours: "Your templates",
+    loadError: "Couldn't load your templates.",
+    empty: "No templates of your own yet. Set up a month the way you like it, then save it as a template.",
+    use: "Use",
+    rename: "Rename",
+    newName: (name: string) => `New name for '${name}'`,
+    saveName: "Save name",
+    remove: "Delete",
+    // Says the delete is permanent, and that no month loses its caps: each
+    // month keeps its own copy of whatever it was filled from.
+    removeConfirm: (name: string) =>
+      `Delete the template '${name}'? This can't be undone. Months that used it keep their caps.`,
+    keepIt: "Keep it",
+    removeIt: "Delete it",
+    // Someone else in the household deleted it first. It names the template
+    // because its row is gone by the time this shows.
+    alreadyDeleted: (name: string) => `'${name}' was already deleted.`,
+
+    // Saving the month on screen as a template.
+    saveMonthAs: (monthName: string) => `Save ${monthName} as a template…`,
+    nothingToSave: (monthName: string) => `${monthName} has no caps to save yet.`,
+    name: "Template name",
+    save: "Save template",
+    replaceConfirm: (name: string) => `Replace '${name}'?`,
+
+    // The preview shown before a template is used.
+    back: "Back to templates",
+    caps: "Caps",
+    useFor: (month: string) => `Use for ${month}`,
+    incomeChanges: (from: string, to: string) => `Expected income changes from ${from} to ${to}.`,
+    incomeNotANumber: "Enter income as a number.",
+    incomeZero: "Enter an income above 0.",
+    incomeTooSmall: "This income is too small to split.",
+    replacesCaps: (monthName: string, count: number) =>
+      `This replaces ${monthName}'s ${count} ${count === 1 ? "cap" : "caps"}.`,
+    toAdd: "Not in your categories",
+    add: "Add",
+    toRestore: "Archived categories",
+    restore: "Restore",
+    // Using a template with no caps would only empty the month, so Use is
+    // disabled and one of these says why.
+    addOrRestoreFirst: "Add or restore a category to use this template.",
+    noUsableCaps: "This template has no caps you can use.",
+  },
 
   // BudgetHistoryModal.tsx (Task 15) copy below.
   historyModalTitle: "Budget history",

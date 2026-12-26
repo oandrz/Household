@@ -27,11 +27,15 @@ export const OVERVIEW_COPY = {
   netWorthChangeNote: "this month",
 
   budgetHeading: "This month",
-  // The never-budgeted state. The wording matches BudgetPage's own empty
-  // state, which is the screen this card links to.
-  budgetNone: "No budget set yet",
+  // Covers both a month with no budget row and one whose row holds no caps
+  // (only an income typed, or every cap cleared): from here they are the same
+  // thing, and the Budget page this links to treats them alike.
+  budgetNoCaps: "No caps set yet",
   budgetSetUp: "Set a budget",
+  // Under the percentage, which says what the first amount is.
   budgetOf: (spent: string, budgeted: string) => `${spent} of ${budgeted}`,
+  // On its own, when there is no percentage.
+  budgetSpentOf: (spent: string, budgeted: string) => `${spent} spent of ${budgeted} budgeted`,
 
   // NextBillCard.tsx. amountLabel/dateLabel are pre-formatted by the caller
   // (formatMoney/monthDayLabel), the same split BudgetCard's own budgetOf
@@ -44,8 +48,8 @@ export const OVERVIEW_COPY = {
   // for the identical figure, restated here: "names it as overdue rather
   // than printing a past date as though upcoming."
   nextBillOverdueClause: (billName: string) => `${billName} · Overdue`,
-  // The household has never added a live bill at all -- mirrors
-  // budgetNone/goalsNone's own "nothing set up yet" shape below.
+  // The household has never added a live bill at all -- the same "nothing set
+  // up yet" shape as budgetNoCaps above and goalsNone below.
   nextBillNone: "No bills yet",
   nextBillAdd: "Add a bill",
   // Distinct from nextBillNone: summary.billCount > 0 here, so this
@@ -75,7 +79,7 @@ export const OVERVIEW_COPY = {
   goalsWithNoDate: (count: number) => `${count} with no date`,
   // The household has no live goals at all yet -- not the same state as
   // datedCount: 0, which still has goals, just none with a date. Mirrors
-  // budgetNone/budgetSetUp above: a way in, not a blank card.
+  // budgetNoCaps/budgetSetUp above: a way in, not a blank card.
   goalsNone: "No goals yet",
   // Every live goal is achieved. Distinct from goalsNone (never had one) and
   // from the dateless case (has goals, none of them dated): both of those

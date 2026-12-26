@@ -80,3 +80,33 @@ export function CloseIcon({ className = "h-3.5 w-3.5" }: IconProps) {
     </svg>
   );
 }
+
+// Three dots: more things can be done with this row.
+export function MoreIcon({ className = "h-[18px] w-[18px]" }: IconProps) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false">
+      <circle cx="5" cy="12" r="1.8" />
+      <circle cx="12" cy="12" r="1.8" />
+      <circle cx="19" cy="12" r="1.8" />
+    </svg>
+  );
+}
+
+// Points right for a closed section. The caller turns it down when open.
+export function ChevronIcon({ className = "h-3.5 w-3.5" }: IconProps) {
+  return (
+    <svg
+      className={className}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path d="M9 5l7 7-7 7" />
+    </svg>
+  );
+}

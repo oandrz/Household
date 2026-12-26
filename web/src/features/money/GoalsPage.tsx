@@ -243,12 +243,11 @@ export function GoalsPage() {
           small and independent of `goals.data`, so in practice it has
           settled by the time a person has clicked anything on this page;
           this guard only matters for an implausibly fast double-click.
-          onSaved and onClose both just close the modal -- the same
-          BudgetPage.tsx/BudgetModal convention, since createGoal/updateGoal
-          (useGoals.ts) already invalidate the goals query on success, so
-          this page's own `useGoals({ includeArchived })` call -- mounted
-          and active the whole time the modal is open -- refetches on its
-          own with no extra call needed here. */}
+          onSaved and onClose both just close the modal, since
+          createGoal/updateGoal (useGoals.ts) already invalidate the goals
+          query on success, so this page's own `useGoals({ includeArchived })`
+          call -- mounted and active the whole time the modal is open --
+          refetches on its own with no extra call needed here. */}
       {modalGoal && currencies.data && (
         <GoalModal
           {...(modalGoal === "new" ? { mode: "create" as const } : { mode: "edit" as const, goal: modalGoal })}

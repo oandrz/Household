@@ -4,30 +4,26 @@
 // it is comes from the `mode` union below, which carries the bill itself in
 // edit mode.
 //
-// Owns its own useAccounts/useCategories/useHouseholdMembers calls, mounted
-// only while the modal is open (BillsPage.tsx's own conditional render), so
-// none of the three fires on every Bills page load -- the same reason
-// TransactionModal.tsx's own header comment gives for its categories query.
+// Owns its own useAccounts/useHouseholdMembers calls, mounted only while the
+// modal is open (BillsPage.tsx's own conditional render), so neither fires on
+// every Bills page load; CategoryPicker loads the categories the same way.
 // This is *unlike* TransactionModal, which takes `accounts`/`members` as
-// props already resolved by TransactionsPage: BillsPage.tsx fetches none of
-// the three today, and handing it three new queries just to pass down here
-// would be exactly the "a page grows a modal's worth of orchestration" shape
+// props already resolved by TransactionsPage: BillsPage.tsx fetches neither
+// today, and handing it two new queries just to pass down here would be
+// exactly the "a page grows a modal's worth of orchestration" shape
 // useBills.ts's own header comment already warns TransactionsPage.tsx fell
 // into.
 //
-// Split into an outer BillModal (the three queries, plus the one gate that
-// actually matters) and an inner BillModalForm (every useState hook) --
-// BudgetModal.tsx's own shape, for the identical reason: a useState
-// initialiser that reads `accounts` before the query has resolved would seed
-// a default that never updates once the real list arrives, since an
+// Split into an outer BillModal (the two queries, plus the one gate that
+// actually matters) and an inner BillModalForm (every useState hook): a
+// useState initialiser that reads `accounts` before the query has resolved
+// would seed a default that never updates once the real list arrives, since an
 // initialiser only runs on a component's first mount. Only `accounts.data`
-// gates the split -- it is the one query a stateful default (the create
-// path's own Pay from account, and every Amount currency lookup) is derived
-// from. Categories and members are NOT gated the same way: neither seeds a
-// stateful default, only an <option> list, so each is handed down as
-// `data ?? []` and simply renders empty until its own query resolves --
-// TransactionModal.tsx's own `(categories.data ?? []).filter(...)` already
-// tolerates the identical gap for the identical hook.
+// gates the split -- it is the one query a stateful default (the create path's
+// own Pay from account, and every Amount currency lookup) is derived from.
+// Members are NOT gated the same way: they seed no stateful default, only an
+// <option> list, so they are handed down as `data ?? []` and simply render
+// empty until their own query resolves.
 import { type FormEvent, useState } from "react";
 import { Field } from "../../components/Field";
 import { FIELD_CONTROL_CLASS } from "../../components/fieldClasses";
@@ -42,10 +38,9 @@ import type { MemberView } from "../settings/schemas";
 import { useHouseholdMembers } from "../settings/useHouseholdMembers";
 import { BILL_COPY, CADENCE_OPTIONS } from "./billCopy";
 import { useHouseholdDateInput } from "../auth/useHouseholdDateInput";
+import { CategoryPicker } from "./CategoryPicker";
 import { describeAmountError, minorUnitsToInputValue, toMinorUnits } from "./formatMoney";
 import type { Account } from "./schemas";
-import type { Category } from "./transactionSchemas";
-import { useCategories } from "./useTransactions";
 import { useAccounts } from "./useAccounts";
 import { useCreateBill, useRestoreBill, useUpdateBill, type CreateBillBody, type UpdateBillBody } from "./useBills";
 import { parseEnum } from "../../lib/parseEnum";
@@ -67,7 +62,6 @@ type BillModalProps = BillModalMode & {
 export function BillModal(props: BillModalProps) {
   const { onClose } = props;
   const accounts = useAccounts(false);
-  const categories = useCategories();
   const members = useHouseholdMembers();
 
   const title = props.mode === "edit" ? BILL_COPY.editBillModalTitle : BILL_COPY.addBillModalTitle;
@@ -75,11 +69,10 @@ export function BillModal(props: BillModalProps) {
   // Loading and failed are two states, not one. `!accounts.data` alone meant
   // a failed GET /accounts rendered "Loading…" for as long as the modal
   // stayed open -- react-query gives up retrying, so nothing ever arrives to
-  // replace it. BudgetModal.tsx closed this exact shape and its own comment
-  // says why. Unlike BudgetModal there is no fallback list to degrade to
-  // here: this modal cannot offer a Pay from account, or know the currency
-  // an amount is being typed in, without accounts -- so it says so plainly
-  // instead of pretending to still be working.
+  // replace it. There is no fallback list to degrade to here: this modal
+  // cannot offer a Pay from account, or know the currency an amount is being
+  // typed in, without accounts -- so it says so plainly instead of pretending
+  // to still be working.
   if (accounts.isError) {
     return (
       <Modal open onClose={onClose} title={title}>
@@ -103,7 +96,6 @@ export function BillModal(props: BillModalProps) {
     <BillModalForm
       {...props}
       accounts={accounts.data.accounts}
-      categories={categories.data ?? []}
       members={members.data ?? []}
     />
   );
@@ -115,11 +107,10 @@ export function BillModal(props: BillModalProps) {
 function BillModalForm(
   props: BillModalProps & {
     accounts: Account[];
-    categories: Category[];
     members: MemberView[];
   },
 ) {
-  const { accounts, categories, members, onClose, onSaved } = props;
+  const { accounts, members, onClose, onSaved } = props;
   // The bill being edited, or null while creating -- read once from the
   // `mode` union, so every use of it below is checked by the compiler.
   const bill = props.mode === "edit" ? props.bill : null;
@@ -141,6 +132,8 @@ function BillModalForm(
   // rather than null for that case -- null is what asks for today.
   const [nextDueInput, setNextDueInput] = useHouseholdDateInput(bill ? (bill.nextDue ?? "") : null);
   const [categoryId, setCategoryId] = useState(bill?.categoryId ?? "");
+  // True while the category field is creating or restoring one.
+  const [isCategoryBusy, setIsCategoryBusy] = useState(false);
   const [payFromAccountId, setPayFromAccountId] = useState(() => bill?.payFromAccountId ?? accounts[0]?.id ?? "");
   const [paidByMembershipId, setPaidByMembershipId] = useState(bill?.paidByMembershipId ?? "");
   const [autopay, setAutopay] = useState(bill?.autopay ?? false);
@@ -151,9 +144,8 @@ function BillModalForm(
   const [saveError, setSaveError] = useState<string | null>(null);
   // Set only for a 409 BILL_NAME_TAKEN whose body names an archived bill --
   // writeBillWriteError's own lookup, which finds the archived bill itself so
-  // this modal never has to guess which one collided (BudgetModal.tsx's
-  // categoryNameTaken / GoalModal.tsx's restoreGoalId, the same pattern for a
-  // third resource).
+  // this modal never has to guess which one collided (GoalModal.tsx's
+  // restoreGoalId, the same pattern for another resource).
   const [restoreBillId, setRestoreBillId] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [isRestoring, setIsRestoring] = useState(false);
@@ -177,11 +169,6 @@ function BillModalForm(
   // settled -- forcing a date here would mean the only way to rename a
   // settled bill is to also give it a new due date.
   const nextDueRequired = bill === null || bill.nextDue !== null;
-
-  // Bills only ever produce expense transactions (decision 1: "a bill is an
-  // actual payment to an actual company"), so this filters the same way
-  // TransactionModal.tsx's own relevantCategories does for its Expense tab.
-  const relevantCategories = categories.filter((c) => c.kind === "expense");
 
   async function handleSave(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -381,29 +368,16 @@ function BillModalForm(
 
         <FieldPair>
           <Field label={BILL_COPY.categoryLabel} htmlFor="bill-modal-category">
-            <select
+            {/* A bill is a payment to a company, so its category is always an
+                expense one. */}
+            <CategoryPicker
               id="bill-modal-category"
+              kind="expense"
               value={categoryId}
-              onChange={(event) => setCategoryId(event.target.value)}
-              className={FIELD_CONTROL_CLASS}
-            >
-              <option value="">{BILL_COPY.noCategoryOption}</option>
-              {/* Only reachable if the bill's own category has since been
-                  archived -- useCategories() fetches live categories only, so
-                  a still-selected archived category would otherwise vanish
-                  from the list and this select would show blank instead of
-                  what the bill actually has. A display fix only: categoryId
-                  already holds the real id in state regardless of whether an
-                  <option> exists to show it. */}
-              {categoryId !== "" && !relevantCategories.some((c) => c.id === categoryId) && (
-                <option value={categoryId}>{bill?.categoryName ?? categoryId}</option>
-              )}
-              {relevantCategories.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
+              onChange={setCategoryId}
+              noneLabel={BILL_COPY.noCategoryOption}
+              onBusyChange={setIsCategoryBusy}
+            />
           </Field>
 
           <Field label={BILL_COPY.payFromLabel} htmlFor="bill-modal-pay-from">
@@ -414,11 +388,12 @@ function BillModalForm(
               onChange={(event) => setPayFromAccountId(event.target.value)}
               className={FIELD_CONTROL_CLASS}
             >
-              {/* Same reasoning as Category above, for the identical case:
-                  the bill's own pay-from account has since been archived.
-                  A display fix only, not what makes the submitted id
-                  correct -- payFromAccountId already holds the real id in
-                  state either way. */}
+              {/* Only reachable if the bill's own pay-from account has since
+                  been archived: useAccounts(false) fetches live accounts
+                  only, so it would otherwise vanish from the list and this
+                  select would show blank instead of what the bill has. A
+                  display fix only -- payFromAccountId already holds the real
+                  id in state either way. */}
               {payFromAccountId !== "" && !accounts.some((a) => a.id === payFromAccountId) && (
                 <option value={payFromAccountId}>{bill?.accountName ?? payFromAccountId}</option>
               )}
@@ -493,7 +468,7 @@ function BillModalForm(
           onSecondary={onClose}
           primaryLabel={isEditing ? BILL_COPY.saveBillSubmit : BILL_COPY.addBillSubmit}
           primaryType="submit"
-          primaryDisabled={isSaving}
+          primaryDisabled={isSaving || isCategoryBusy}
         />
       </form>
     </Modal>

@@ -37,7 +37,7 @@ export function QuickAddMenu({ accounts }: { accounts: Account[] }) {
   // regardless (['me'] from OverviewPage's own useMe() above this
   // component, ['currencies'] from BudgetCard's, and useCurrencies' own
   // staleTime: Infinity means neither ever re-fetches once cached), so this
-  // costs no request TransactionModal's useCategories/AccountModal's own
+  // costs no request TransactionModal's categories/AccountModal's own
   // fetches would have to avoid by staying deferred.
   const me = useMe();
   const currencies = useCurrencies();
@@ -133,7 +133,7 @@ export function QuickAddMenu({ accounts }: { accounts: Account[] }) {
 
       {/* All three mounted only while actually open, matching
           TransactionsPage's own AccountModal/TransactionModal. Each modal
-          carries queries of its own -- TransactionModal's useCategories,
+          carries queries of its own -- TransactionModal's categories,
           AccountModal's currencies and members -- and mounting them
           alongside the menu would fire those on every visit to the app's
           front door, whether or not anyone ever opens one. GoalModal takes

@@ -17,7 +17,8 @@ export function RequireCapability({ cap }: { cap: string }) {
 
   if (!me.data) return null;
   if (!me.data.capabilities.includes(cap)) {
-    return <Navigate to="/" replace />;
+    // ignoreBlocker for the reason RequireAuth gives.
+    return <Navigate to="/" replace ignoreBlocker />;
   }
 
   return <Outlet />;

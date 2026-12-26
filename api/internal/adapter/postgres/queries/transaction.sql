@@ -191,11 +191,14 @@ DELETE FROM transactions
 WHERE household_id = $1 AND id = $2
 RETURNING id;
 
--- ListTransactions serves the ledger and all five of its filters. Each is
+-- ListTransactions serves the ledger and all six of its filters. Each is
 -- written as `(sqlc.narg(x)::type IS NULL OR column = ...)`, so an unset
 -- filter is a no-op inside one prepared statement rather than a separate
--- query per combination -- thirty-two hand-written variants would drift,
+-- query per combination -- sixty-four hand-written variants would drift,
 -- and a concatenated string would be an injection surface.
+--
+-- uncategorised is a plain boolean, not a narg: false means "no filter",
+-- so there is no NULL to confuse with an unreadable id.
 --
 -- The account filter matches EITHER side: a transfer belongs in the ledger
 -- of both accounts it touches.
@@ -227,6 +230,7 @@ WHERE t.household_id = $1
        OR t.from_account_id = sqlc.narg('account_id')::uuid
        OR t.to_account_id   = sqlc.narg('account_id')::uuid)
   AND (sqlc.narg('category_id')::uuid IS NULL OR t.category_id = sqlc.narg('category_id')::uuid)
+  AND (NOT sqlc.arg('uncategorised')::boolean OR t.category_id IS NULL)
   AND (sqlc.narg('paid_by')::uuid IS NULL OR t.paid_by_membership_id = sqlc.narg('paid_by')::uuid)
   AND (sqlc.narg('month_start')::date IS NULL
        OR (t.occurred_on >= sqlc.narg('month_start')::date

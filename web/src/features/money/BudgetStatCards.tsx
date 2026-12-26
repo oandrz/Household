@@ -5,6 +5,7 @@
 // Remaining and the pace figure both come straight from the wire
 // (BudgetService.Month already computed them; re-deriving here would be a
 // second place that math could drift from the server's own answer).
+import type { ReactNode } from "react";
 import { BUDGET_COPY } from "./budgetCopy";
 import { formatMoney } from "./formatMoney";
 
@@ -16,13 +17,13 @@ function StatCard({
 }: {
   testId: string;
   label: string;
-  value: string;
+  value: ReactNode;
   valueClassName?: string;
 }) {
   return (
-    <div data-testid={testId} className="rounded-xl border border-hairline bg-card px-[22px] py-[18px]">
+    <div data-testid={testId} className="min-w-0 rounded-xl border border-hairline bg-card px-[22px] py-[18px]">
       <div className="text-xs text-muted">{label}</div>
-      <div className={`mt-1.5 text-2xl font-semibold tracking-[-0.02em] ${valueClassName ?? "text-ink"}`}>
+      <div className={`mt-1.5 text-2xl font-semibold tracking-[-0.02em] [overflow-wrap:anywhere] ${valueClassName ?? "text-ink"}`}>
         {value}
       </div>
     </div>
@@ -57,17 +58,9 @@ export function BudgetStatCards({
   spentSoFar: boolean;
 }) {
   return (
-    // 320px floor violation (measured: the Daily pace card's own value --
-    // e.g. "S$214.95/day" -- laid out at 148px, wider than the 92px of
-    // content width two unprefixed columns leave after this card's own
-    // px-[22px] padding, pushing the document to a 339px scrollWidth). The
-    // base was `grid-cols-2` -- too narrow for a currency figure at the
-    // floor -- not the pre-existing `md:grid-cols-4` (that breakpoint stays;
-    // FieldPair.tsx's own comment on why this file was left out of its
-    // shared two-column pattern is about `md` specifically, not about this
-    // floor). One column at the floor, `sm:grid-cols-2` restoring the
-    // two-up layout once there is room for it, same shape FieldPair.tsx uses.
-    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-4">
+    // One column at 320px, where two leave 92px for an amount. Four only from
+    // xl: beside the sidebar at 1024px each card is too narrow for one.
+    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
       <StatCard
         testId="budget-stat-budgeted"
         label={BUDGET_COPY.budgeted}
@@ -92,7 +85,15 @@ export function BudgetStatCards({
         <StatCard
           testId="budget-stat-pace"
           label={BUDGET_COPY.dailyPace}
-          value={`${formatMoney(dailyPaceMinor, currency, symbol)}${BUDGET_COPY.perDayLeft}`}
+          value={
+            // The longest of the four. It breaks before "/day left" first, so
+            // that the amount stays in one piece.
+            <>
+              {formatMoney(dailyPaceMinor, currency, symbol)}
+              <wbr />
+              {BUDGET_COPY.perDayLeft}
+            </>
+          }
         />
       )}
     </div>

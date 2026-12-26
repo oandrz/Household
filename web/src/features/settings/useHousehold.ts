@@ -60,6 +60,12 @@ export function useUpdateHousehold() {
         queryClient.invalidateQueries({ queryKey: meQueryKey }),
         // Cashflow is totalled in the primary currency.
         queryClient.invalidateQueries({ queryKey: cashflowRootKey }),
+        // So is everything on Budget, where Settings sends people next to
+        // check their caps.
+        queryClient.invalidateQueries({ queryKey: ["budget"] }),
+        queryClient.invalidateQueries({ queryKey: ["budget-history"] }),
+        queryClient.invalidateQueries({ queryKey: ["budget-suggestions"] }),
+        queryClient.invalidateQueries({ queryKey: ["budget-presets"] }),
       ]);
     },
   });

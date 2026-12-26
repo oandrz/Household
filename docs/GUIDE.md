@@ -226,6 +226,84 @@ yours.
 
 ---
 
+## Setting a budget
+
+**Money → Budget.** Only the household's owners can see it. The arrows beside
+the month change the month. There is no Save button: each number saves itself.
+
+A **cap** is the most you plan to spend on a category in a month.
+
+### Set a cap
+
+1. Find the category's row and type in its **Cap** box. An empty box says
+   "Set cap".
+2. Press **Enter**. The cap is saved and the cursor moves to the next one.
+   Clicking anywhere else saves it too. **Escape** puts the old number back.
+
+An empty box and `0` are different. **Empty** means no cap: the category is not
+part of your budget. **0** means "spend nothing here", so any spending shows as
+over.
+
+If a number cannot be saved, it stays in the box with the reason under it. If
+you try to leave the page then, Hearth asks "Leave this page?". **Stay** takes
+you back to it; **Leave without saving** drops it.
+
+Under a category with no cap you may see "You usually spend about S$75.00."
+Press **Use it** to take that number. It is the average of your last three full
+months.
+
+Type your **Expected income** at the top to see what is **Left to budget**. The
+income is optional.
+
+### Add, rename or archive a category
+
+- **Add:** press **+ New category** under the list, type a name and press
+  **Add**. The cursor goes to the new category's cap.
+- **Rename or archive:** press **⋯** at the end of the row. Archiving hides a
+  category from new spending and keeps its history. To bring it back, open
+  **Archived categories** at the bottom and press **Restore**.
+
+You can also make a category while adding a transaction or a bill. Type its
+name in the category box and choose **+ Create "…"**. A line above the list
+reminds you.
+
+### Start a new month
+
+A new month starts empty. Hearth never fills it by itself. While the month has
+no caps, the page offers three ways to start:
+
+- **Copy October** copies the caps of the last month that had any. The button
+  names that month.
+- **Use my usual spending** sets a cap for each category from what you usually
+  spend.
+- **Templates** opens your templates (below).
+
+The first two never change a number you have already typed. You can also ignore
+all three and type.
+
+### Use a template
+
+A template is a set of caps with a name, such as "Normal month", that you can
+use for any month. **Family of four** and **50 / 30 / 20** come with Hearth.
+
+- **Make one:** set the month up the way you like it, press **Templates**, then
+  **Save January as a template…**, and give it a name.
+- **Use one:** press **Templates**, then **Use** beside it. You see every cap it
+  would set, and nothing has changed yet. **Use for January 2027** replaces that
+  month's caps with these.
+- **Rename or delete:** in the same list.
+
+Each month keeps its own copy of the numbers. Changing or deleting a template
+later never changes a month.
+
+### Sort uncategorised spending
+
+If some spending has no category, the list ends with an **Uncategorised** row.
+Press **Sort these** and pick a category for each expense. Each choice is saved
+straight away. When none are left it says "All sorted".
+
+---
+
 ## Logging spending from Telegram
 
 If the install has a bot and you signed in through Telegram at least once,
@@ -289,8 +367,9 @@ any of these; they are there so the service stays quick for everyone.
 - **People** — 30 members, 20 invites waiting at once, 20 API tokens in use.
 - **Text** — names up to 80 characters, a transaction description up to 200,
   notes up to 500. The boxes stop you typing past the limit.
-- **Budgets** — any month from January 2000 to two years ahead.
-- **Saved budgets** — 200. Deleting one frees its place.
+- **Budgets** — any month from January 2000 to two years ahead. Other months
+  open to look at only, and say so at the top.
+- **Budget templates** — 200 of your own. Deleting one frees its place.
 
 At a limit the form says which one, for example "This household has reached
 Hearth's limit of 200 accounts. Archived accounts count towards it." The
@@ -311,13 +390,7 @@ If Hearth says it "took too long to answer", try again in a moment.
 
 ## What is not built yet
 
-The sidebar shows where these will go. Clicking through tells you which stage
-each belongs to.
-
-- **Money** — accounts, transactions, budget, savings goals, bills
-- **Marriage** — monthly check-ins, vision and goals, shared agreements
 - **Family** — the shared calendar
-- **Overview** — the home screen pulling the above together
 - **Kids' view** — a limited view for children
 - **Connected accounts** — linking a bank. Note that automatic bank sync is not
   possible for an app like this; accounts will be added manually or by

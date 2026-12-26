@@ -6,8 +6,8 @@
 // the delete control; absent, the form starts blank.
 //
 // Follows AccountModal.tsx's shape (the components/Modal primitive, the
-// select-not-pills choice for Owner/Type there and Paid-by/Category/Account
-// here, the field-error-then-mutation-error rendering order) but does not
+// select-not-pills choice for Owner/Type there and Paid-by/Account here, the
+// field-error-then-mutation-error rendering order) but does not
 // own its own mutations the way AccountModal does: `onSubmit`/`onDelete` are
 // passed in, because Task 16 must translate the same field set into either a
 // POST body or a real-patch PATCH body (updateTransactionRequest's pointers
@@ -21,9 +21,9 @@ import { Modal } from "../../components/Modal";
 import { ModalActions } from "../../components/ModalActions";
 import { useConfirmAction } from "../../components/useConfirmAction";
 import { apiErrorMessage } from "../../api/errorMessage";
+import { CategoryPicker } from "./CategoryPicker";
 import { describeAmountError, minorUnitsToInputValue, toMinorUnits } from "./formatMoney";
 import { TRANSACTIONS_COPY } from "./transactionCopy";
-import { useCategories } from "./useTransactions";
 import type { Account } from "./schemas";
 import type { Transaction, TransactionKind } from "./transactionSchemas";
 import { useHouseholdDateInput } from "../auth/useHouseholdDateInput";
@@ -74,7 +74,6 @@ export function TransactionModal({
   members: { id: string; name: string }[];
 }) {
   const isEditing = initial !== undefined;
-  const categories = useCategories();
 
   const [kind, setKind] = useState<TransactionKind>(initial?.kind ?? "expense");
   // A new transaction is dated the household's today. The ledger opens on
@@ -86,6 +85,8 @@ export function TransactionModal({
     initial ? minorUnitsToInputValue(initial.amount.amountMinor, initial.amount.currency) : "",
   );
   const [categoryId, setCategoryId] = useState(initial?.categoryId ?? "");
+  // True while the category field is creating or restoring one.
+  const [isCategoryBusy, setIsCategoryBusy] = useState(false);
   const [paidByMembershipId, setPaidByMembershipId] = useState(initial?.paidByMembershipId ?? "");
 
   // The expense/income forms show one "Account" field; internally it is
@@ -180,17 +181,9 @@ export function TransactionModal({
   const primaryAccount = kind === "transfer" ? fromAccount : accounts.find((a) => a.id === accountId);
   const primaryCurrency = primaryAccount?.balance?.currency ?? "";
 
-  const relevantCategories = (categories.data ?? []).filter(
-    (c) => c.kind === (kind === "income" ? "income" : "expense"),
-  );
-
-  // A review caught categoryId surviving a kind switch: relevantCategories
-  // only filters what the select *displays*, and setKind on its own never
-  // touched the id actually held in state, so picking a category on Expense
-  // and then switching to Income left the old expense category id sitting in
-  // state -- invisible in the select (it isn't one of the options shown
-  // anymore) but still sent verbatim by both submit branches, which the
-  // backend refused with a rejection pointing at a field that looked empty.
+  // Clearing the category is part of changing kind: a category belongs to one
+  // kind, so an expense category left in state after switching to Income is
+  // sent verbatim and refused by the server.
   // Also resets receivedAmountTouched whenever Transfer is (re)selected: it
   // starts true when editing on purpose (an already-stored transfer's figure
   // must not be silently recomputed just because the person changed the
@@ -459,19 +452,14 @@ export function TransactionModal({
         ) : (
           <FieldPair>
             <Field label="Category" htmlFor="transaction-category">
-              <select
+              <CategoryPicker
                 id="transaction-category"
+                kind={kind}
                 value={categoryId}
-                onChange={(event) => setCategoryId(event.target.value)}
-                className={FIELD_CONTROL_CLASS}
-              >
-                <option value="">{TRANSACTIONS_COPY.noCategory}</option>
-                {relevantCategories.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
+                onChange={setCategoryId}
+                noneLabel={TRANSACTIONS_COPY.noCategory}
+                onBusyChange={setIsCategoryBusy}
+              />
             </Field>
             <Field label="Account" htmlFor="transaction-account">
               <select
@@ -585,7 +573,7 @@ export function TransactionModal({
           onSecondary={onClose}
           primaryLabel={TRANSACTIONS_COPY.saveTransaction}
           primaryType="submit"
-          primaryDisabled={isSubmitting}
+          primaryDisabled={isSubmitting || isCategoryBusy}
         />
       </form>
     </Modal>

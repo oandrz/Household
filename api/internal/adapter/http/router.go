@@ -440,6 +440,7 @@ func NewRouter(deps Deps) http.Handler {
 				txn.Get("/transactions", handleListTransactions(deps))
 				txn.Get("/categories", handleListCategories(deps))
 				txn.Get("/budgets/{month}", handleGetBudgetMonth(deps))
+				txn.Get("/budgets/{month}/suggestions", handleBudgetSuggestions(deps))
 				txn.Get("/budgets/history", handleBudgetHistory(deps))
 				txn.Get("/budget-presets", handleListBudgetPresets(deps))
 				txn.Get("/cashflow", handleGetCashflow(deps))
@@ -464,13 +465,14 @@ func NewRouter(deps Deps) http.Handler {
 				// The budget writes get their own CSRF group rather than
 				// joining the one above, so budgets and transactions guards
 				// can each change without touching the other's route list.
-				// POST .../rollover and the saved-budget writes join PUT
-				// /budgets/{month}: all are budget writes behind the same
+				// POST .../rollover and the saved-budget writes join PUT and
+				// PATCH /budgets/{month}: all are budget writes behind the same
 				// money+owner+CSRF stack, with no reason for them to
 				// diverge the way budgets and transactions are kept apart.
 				txn.Group(func(w chi.Router) {
 					w.Use(requireCSRF)
 					w.Put("/budgets/{month}", handlePutBudgetMonth(deps))
+					w.Patch("/budgets/{month}", handlePatchBudgetMonth(deps))
 					w.Post("/budgets/{month}/rollover", handleRolloverBudgetMonth(deps))
 					w.Post("/budget-presets", handleCreateBudgetPreset(deps))
 					w.Put("/budget-presets/{id}", handleReplaceBudgetPreset(deps))

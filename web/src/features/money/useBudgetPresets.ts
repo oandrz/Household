@@ -1,6 +1,7 @@
-// Fetch and write the household's saved budgets: the named sets of caps a
-// person can load into any month from the Budget dialog. Built on TanStack
-// Query, the same house pattern useBudget.ts and useGoals.ts use.
+// Fetch and write the household's own templates: the named sets of caps a
+// person can use for any month. The API and this file call them budget
+// presets; the Templates dialog calls them templates. Built on TanStack Query,
+// the same house pattern useBudget.ts and useGoals.ts use.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiFetch, fetchAndParse } from "../../api/client";
 import {
@@ -31,9 +32,13 @@ export function useBudgetPresets(): {
   replace(id: string, body: BudgetPresetBody): Promise<BudgetPreset>;
   rename(id: string, name: string): Promise<BudgetPreset>;
   remove(id: string): Promise<void>;
+  // Asks for the list again, for a Try again button.
+  reload(): void;
 } {
   const queryClient = useQueryClient();
-  // Returned from each onSuccess so a caller's `await` waits for the refetch.
+  // Returned from each onSettled so a caller's `await` waits for the refetch.
+  // onSettled, not onSuccess: a refusal such as "not found" or "that name is
+  // taken" means this browser's list is behind the server's.
   const invalidatePresets = () => queryClient.invalidateQueries({ queryKey: budgetPresetsQueryKey() });
 
   const query = useQuery({
@@ -49,7 +54,7 @@ export function useBudgetPresets(): {
           body: JSON.stringify(body),
         })
       ).preset,
-    onSuccess: invalidatePresets,
+    onSettled: invalidatePresets,
   });
 
   const replaceMutation = useMutation({
@@ -60,7 +65,7 @@ export function useBudgetPresets(): {
           body: JSON.stringify(body),
         })
       ).preset,
-    onSuccess: invalidatePresets,
+    onSettled: invalidatePresets,
   });
 
   // PATCH carries only the name, so a rename can never touch the caps.
@@ -72,7 +77,7 @@ export function useBudgetPresets(): {
           body: JSON.stringify({ name }),
         })
       ).preset,
-    onSuccess: invalidatePresets,
+    onSettled: invalidatePresets,
   });
 
   // DELETE answers 204 with no body, so there is nothing to parse.
@@ -80,7 +85,7 @@ export function useBudgetPresets(): {
     mutationFn: async (id: string) => {
       await apiFetch<unknown>(presetPath(id), { method: "DELETE" });
     },
-    onSuccess: invalidatePresets,
+    onSettled: invalidatePresets,
   });
 
   return {
@@ -91,5 +96,6 @@ export function useBudgetPresets(): {
     replace: (id, body) => replaceMutation.mutateAsync({ id, body }),
     rename: (id, name) => renameMutation.mutateAsync({ id, name }),
     remove: (id) => removeMutation.mutateAsync(id),
+    reload: () => void query.refetch(),
   };
 }

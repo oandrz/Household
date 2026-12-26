@@ -12,10 +12,11 @@ worth built from it; Transactions — the ledger a household logs expenses,
 income and transfers into, categorised and filterable, which is also what
 turns an account's balance from a copy of its opening figure into a real
 sum; Budget — an envelope per category with pace, built directly on
-Transactions' own month totals, plus the category management (rename,
-create, archive) the design folds into its Edit-budget modal rather than a
-dedicated screen, and saved budgets — named sets of caps a household reuses
-for any month, which the design does not draw (§5, "Saved budgets"); Goals — a savings target with an optional date, its
+Transactions' own month totals. The page is the editor: caps are typed in the
+rows and categories are managed there, with no Edit-budget dialog, which is
+where this departs from the design. Templates — named sets of caps a
+household reuses for any month — are not in the design either (§5,
+"Templates"); Goals — a savings target with an optional date, its
 progress kept as a contributions ledger rather than an account balance, and
 the manual move that finally gives Budget's unspent money somewhere to go;
 and Bills — a household's recurring fixed costs on a one-off, monthly,
@@ -744,10 +745,10 @@ graph TD
         House["HouseholdService"]
         AccessList["AccessListService — ForHousehold/ForMember<br/>assemble the household's live API tokens<br/>+ linked chats, labelled with each member.<br/>Takes no actor: the HTTP handler picks<br/>which method from the caller's role"]
         Account["AccountService — net worth is<br/>composed here, not stored"]
-        Category["CategoryService — seeds the starter<br/>set on first read; create, rename, archive"]
+        Category["CategoryService — seeds the starter set<br/>on the first list or create (BudgetService.Month<br/>seeds it too); create (either<br/>kind), rename, archive"]
         Transaction["TransactionService — MonthSummary<br/>converts then adds, like Account"]
-        Budget["BudgetService — Month, Save, History,<br/>RollOver; RollOver moves a closed<br/>month's Remaining into a goal, once"]
-        BudgetPreset["BudgetPresetService — saved budgets:<br/>List, Create, Replace, Rename, Delete.<br/>Shares Budget's amount checks; never<br/>writes a month"]
+        Budget["BudgetService — Month, Suggestions, Merge,<br/>Save, History, RollOver. Merge changes what it<br/>names, Save replaces the month; RollOver moves a closed<br/>month's Remaining into a goal, once"]
+        BudgetPreset["BudgetPresetService — Templates on screen:<br/>List, Create, Replace, Rename, Delete.<br/>Shares Budget's amount checks; never<br/>writes a month"]
         Cashflow["CashflowService — Page reads every<br/>transaction once, then folds months, grey rules<br/>and the light in domain/. Confirm/Unconfirm<br/>mark a month 'looks right'"]
         Goal["GoalService — composes the whole<br/>Goals screen in one List call, one<br/>card in View; a contribution moves<br/>no real money"]
         Bill["BillService — MarkPaid/UndoPayment write<br/>into TransactionRepository through<br/>BillRepository, not TransactionService;<br/>View builds one bill the way List does"]
@@ -868,8 +869,10 @@ would have had them in this process first, which is the thing the design
 refuses (spec decision 7).
 
 **`BudgetPresetService` is a second budget service rather than five more
-methods on `BudgetService`.** A saved budget is a plan with a name; a budget
-month is a record of what a month was given. Describing one service that
+methods on `BudgetService`.** On screen a preset is called a **Template**;
+the code, the routes and the tables keep the name "budget preset", because
+renaming them would change nothing a person sees. A template is a plan with a
+name; a budget month is a record of what a month was given. Describing one service that
 owned both would need the word "and". The two must still agree on what a
 valid cap is, so they share the same two helpers in `usecase/budget.go`,
 `validateBudgetAmounts` (not negative, within `domain.MaxAmountMinor`, no
@@ -877,9 +880,27 @@ duplicate category) and `buildBudgetLines` (caps become `Money` in the
 household's primary currency). It holds three ports: `BudgetPresetRepository`
 (§3), `HouseholdUsage` for the 200-per-household cap (ADR 13), checked
 before a create only, and `HouseholdRepository` for the primary currency.
-**It never writes a month, and nothing calls it to.** Using a saved budget
-is the browser filling Edit budget and the ordinary `PUT /budgets/{month}`
-saving it (§5), so a month never holds a reference back to a saved budget.
+**It never writes a month, and nothing calls it to.** Using a template is the
+browser drawing a preview and then sending the ordinary
+`PUT /budgets/{month}` (§5, "Templates"), so a month never holds a reference
+back to a template.
+
+**Whatever needs a household's categories first creates the starter ones.**
+Three methods can be first, and each calls `EnsureSeeded` before it reads:
+`CategoryService.List`, `CategoryService.Create` and `BudgetService.Month`.
+`Month` is there because Overview asks for the month before any page asks for
+the category list, and the Budget page draws its rows from that answer. Without
+it a new household opened Budget and found nothing to type a cap in. `Create`
+seeds before it checks the name: a new household whose first act was creating
+"groceries" would otherwise find the starter "Groceries" beside it later.
+Something new that lists or matches categories should go through one of these,
+not through `CategoryRepository.List`. `Create` takes a kind (`expense` or
+`income`), and `Create` and `Rename` both refuse a name another category of
+the household already has, archived and income ones included, **ignoring
+capitals**. The database only refuses an exact match
+(`UNIQUE(household_id, name)`), so two creates in the same instant that
+differ only in capitals can both succeed. That is accepted: it is rare, and
+either one can be renamed or archived.
 
 **Two rules that shape everything else:**
 
@@ -943,16 +964,16 @@ in one file.
 | `InviteChats` | `usecase.TelegramAuthService` | Two methods, declared for `InviteService`: `SendSignIn` (the ordinary magic link, sent after Admit's commit, never inside it) and `SendLinkCancelled` (told to a chat whose knock a new link just cleared). `InviteKnocker` and `InviteChats` point at each other across the two services — `TelegramAuthService` needs `InviteService` and `InviteService` needs `TelegramAuthService` back — and `cmd/api/main.go` closes the resulting cycle with `InviteService.SetChats`, called once both services exist, rather than either package importing the other |
 | `PairingCodes` | `adapter/crypto` | One method, `NewCode() (string, error)`, four decimal digits from `crypto/rand`. A port so a test can pin an exact code rather than asserting only "four digits" |
 | `AccountRepository` | `adapter/postgres` | Eleventh. Accounts joined to the owner's display name (`AccountView`); its `MembershipBelongsToHousehold` is what stops an account being assigned to a member of a different household. `AccountView.Balance` is now a real sum — see §5. `MonthlyMovements` is its newest method: one row per account per calendar month with any transaction, summed in that account's own currency (no FX conversion in SQL, the same division of labour `MonthTotals` already draws for `TransactionRepository`) — the twelve-month trend's only new read, and its filter is deliberately `ListAccounts`'s own balance expression split by month, kept identical on purpose (§5) |
-| `CategoryRepository` | `adapter/postgres` | Twelfth. `List` respects `sort_order`, the order the design draws rather than alphabetical; `EnsureSeeded` is idempotent under two concurrent first requests through one `INSERT ... ON CONFLICT DO NOTHING` against `UNIQUE(household_id, name)`, never a read-then-write. Budget grows it with `Create`, `Rename` and `SetArchived` — a category is referenced by transactions and budget lines, so it archives rather than deletes, the same reasoning `accounts.archived_at` already uses for a different table; `sort_order`'s own concurrent-create window is a known, accepted, cosmetic tie (see `docs/LEARNING.md`) |
-| `TransactionRepository` | `adapter/postgres` | Thirteenth. Keyset-paged `List` (a cursor is the last row's date and id, not an offset); `Update` never merges a patch — `TransactionService` turns a partial `PATCH` into a complete `domain.Transaction` first; `MonthTotals` returns rows rather than a SQL `SUM`, because a sum is only correct within one currency and the FX conversion lives in the service, not the repository |
-| `BudgetRepository` | `adapter/postgres` | Fourteenth. `Get` returns `domain.ErrNotFound` for an unbudgeted month, which the service turns into the empty state, not an error; `Upsert` replaces one household-month wholesale in a single transaction — parent row upserted on `(household_id, month)`, every existing line deleted, every new line inserted, category ownership validated first — never a merge, so a category the caller left out of the payload is unambiguously gone after the call; `History` returns the closed months in range that actually have a budget row, never zero-filled; `RollOverToGoal` writes a `goal_contributions` row **and** stamps `budgets.rolled_over_at`/`rollover_goal_id` in one transaction — the stamp is a conditional `UPDATE ... WHERE rolled_over_at IS NULL`, so a second concurrent call finds no row to update and answers `ErrRolloverAlreadyDone` rather than writing a second contribution (§5) |
-| `BudgetPresetRepository` | `adapter/postgres` (`budget_preset_repo.go`) | Unnumbered; added 2026-12-20 for saved budgets. `List` (newest created first, lines inline, an empty slice for none), `Get`, `Create`, `Replace`, `Rename`, `Delete`, every one scoped by `householdID`, so another household's id is `domain.ErrNotFound`, never that household's row. `Create` and `Replace` write the preset and its lines in one transaction; `Replace` deletes and rewrites the lines wholesale, never merging, the same contract as `BudgetRepository.Upsert`, and checks line categories before looking the preset up (a foreign category is `domain.ErrBudgetCategoryUnknown` even when the preset is missing too). The unique index on `(household_id, lower(name))` surfaces as `domain.ErrBudgetPresetNameTaken`, so "Normal month" and "normal month" collide. `Delete` cascades to the lines and touches no month: months copy a preset's lines and never refer back to it |
+| `CategoryRepository` | `adapter/postgres` | Twelfth. `List` respects `sort_order`, the order the design draws rather than alphabetical; `EnsureSeeded` is idempotent under two concurrent first requests through one `INSERT ... ON CONFLICT DO NOTHING` against `UNIQUE(household_id, name)`, never a read-then-write. `EnsureSeeded` runs on every list, before every create, and on every read of a budget month. Budget grows it with `Create`, `Rename` and `SetArchived` — a category is referenced by transactions and budget lines, so it archives rather than deletes, the same reasoning `accounts.archived_at` already uses for a different table; `sort_order`'s own concurrent-create window is a known, accepted, cosmetic tie (see `docs/LEARNING.md`) |
+| `TransactionRepository` | `adapter/postgres` | Thirteenth. Keyset-paged `List` (a cursor is the last row's date and id, not an offset); `Update` never merges a patch — `TransactionService` turns a partial `PATCH` into a complete `domain.Transaction` first; `MonthTotals` returns rows rather than a SQL `SUM`, because a sum is only correct within one currency and the FX conversion lives in the service, not the repository. `TransactionFilter.Uncategorised` keeps only rows with no category; it is a flag of its own because an empty `CategoryID` already means "no filtering" |
+| `BudgetRepository` | `adapter/postgres` | Fourteenth. `Get` returns `domain.ErrNotFound` for an unbudgeted month, which the service turns into the empty state, not an error; `Upsert` replaces one household-month wholesale in a single transaction — parent row upserted on `(household_id, month)`, every existing line deleted, every new line inserted, category ownership validated first — never a merge, so a category the caller left out of the payload is unambiguously gone after the call; `Merge` is the opposite: it sets and clears only the caps and income it names, with the month's row locked first, so two owners saving different caps at once both keep theirs (§5); `LatestWithCapsBefore` answers the latest earlier month that has a cap on a category still in use, however long ago, or `domain.ErrNotFound`, which the service turns into "nothing to copy"; `History` returns the closed months in range that actually have a budget row, never zero-filled; `RollOverToGoal` writes a `goal_contributions` row **and** stamps `budgets.rolled_over_at`/`rollover_goal_id` in one transaction — the stamp is a conditional `UPDATE ... WHERE rolled_over_at IS NULL`, so a second concurrent call finds no row to update and answers `ErrRolloverAlreadyDone` rather than writing a second contribution (§5) |
+| `BudgetPresetRepository` | `adapter/postgres` (`budget_preset_repo.go`) | Unnumbered; added 2026-12-20 for saved budgets, called Templates on screen. `List` (newest created first, lines inline, an empty slice for none), `Get`, `Create`, `Replace`, `Rename`, `Delete`, every one scoped by `householdID`, so another household's id is `domain.ErrNotFound`, never that household's row. `Create` and `Replace` write the preset and its lines in one transaction; `Replace` deletes and rewrites the lines wholesale, never merging, the same contract as `BudgetRepository.Upsert`, and checks line categories before looking the preset up (a foreign category is `domain.ErrBudgetCategoryUnknown` even when the preset is missing too). The unique index on `(household_id, lower(name))` surfaces as `domain.ErrBudgetPresetNameTaken`, so "Normal month" and "normal month" collide. `Delete` cascades to the lines and touches no month: months copy a preset's lines and never refer back to it |
 | `GoalRepository` | `adapter/postgres` | Fifteenth. `List`/`Get` return each goal's stored fields plus the one figure only SQL can cheaply supply — the summed `contributed` — leaving percent, status and required-monthly to `domain.` arithmetic in the service; `Create` writes the goal and, when a starting balance is given, its opening contribution in one transaction, so a goal with a missing opening contribution cannot exist; `DeleteContribution` clears a rolled-over month's stamp in the same transaction as the delete when the row being removed is that month's rollover (§5). The port's own doc comment carries a warning no other repository needs: `goal_contributions.household_id` has no database-level constraint tying it to its own `goal_id`'s household, so every method that reads or writes a contribution filters by `household_id` **and** `goal_id` together, never by contribution id alone |
 | `BillRepository` | `adapter/postgres` | Sixteenth. `List`'s `includeArchived` is the same UNION-not-filter-swap contract as `AccountRepository`/`GoalRepository`. `RecordPayment` writes the expense (`transactions`), the payment (`bill_payments`) and the advanced `next_due` in one transaction — a bill left advanced with no payment, or a payment with no expense, is not a state this port can produce; `UndoPayment` reverses all three the same way, refusing any payment that is not the bill's most recent with `*domain.BillPaymentNotLatestError`. `MonthTotals` cannot come from `bills` alone — a bill already paid this month has `next_due` in the *next* one — so it unions `bill_payments` (by `due_on`) with still-unpaid live bills (by `next_due`); the two halves filter archived bills differently on purpose (§5). `bill_payments.household_id` carries the same unenforced-by-the-database warning as `goal_contributions`: every method filters by `household_id` **and** `bill_id` together, never by payment id alone (§6) |
 | `HoldingRepository`, `HoldingEventRepository`, `HoldingValuationRepository` | `adapter/postgres` (all three in `holding_repo.go`) | Seventeenth to nineteenth — three narrow ports over three tables rather than one object with fifteen methods, the same interface-segregation rule the nine before them follow. `HoldingRepository.List`'s `includeArchived` is the UNION-not-filter-swap contract again. **`HoldingEventRepository` is the one worth reading twice.** `ListByHolding` returns events ordered `(occurred_on, created_at, id)` and the port's doc comment calls that a CONTRACT, not a preference: `occurred_on` is a date, so buying and selling the same morning is a tie, and `domain.Holding.Position` sorts *stably* — it keeps whatever order it is handed. On identical same-day events, buy-then-sell realises 750 where sell-then-buy realises 1000, so the repository's ORDER BY is what makes a household's realised gain deterministic. `InsertWithFold`/`DeleteWithFold` exist because reading, folding and writing as three calls is not equivalent to doing them atomically: they take a row lock on the holding, read its events **and its prices** inside the same transaction, and hand both to the caller's rule, a `usecase.HoldingFold`, writing only if it accepts. **`HoldingValuationRepository` has no plain `Upsert`.** Its one write is `UpsertWithFold`, which takes the *same* row lock and calls the same kind of fold, so a price write and an event write on one holding never overlap and there is no unguarded way to store a price. `HoldingFold`'s doc comment is the contract, written once: both arguments are the holding's rows as they *would be* after the write (a new event appended, a deleted one taken out, a new price in place of the row for the same calendar day), and the fold does no I/O because it runs holding the lock and a pool connection. The rule stays in the service and the domain; the ports own the transaction and the lock, never the rule (§5) |
 | `HoldingIncomeRepository` | `adapter/postgres` (`holding_repo.go`) | Twentieth. The dividends a holding paid and the charges made against it. **It has no ordering contract and no fold-inside-the-write**, and the contrast with `HoldingEventRepository` directly above is the point: income enters no average-cost pool, so no invariant spans two rows, no order changes the answer, and there is nothing for a lock to protect. Addition is commutative; the event fold is not |
 | `HoldingCounter` | `adapter/postgres` (`*HoldingRepo` already satisfies it) | Unnumbered, like `AccountLookup`/`GoalProgressReader` — a narrow port for one question asked in the opposite direction. It now answers two: whether an ACCOUNT still holds anything (which stops an account's type changing under its holdings), and whether a HOUSEHOLD does (which stops its primary currency changing under them — every holding event records its cost in the currency the books were kept in at the time, and nothing in the data can restate it). `HouseholdService.PrimaryCurrencyLocked` is the one reader of that second answer: `Update` refuses a currency change on it, and `GET /household` reports it to an owner so Settings can say so before Save. `AccountService` patches an account's `Type` freely, so without this an owner could turn a brokerage into a cash account while it still held 300g of gold, leaving holdings anchored to a type `HoldingService` would never have accepted. One method: does this account still hold anything. `AccountDeps.Holdings` is **required, not optional** — a nil there would silently disable the guard, and a guard you can switch off by forgetting a field is not a guard |
-| `AccountLookup`, `CategoryLookup` | `adapter/postgres` (`*AccountRepo` and `*CategoryRepo` already satisfy them) | Narrower ports `TransactionService` depends on instead of the full repositories above — interface segregation: it needs an account's currency and household, and whether a category id belongs to this household and what kind it is, never `List` or `EnsureSeeded`. `BillService.MarkPaid` depends on this same `AccountLookup`, for the same reason and to the same effect: the pay-from account's currency, not a value Bills stores of its own (§5). `BillService.Create`/`Update` depend on the same `CategoryLookup` too: a bill's category is copied onto the real expense `MarkPaid` writes, so it has to satisfy the ledger's own rule — this household's, and an expense category — or the spend lands in Budget's `Spent` and in no category row at all |
+| `AccountLookup`, `CategoryLookup` | `adapter/postgres` (`*AccountRepo` and `*CategoryRepo` already satisfy them) | Narrower ports `TransactionService` depends on instead of the full repositories above — interface segregation: it needs an account's currency and household, and whether a category id belongs to this household and what kind it is, never `List` or `EnsureSeeded`. `BillService.MarkPaid` depends on this same `AccountLookup`, for the same reason and to the same effect: the pay-from account's currency, not a value Bills stores of its own (§5). `BillService.Create`/`Update` depend on the same `CategoryLookup` too: a bill's category is copied onto the real expense `MarkPaid` writes, so it has to satisfy the ledger's own rule — this household's, and an expense category — or the spend lands in Budget's `Spent` and in no category row at all. `BelongsToHousehold` means "may be chosen today", so it is false for an archived category. Both services therefore skip it when an edit sends back the category the record already has: archiving a category must not make every bill and transaction that uses it impossible to edit. The kind check still runs, and moving to a *different* archived category is still refused |
 | `RetroRepository` | `adapter/postgres` | Seventeenth. `Create` answers `ErrAlreadyExists` on the `UNIQUE(household_id, month)` clash; `Update` takes the caller-normalised month and version it loaded, and tells "the retro is gone" (`ErrNotFound`, from a recheck read) from "someone saved first" (`ErrRetroChanged`, from a zero-row `UPDATE ... WHERE version = $n`) apart — never merges (§5); `Complete` is idempotent on the caller's own `at`; `DeleteDraft` puts `WHERE completed_at IS NULL` in the SQL itself, not a service `if`, so a zero-row match on a finished retro is `ErrNotFound`, not a silent no-op (`docs/LEARNING.md`'s Bills `SetBillNextDue` entry is the same defect shape this port was built to avoid) |
 | `RetroActionRepository` | `adapter/postgres` | Eighteenth. `Add` writes the action and its assignees in one transaction, so a bad assignee id leaves no orphan action; `carriedFrom` is validated through a join back to `retros` requiring the same household before it is trusted, and a malformed id is refused rather than silently read as SQL NULL (`docs/LEARNING.md`) — "fail closed on values you did not construct" applied to a field the client supplies directly. `OpenInMonth` backs both the modal's "Still open from July" offer and Overview's `openActionCount` |
 | `VisionRepository` | `adapter/postgres` | Nineteenth. `Get` returns `domain.ErrNotFound` for a year never set, which `VisionService` turns into the empty vision the screen renders (decision 9) — the repository never invents a row. `Save` replaces the whole document — parent upserted, every child deleted and reinserted — in one transaction, under the same two-shape version guard `RetroRepository.Update` established: `version == 0` is a create, refused with `domain.ErrVisionChanged` if a row has appeared since the caller read the empty vision; `version > 0` is an update, `WHERE version = $n`, with a zero-row result re-read to tell "the vision is gone" apart from "someone saved first." The existence check runs on the transaction's own connection, never the pool-backed `Get` — calling `Get` from inside `Save`'s own `pgx.BeginFunc` would hold one pool connection while asking the pool for a second, which starves it under concurrent saves (`docs/LEARNING.md`). A measure naming a goal outside this household is refused inside the same transaction with `domain.ErrVisionGoalUnknown` — the `vision_measures` foreign key alone only proves the goal exists *somewhere* |
@@ -1412,20 +1433,21 @@ at all. Budget's spec named this explicitly as the Transactions shape reused
 for the same reason (decision 8); Goals' own spec (decision 10) reused it a
 third time, and Bills a fourth, rather than any of them inventing a new one.
 
-**`PUT /budgets/{month}` sits in its own `requireCSRF` sub-group**, separate
+**`PUT` and `PATCH /budgets/{month}` sit in their own `requireCSRF` sub-group**, separate
 from the one wrapping the category-write routes and the transaction writes,
 even though both sub-groups sit at the identical point in the chain (inside
 `requireCapability(money)` + `requireOwner`, ahead of the handler). The two
 groups can now each grow their own route list without editing the other's —
 a deliberate seam, not an accident of how the router file happened to be
-structured. `POST /budgets/{month}/rollover` joins `PUT`'s group rather than
-starting a third: both are budget-month writes behind the identical
+structured. `POST /budgets/{month}/rollover` joins their group rather than
+starting a third: all are budget-month writes behind the identical
 money+owner+CSRF stack, and there is no reason for the two to diverge the way
-budgets and transactions were kept apart above. The four saved-budget writes
+budgets and transactions were kept apart above. The four template writes
 (`POST /budget-presets`, `PUT`, `PATCH` and `DELETE /budget-presets/{id}`)
 join the same group for the same reason, and `GET /budget-presets` sits
-beside `GET /budgets/{month}` in the money+owner group, outside CSRF. A
-saved budget is owner-only exactly as a budget is: a limited member holding
+beside `GET /budgets/{month}` and `GET /budgets/{month}/suggestions` in the
+money+owner group, outside CSRF. A
+template is owner-only exactly as a budget is: a limited member holding
 `money` gets 403 on all five. The six Goals write routes
 (create, update, archive, restore, add contribution, delete contribution)
 form their own third `requireCSRF` sub-group, for the same reason as the
@@ -1565,19 +1587,21 @@ rows, and a link redemption writes neither.
 | POST | `/accounts` | session · money · CSRF · owner |
 | PATCH | `/accounts/{id}` | session · money · CSRF · owner |
 | POST | `/accounts/{id}/archive`, `/accounts/{id}/restore` | session · money · CSRF · owner |
-| GET | `/transactions`, `/categories` | session · money · owner — owner gates the read, unlike accounts |
+| GET | `/transactions`, `/categories` | session · money · owner — owner gates the read, unlike accounts. `category_id=none` on `/transactions` keeps only rows with no category; any other value that is not a uuid is `422 INVALID_CATEGORY_FILTER` |
 | POST | `/transactions` | session · money · owner · CSRF — an optional `Idempotency-Key` header makes the call safe to retry: same key and same fields answer the stored row with 200, same key and different fields `409 IDEMPOTENCY_KEY_REUSED` (see §5, "Idempotent create") |
 | PATCH · DELETE | `/transactions/{id}` | session · money · owner · CSRF |
 | GET | `/budgets/{month}`, `/budgets/history` | session · money · owner — same reasoning as the transactions/categories reads above |
 | GET | `/cashflow` (optional `?year=`) | session · money · owner — in the transactions group, ahead of the GET/HEAD check, so a limited member is refused before anything is read. An unreadable `year` is `400 INVALID_YEAR`; a year before the oldest transaction or after this one is `422` |
 | PUT · DELETE | `/cashflow/confirmations/{month}` | session · money · owner · CSRF — its own `requireCSRF` sub-group beside the budget writes. `month` must be a finished month from 2000-01; the confirmer is the caller's own membership, never a request value |
-| PUT | `/budgets/{month}` | session · money · owner · CSRF — its own CSRF sub-group, not the one below |
+| GET | `/budgets/{month}/suggestions` | session · money · owner — what the household usually spends per category, as caps to offer. Stores nothing; `{"suggestions":[]}` for a month before the household's current one |
+| PUT | `/budgets/{month}` | session · money · owner · CSRF — its own CSRF sub-group, not the one below. Replaces the whole month |
+| PATCH | `/budgets/{month}` | session · money · owner · CSRF — same sub-group. Changes only what it names and answers the same body as the `GET`. `422 INVALID_BUDGET_CHANGE` when it names nothing, or both sets and clears the income; `422` when it names one category twice |
 | POST | `/budgets/{month}/rollover` | session · money · owner · CSRF — joins `PUT`'s CSRF sub-group, not a new one |
-| GET | `/budget-presets` | session · money · owner — the household's saved budgets, newest first, each with its lines, `categoryCount` and `totalMinor` |
+| GET | `/budget-presets` | session · money · owner — the household's templates, newest first, each with its lines, `categoryCount` and `totalMinor` |
 | POST | `/budget-presets` | session · money · owner · CSRF — joins `PUT /budgets/{month}`'s CSRF sub-group. 201 with the stored preset; `409 BUDGET_PRESET_NAME_TAKEN` for a name already used ignoring case; `422 BUDGET_PRESET_NAME_REQUIRED` for a blank name; `409 LIMIT_REACHED` at 200 |
 | PUT · PATCH | `/budget-presets/{id}` | session · money · owner · CSRF — same sub-group. `PUT` replaces name, income and lines; `PATCH` renames only. Another household's id, or one that is not a uuid, answers 404, never 403 |
 | DELETE | `/budget-presets/{id}` | session · money · owner · CSRF — same sub-group. 204; no month changes |
-| POST | `/categories` | session · money · owner · CSRF |
+| POST | `/categories` | session · money · owner · CSRF — `name` and an optional `kind`, `expense` (the default) or `income`; any other kind is `422 INVALID_CATEGORY`. `409` for a name in use ignoring capitals |
 | PATCH | `/categories/{id}` | session · money · owner · CSRF |
 | POST | `/categories/{id}/archive`, `/categories/{id}/restore` | session · money · owner · CSRF |
 | GET | `/goals`, `/goals/{id}/contributions` | session · money · owner — same reasoning as the transactions/categories/budgets reads above |
@@ -1673,12 +1697,13 @@ guard; see `docs/LEARNING.md`.
 
 **Budget adds two more matrices of its own, following the same shape rather
 than folding into Transactions' existing one**: `TestBudgetRoutesRequireMoneyAndOwner`
-plus `TestBudgetWriteRouteRequiresCSRF` for the three `/budgets` routes, and
+for the `/budgets` routes, `TestBudgetWriteRouteRequiresCSRF` for the three
+that write a month (`PUT`, `PATCH` and `POST …/rollover`), and
 `TestCategoryWriteRoutesRequireMoneyAndOwner` plus
 `TestCategoryWriteRoutesRequireCSRF` for the four category-write routes —
 kept separate from `TestTransactionRoutesRequireMoneyAndOwner` rather than
 adding rows to it, so each feature's own route list can grow without editing
-a test file it does not own. Saved budgets follow the same split in
+a test file it does not own. Templates follow the same split in
 `budget_preset_api_test.go`: `TestBudgetPresetRoutesRequireMoneyAndOwner`
 walks all five routes against no session (401), a limited member without
 `money` and one holding it (403 each), and an owner, pinning the owner's
@@ -2146,7 +2171,8 @@ because the prune must run whether or not Telegram is configured. The
 digest is added to it only when it is.
 The digest is rules, not a model: `BillService.List` and
 `BudgetService.Month` — the same reads the screens make — filtered to three
-days and 80%, formatted with `domain.FormatAmount`. One zone for the whole
+days and 80%, formatted with `domain.FormatAmount`. A cap of 0 has no
+percentage, so the digest says nothing about spending against one. One zone for the whole
 install is the named gap.
 
 ### Telegram — a second delivery channel, and the link comes back to the tapper
@@ -3137,6 +3163,18 @@ predicate cannot become a breaking change to the client; `transactions_household
 (household_id, occurred_on DESC, id DESC)` is what lets the keyset cursor walk
 an index instead of sorting a heap.
 
+**`category_id=none` asks for the rows that still need a category.** "Sort
+these" on the Budget page sends it with `kind=expense` (a transfer never has a
+category) and one month, and pages through the answer with the same cursor. A
+cursor is a place in the order, a date and an id, so it still works after the
+rows around it have been given a category and left the list. The Transactions
+page's own category filter does not offer it.
+
+**An edit may keep a category that has since been archived**, here and in
+Bills. The form sends the stored category back with every save, so checking it
+as if it were a new choice would make every record in an archived category
+impossible to edit. Choosing a different archived category is still refused.
+
 **A transaction dated before its account's opening balance is kept, listed,
 and marked — not refused, and not silently absorbed into the balance.** It is
 still counted in `Spent`, because the money was actually spent; only the
@@ -3147,7 +3185,7 @@ not the other's, so the mark is two independent fields
 (`beforeFromAccountOpeningBalance` / `beforeToAccountOpeningBalance`), each
 naming the account, not one flag that would be half true for a transfer.
 
-### Budget — one screen, one request; the PUT always replaces the whole month
+### Budget — one screen, one read, and two ways to write
 
 ```mermaid
 sequenceDiagram
@@ -3160,86 +3198,261 @@ sequenceDiagram
 
     B->>H: GET /api/v1/budgets/{month}
     H->>Svc: Month(householdID, month, today)
+    Note over Svc,DB: CategoryRepository.EnsureSeeded first: a household<br/>with no categories gets the starter ones here
     Svc->>Repo: Get(householdID, month)
-    Note over Svc,Repo: domain.ErrNotFound means unbudgeted —<br/>the service turns this into budget: null, not a 404
+    Note over Svc,Repo: domain.ErrNotFound means no row yet —<br/>the service turns this into budget: null, not a 404
     Note over Repo: Get's own query LEFT JOINs goal_contributions<br/>(household_id + source_budget_month + source=budget_rollover)<br/>for RolloverAmountMinor — the amount a rollover actually<br/>moved, never Remaining recomputed below
     Svc->>TxnRepo: MonthTotals(householdID, month)
     Svc->>Svc: per-category and per-person spend,<br/>convert then add, like Account/Transaction
-    Svc-->>H: BudgetMonthView{ budget, spent, totals,<br/>by-category, uncategorisedSpent, by-person,<br/>excludedNoRate, rolloverAmountMinor }
-    H-->>B: 200 — same shape whether or not a budget exists
+    opt the month has no caps
+        Svc->>Repo: LatestWithCapsBefore(householdID, month)
+        Repo-->>Svc: a month to offer, or ErrNotFound for none
+    end
+    Svc-->>H: BudgetMonthView{ budget, spent, totals,<br/>by-category with hasCap, uncategorised amount and count,<br/>by-person, excludedNoRate, editable, copyableMonth, rolloverAmountMinor }
+    H-->>B: 200 — same shape whether or not a budget exists, and no budget was stored
+
+    B->>H: PATCH /api/v1/budgets/{month} { caps, clearCaps, income }
+    Note over B,H: one edit on the page, or Copy, or Use my usual spending
+    H->>Svc: Merge(householdID, month, change, today)
+    Svc->>Svc: refuse a change that names nothing or<br/>contradicts itself, or a bad amount
+    Svc->>Repo: Merge(change)
+    Repo->>DB: BEGIN
+    Repo->>DB: validate that every cap's category<br/>belongs to this household
+    Repo->>DB: lock the month's row, creating it<br/>only when something is set
+    Repo->>DB: write or delete only what was named
+    Repo->>DB: COMMIT
+    Svc->>Svc: Month(...) again
+    H-->>B: 200 — the whole month, as GET sends it
 
     B->>H: PUT /api/v1/budgets/{month} { income, lines[] }
+    Note over B,H: a template only
     H->>Svc: Save(householdID, month, income, lines)
-    Svc->>Svc: reject a duplicate category id or negative<br/>cap before any repository call
     Svc->>Repo: Upsert(budget)
-    Repo->>DB: BEGIN
-    Repo->>DB: validate every line's category<br/>belongs to this household
-    Repo->>DB: upsert budgets row on (household_id, month)
-    Repo->>DB: DELETE every existing budget_lines row
-    Repo->>DB: INSERT every line in the payload
-    Repo->>DB: COMMIT
-    Repo-->>H: the saved Budget
-    H-->>B: 200
+    Repo->>DB: in one transaction, upsert the budgets row,<br/>DELETE every line, INSERT every line in the payload
+    H-->>B: 200 — the budget as stored, not the month view
 ```
 
-**A third endpoint answers a whole screen in one request**, the same shape
-`GET /accounts` and `GET /transactions` already use: the figures and the raw
-data describe the same rows and must never be free to disagree, so there is
-one query to keep in sync, not two. `GET /budgets/{month}` returns `"budget":
-null` plus the spend figures even for a month with no caps at all — the
-empty state needs to know the month's spend to invite "Import last month",
-and a 404 would make the frontend special-case the one screen that is
-allowed to have nothing.
+**One endpoint answers the whole screen**, the same shape `GET /accounts` and
+`GET /transactions` already use: the figures and the raw data describe the same
+rows and must never be free to disagree, so there is one read to keep in sync,
+not two. A month with no row answers `"budget": null` plus the spend figures.
+A 404 would make the browser special-case a month that is simply new.
 
-`GET /budgets/{month}` also carries `rolloverAmountMinor` (nullable, moving
-in lockstep with `rolledOverAt`/`rolloverGoalId`) — the fix for a defect the
-final whole-branch review found: `remainingMinor` on this same response is
-`Budgeted − Spent`, **recomputed on every call** from whatever transactions
-exist in the month right now, so it is not a safe thing to render next to a
-past-tense "moved into X" sentence once a rollover has happened. A backdated
-transaction, or an edit or delete in an already-rolled-over month — none of
-them blocked anywhere in this codebase — used to change that sentence's own
-number after the fact. `rolloverAmountMinor` is read off the
-`goal_contributions` row the rollover actually wrote (`household_id` +
-`source_budget_month` + `source = 'budget_rollover'`, a lookup the partial
-unique index `goal_contributions_one_rollover_per_month` guarantees returns
-at most one row), via a `LEFT JOIN` added to `BudgetRepository.Get`'s own
-query — not a new column on `budgets`. `Upsert` and `History` still build a
-`domain.Budget` too, but neither result ever reaches the month response
-(`BudgetService.Month` builds its `Budget` through `Get` alone), so their
-own `RolloverAmountMinor` is always `nil` and nothing ever observes that.
+**Reading a month never stores a budget, and never fills one from another
+month.** The one thing it can store is the starter categories, once, for a
+household that has none (§2, `CategoryService`).
+The product owner decided against an automatic monthly copy in July 2026 and
+again in December. A new month stays empty until an owner presses something or
+types a cap.
 
-**The category rows plus `uncategorisedSpentMinor` always add up to Spent**
-(2026-12-20). `tallySpend` used to add an expense with no category to Spent
-and to Spending by person but to no category, so the rows on the page
-quietly came up short of the total above them. It now keeps that spend in
-its own bucket, `BudgetMonthView.UncategorisedSpent`, sent as
-`uncategorisedSpentMinor` (always present, 0 when there is none). The page
-draws it as a last "Uncategorised" row with no cap, only when it is above
-zero, and leaves it out of Budgeted. The figure comes from the server, so
-the browser never re-derives a total the service already owns —
-`TestBudgetMonthCategoryRowsPlusUncategorisedEqualSpent` holds the sum.
+**Why there are two writes.** `PATCH` (`Merge`) changes only what it names.
+`PUT` (`Save`) replaces the month, so a category missing from the payload loses
+its cap.
 
-**`PUT` is a full replace, never a merge, in one transaction.** The
-Edit-budget modal always holds the entire budget client-side — every capped
-category, not a diff — so replace is what makes "the caller removed a cap"
-unambiguous: a line simply absent from the payload is gone after the call,
-rather than needing a separate "delete this line" operation the frontend
-would have to track alongside "add" and "change". Category ownership is
-validated *inside* the same transaction as the delete-then-insert, before
-either runs, so a foreign-household category id in one line rolls the whole
-month back rather than leaving the parent row updated with its lines
-half-replaced — the same "any two writes that must both happen need a
-transaction" rule invite acceptance and self-serve sign-up already apply
-(§5 above), extended here to a delete-and-reinsert pair instead of a set of
-inserts. `BudgetService.Save` also re-derives every cap through
-`domain.NewMoney` before the repository ever sees it, so a caller cannot
-make a stored `Budget` carry a currency the household does not have — the
-repository still relabels to the household's own primary currency
-regardless, but that must never be the only thing standing between a bad
-currency and a stored row.
+| | `PATCH` → `Merge` | `PUT` → `Save` |
+|---|---|---|
+| Who sends it | every edit on the page, **Copy**, **Use my usual spending** | **Use** in a template's preview, and scripts |
+| A cap it does not name | stays | goes |
+| Two owners at once, different caps | both keep theirs | the later one wins |
+| Answers with | the whole month, as `GET` does | the budget as stored, without the spending |
 
-### Saved budgets — a plan copied into a month, never linked to it
+The page saves one cap at a time. If it sent `PUT` for that, it would have to
+send every other cap too, as this browser last saw them, and would undo a cap
+the other owner had just changed. A template is the opposite case: it is meant
+to replace the month, and its preview says so first.
+
+`Merge` locks the month's row before it writes, so a second merge, or `Save`'s
+upsert, of the same month waits for it. Don't turn it into "read the month,
+change it, write it back": two merges would each write back the other's old
+caps (`TestTwoMergesAtOnceKeepBothCaps`, against a real Postgres). A merge that
+only clears, on a month with no row, writes nothing and succeeds: a budget must
+never appear because someone removed something. In `PATCH`, a field left out or
+`null` means "leave this alone", which is why removing the income has a field
+of its own, `clearExpectedIncome`.
+
+`Save` checks category ownership inside the same transaction as the
+delete-then-insert, so one foreign category id rolls the whole month back
+rather than leaving it half replaced. Both writes build their caps through
+`domain.NewMoney` in the household's primary currency, so a caller cannot store
+a currency the household does not have.
+
+**`hasCap` tells "no cap" from "a cap of 0".** `capMinor` is 0 for both. No
+cap means the category is not budgeted. A cap of 0 means "spend nothing here",
+so any spending shows as over. Never test `capMinor > 0`.
+
+**`editable` says whether the month may be changed at all.** It is
+`domain.BudgetMonthAllowed`, the same check that makes every write answer `422
+BUDGET_MONTH_OUT_OF_RANGE`, so the page and the server cannot disagree. A month
+outside the window can still be read, because a transaction can have any date.
+The page then says so at the top, makes its amounts read-only and offers no
+Copy, usual spending or Templates. Categories belong to the household, not the
+month, so they can still be added and changed there.
+
+**`copyableMonth` is an offer.** It is the latest earlier month that has a cap
+on a category still in use, however long ago, and only for a month that has no
+caps itself. There is no copy endpoint. Pressing **Copy October** makes the
+browser read both months again and send one `PATCH` (`copyMonth.ts`), which
+leaves out archived categories and keeps any cap or income already typed into
+the new month. It is a real copy, so changing October later changes nothing
+here.
+
+**The category rows plus `uncategorisedSpentMinor` always add up to Spent.**
+An expense with no category goes into its own bucket,
+`BudgetMonthView.UncategorisedSpent`
+(`TestBudgetMonthCategoryRowsPlusUncategorisedEqualSpent` holds the sum), and
+the page draws it as a last "Uncategorised" row, with no cap, that is not part
+of Budgeted. **The row shows while `uncategorisedCount` is above 0, not the
+amount.** An expense in a currency with no exchange rate adds nothing to the
+amount, yet it still needs a category, so `tallySpend` counts it before it looks
+for a rate. The row carries **Sort these**, which lists those expenses
+(`category_id=none`, see Transactions above) and saves each one with a
+`PATCH /transactions/{id}` as soon as a category is picked.
+
+**What a rollover moved is read, not worked out again.** `remainingMinor` is
+`Budgeted − Spent`, recomputed on every call, so it moves if an old transaction
+is edited after a rollover. A sentence like "S$1,780 moved into Bali trip" must
+not move with it. `rolloverAmountMinor` (null until a rollover, together with
+`rolledOverAt` and `rolloverGoalId`) comes from the `goal_contributions` row the
+rollover wrote, through a `LEFT JOIN` in `BudgetRepository.Get`. The unique
+index `goal_contributions_one_rollover_per_month` guarantees there is at most
+one. `Upsert` and `History` build a `domain.Budget` without it, which nothing
+sees, because `Month` always builds its budget through `Get`.
+
+#### Suggested caps — what the household usually spends
+
+`GET /budgets/{month}/suggestions` (`BudgetService.Suggestions`,
+`budget_suggestions.go`) offers a cap per category. It is a request of its own
+because Overview, the daily digest and Retros all call `Month` and none of them
+needs three more months read. How the figure is worked out:
+
+1. Take the three full months before the **household's current month**, whatever
+   month is on screen.
+2. Skip a month with no transactions at all. Nobody logged it, so it says
+   nothing about what is usual. A month that has transactions but none in this
+   category counts as 0.
+3. Add up each category's expenses with `tallySpend`, the function behind
+   Spent, so the two cannot disagree about what counts.
+4. Divide by the number of months counted and round **up** to a whole unit of
+   the primary currency, in integers. S$74.50 a month is offered as S$75.00.
+
+Only live expense categories are offered, and never 0. A month before the
+household's current one gets an empty list. The browser treats a failed request
+as "no suggestions" and says nothing, because the budget works without them.
+
+### Budget — typing a cap on the page
+
+There is no Save button. A field saves itself on **Enter** or when the person
+leaves it. This is what happens around that.
+
+```mermaid
+sequenceDiagram
+    participant P as Person
+    participant F as Cap field, useAmountDraft
+    participant Q as Save queue, useBudget
+    participant S as Server
+    participant L as useLeaveGuard
+
+    P->>F: types 800, presses Enter
+    F->>F: check the number here first
+    alt not a number, below zero or too large
+        F-->>P: the text stays, with the reason under it
+    else a good number that changed
+        F->>Q: merge { caps }
+        Q->>S: PATCH, after every save before it
+        alt saved
+            S-->>Q: the whole month
+            Q-->>F: figures updated, unless newer text is being typed
+        else refused, or offline
+            S-->>F: the text stays, with the reason under it
+        end
+    end
+
+    P->>L: month arrow, a link, Back or Forward
+    L->>F: save everything still unsaved, and wait
+    alt all saved
+        L-->>P: the move goes on
+    else one could not be saved, going to another month
+        L-->>P: the move stops, the cursor goes to that field
+    else one could not be saved, leaving the page
+        L-->>P: the move stops, and a dialog asks Stay or Leave without saving
+    end
+```
+
+**A field never drops what someone typed without saying so.** Text goes away
+only because it was saved, because it changed nothing, or because the person
+pressed Escape or **Use it**. A reply never touches text edited since it was
+sent. All of these rules are in `useAmountDraft.ts`; `AmountField.tsx` only
+draws the result. Blank clears the cap, and `0` saves a cap of 0.
+
+**Every write to a month's figures waits in one queue**
+(`scope: { id: "budget-merge" }` in `useBudget.ts`): each cap, the income,
+Copy, Use my usual spending and a template. Side by side, an older reply could
+land last and put an old amount back. Three details there are easy to undo by
+accident:
+
+- The month travels with each write. A save still waiting when the page moves
+  goes to the month it was typed in.
+- Copy, Use my usual spending and a template with no income of its own read
+  the month **when their turn comes**, not when the button is pressed. Read
+  earlier, a number saved in between would be missing from what they read, and
+  they would write over it. One small gap is accepted: what the *other* owner
+  saves between that read and the write is written over.
+- **A turn lasts 30 seconds at most, its reads included** (`withinTimeLimit`).
+  Every save and every link on the page waits for the one in front, and a
+  browser alone can wait minutes for a server that never answers. The save then
+  fails with the usual "couldn't save, try again". The server may have saved it
+  all the same, and sending it again does no harm: each write says what the
+  amounts should be, not how to change them. Only these writes have the limit.
+- `networkMode: "always"`. By default TanStack Query holds a write until the
+  browser is back online and says nothing. Sent anyway, it fails at once and
+  the field says so.
+
+**The month arrows stay on the page while a month loads or fails to load.**
+`BudgetPage` draws the same `BudgetHeader` in all three states, at the same
+place in the tree. Drawn anew, it would take the keyboard off the arrow someone
+is pressing again and again. History and Templates stay too, marked
+`aria-disabled` until there is a month for them.
+
+**The leave guard makes sure nobody walks away from a number that was not
+saved.** When the person changes month, follows a link or presses Back, it saves
+what is typed first. If that works, they go. If it does not, they stay and the
+page says which number is the problem.
+
+**It stops a move at once and never holds one open.** It uses
+`router.history.block`. The router's own `useBlocker` hook wraps the same call
+but does not pass on the `#` part of the address, and the password banner links
+to `/settings#change-password`. The router can also keep a move waiting while a
+dialog asks its question. Don't use that: a second Back or a link pressed
+meanwhile left the address showing one page and the screen another. Here a move
+that cannot go on is stopped, the question remembers only *where* the person was
+going, and **Leave without saving** starts a new move to the same place. When
+presses overlap, the newest one decides. The cost is that Leave after a Back
+adds a history entry instead of stepping back.
+
+Closing the tab or reloading cannot show that dialog. The same `block` call
+turns on the browser's own warning while anything is unsaved
+(`enableBeforeUnload`).
+
+Moves that follow the end of a session (Sign out, an expired session, a lost
+Money space) pass `ignoreBlocker`. The page is gone by then, so nobody could
+answer the question. For the same reason a move still waiting for a save when
+the page goes is never carried out, a link as well as Back: it would open a page
+of the old session over the sign-in page.
+
+**Moving the cursor to a field also has to bring it into view.** `focusById`
+(`sheetFields.ts`) does both. Safari scrolls to a focused field a moment later,
+and selecting the field's text calls that scroll off, so the function scrolls
+there itself when the field is out of sight.
+
+**The page holds still while a mouse button is down**
+(`useSteadyWhilePressed.ts`). Pressing a button first takes focus out of the
+field, which saves it. The answer can arrive before the button is let go, and
+the rows then move or the button goes: the press does nothing, with no message.
+So the month's figures, the notes under a field and the rows in Sort these stay
+as they were until the press ends. They never show another month's figures. A
+tap on a phone goes through the same mouse events.
+
+### Templates — a plan copied into a month, never linked to it
 
 ```mermaid
 sequenceDiagram
@@ -3250,7 +3463,8 @@ sequenceDiagram
     participant BSvc as BudgetService
     participant DB as Postgres
 
-    Note over B: Edit budget, "Save as a named budget…"
+    Note over B: Templates, "Save July as a template…"
+    B->>B: a name already in the list asks "Replace '…'?" first,<br/>and Replace sends PUT /budget-presets/{id}
     B->>H: POST /api/v1/budget-presets { name, income, lines[] }
     H->>PSvc: Create(householdID, input)
     PSvc->>PSvc: name trimmed, 1–80 characters,<br/>validateBudgetAmounts, shared with BudgetService
@@ -3259,44 +3473,63 @@ sequenceDiagram
     PRepo->>DB: BEGIN, check every line's category,<br/>INSERT preset and lines, COMMIT
     Note over PRepo,DB: unique (household_id, lower(name))<br/>→ ErrBudgetPresetNameTaken → 409
     H-->>B: 201 { preset }
-    Note over B: on 409 the dialog asks "Replace the saved budget '…'?"<br/>and Yes sends PUT /budget-presets/{id}
 
-    Note over B: later, an empty month: press the saved budget's card
-    B->>B: fill Edit budget from the preset already in<br/>GET /budget-presets — no request
-    B->>H: Save budget: PUT /api/v1/budgets/{month} { income, lines[] }
-    H->>BSvc: Save(...) — the ordinary month write (§5, Budget)
+    Note over B: later, on any month: Templates, then Use
+    B->>B: draw the preview from GET /budget-presets<br/>and the category list — nothing is sent
+    Note over B: Use for January 2027 joins the save queue
+    opt the template has no income of its own
+        B->>H: GET /api/v1/budgets/{month}, for the income it has now
+        H-->>B: 200
+    end
+    B->>H: PUT /api/v1/budgets/{month} { income, lines[] }
+    H->>BSvc: Save(...) — the ordinary whole-month write (above)
     H-->>B: 200
 ```
 
-**Applying a saved budget has no endpoint of its own.** The browser already
-holds every saved budget, lines included, from `GET /budget-presets`, so
-pressing a card or picking one in "Load a saved budget" only fills the Edit
-budget dialog. Nothing is written until "Save budget", and then it is the
-same `PUT /budgets/{month}` as any other edit. This is what makes the
-product owner's rule hold: **each month keeps its own copy.** `budget_lines`
-has no column pointing at a preset, so renaming, replacing or deleting a
-saved budget cannot change a month or History.
-`TestChangingOrDeletingAPresetLeavesAMonthAlone`, against a real Postgres,
-saves a month from a preset, replaces the preset and deletes it, and checks
-the month's caps after each.
+**Applying a template has no endpoint of its own.** The browser already holds
+every template, lines included, from `GET /budget-presets`. **Use** works out
+what the month would get (`templatePreview.ts`), draws it, and sends exactly
+the caps it drew only when **Use for January 2027** is pressed. Nobody saves
+caps they have not seen. This is also what makes the product owner's rule hold:
+**each month keeps its own copy.** `budget_lines` has no column pointing at a
+preset, so renaming, replacing or deleting a template cannot change a month or
+History. `TestChangingOrDeletingAPresetLeavesAMonthAlone`, against a real
+Postgres, checks the month's caps after each.
 
-**Three rules live in the browser, because only the browser knows them.**
-A line whose category has been archived since the preset was saved is
-dropped when it loads and listed under "Archived since this was saved",
-with an "Add" that restores the category (`budgetModalPrefill.ts`), so a
-saved budget never quietly caps an archived category. The dialog needs the
-household's whole category list, archived included, for that; while that
-list has failed, the saved-budget cards and the picker are disabled and one
-line says why. "Save as a named budget…" leaves out caps on archived
-categories, and is greyed out while a category create, rename, archive or
-restore is waiting, since those only exist once "Save budget" runs them
-(`useBudgetRows.ts`, `hasPendingCategoryChange`). The server would refuse a
-line naming another household's category either way
-(`ErrBudgetCategoryUnknown`); it cannot know about a category that does not
-exist yet.
+The two built-in templates, Family of four and 50 / 30 / 20, are not in the
+database. They are lists of names and amounts in `budgetTemplates.ts`, matched
+to the household's categories by name, ignoring capitals.
+
+**Rules that live in the browser, because the preview is there:**
+
+- A category the household lacks, or has archived, is listed with **Add** or
+  **Restore** and is not part of the caps until one is pressed. The preview
+  needs the whole category list, archived ones included; until that has loaded
+  there is no preview, because an archived category would look like a new one.
+- A template with no income keeps the month's income. `PUT` replaces the income
+  too, so it has to be sent back, and it is read again just before
+  (`applyTemplate` in `useBudget.ts`). The one on screen may be older than an
+  income just typed, or set by the other owner. One with a different income says
+  what changes.
+- The preview says how many caps it replaces. **Use** is disabled when a
+  template would leave no caps at all.
+- "Save July as a template…" leaves out caps on archived categories and keeps
+  caps of 0.
+- The name is compared with the list before anything is sent. At 200 templates
+  the server refuses a create before it looks at the name, so it would never
+  say "taken", and "Replace" could not be reached. So Save waits until the list
+  has loaded.
+- Nearly every button here goes away when it is pressed. The keyboard is moved
+  to what took its place: the answer that changes nothing when a question
+  appears, the "Your templates" heading when a row comes or goes, and the
+  page's Categories heading when the line that opened the dialog has gone
+  (`useFocusWhenShown`). It is never taken from someone who has moved on.
+
+The server would refuse a line naming another household's category either way
+(`ErrBudgetCategoryUnknown`).
 
 **Delete is a hard delete.** Budgets, categories and accounts archive,
-because something refers to them. Nothing refers to a saved budget, so
+because something refers to them. Nothing refers to a template, so
 `DELETE /budget-presets/{id}` removes the row, its lines go with it
 (`ON DELETE CASCADE`), and the dialog asks first.
 
@@ -4272,8 +4505,8 @@ never the browser's** ([ADR 12](adr/0012-one-calendar-per-household.md)).
 `monthNameIn`, `longDateIn`, each taking a zone), `useHouseholdZone` reads
 `me.household.timezone` off the `['me']` bundle the shell already loaded, and
 `useHouseholdDateInput` is the state behind a date field that starts on the
-household's today. `Budget` and Overview both ask `GET /budgets/{month}`
-about `monthIn(zone)`, so the two screens agree on which month "this month"
+household's today. Overview, and `Budget` when its address names no month,
+both ask `GET /budgets/{month}` about `monthIn(zone)`, so the two screens agree on which month "this month"
 is, and that month is the one the server is in too, because the server works
 out its own day in the same zone (§4). The seven date forms, the ledger's
 "Today" heading, the Bills "All caught up" month, the next-retro card, the
@@ -5147,15 +5380,21 @@ Notes that are not obvious from the shapes:
   household's primary currency in Settings changes what an existing cap
   *means* — the same accepted trade-off the accounts currency-change screen
   already documents, restated here rather than "fixed" by adding a column no
-  other monetary-plan table in this schema has either.
-- **`budgets.month` is the existence check for "is a budget set for this
-  month".** A household's caps could have lived directly on `categories`
-  instead, but a cap-on-category table has nowhere to hold expected income
-  and no way to tell "never budgeted" apart from "budgeted, then every cap
-  removed" — both would read as zero rows. The parent-and-lines shape keeps
-  those two states distinguishable: `budgets` row present, `budget_lines`
-  empty, is a real, closed-out zero; no `budgets` row at all is the empty
-  state.
+  other monetary-plan table in this schema has either. Settings says so before
+  the change: "Budget caps keep their numbers. Check them after changing
+  currency." The save (`useUpdateHousehold`) also refreshes every budget query
+  in the browser, so those caps are shown in the new currency.
+- **A `budgets` row does not mean the month has caps.** The row holds the
+  expected income, so it exists as soon as someone types only an income, and
+  it stays, empty, after every cap is cleared again. Nothing deletes it. So
+  "has this month been budgeted?" is answered by its lines, never by the row:
+  the page and Overview use `monthHasCaps` (`monthHasCaps.ts`), `History`
+  leaves out a month with no lines, and `copyableMonth` is offered for a month
+  with no lines whether or not it has a row. The one place that still looks at
+  the row is the retro's money check-in, which says "no budget set" without
+  one and "no caps set" with an empty one. **A line of 0 is a cap**: it means
+  "spend nothing here". No line means "not budgeted". The API sends `hasCap`
+  because `capMinor` is 0 for both.
 - **Archiving a category leaves its `budget_lines` rows exactly as they
   were.** `category_id` on `budget_lines` has no `ON DELETE SET NULL` the
   way `transactions.category_id` does, because there is no delete to guard
@@ -5164,15 +5403,15 @@ Notes that are not obvious from the shapes:
   archived, so history stays true to what the household actually budgeted;
   only new caps and new transactions stop offering it.
 - **`budget_lines.budget_id` is `ON DELETE CASCADE`** — nothing deletes a
-  `budgets` row today, since Budget's own `PUT` upserts rather than
-  replacing the parent, but the cascade exists for the same reason
+  `budgets` row today, since Budget's own `PUT` and `PATCH` both keep the
+  parent, but the cascade exists for the same reason
   `accounts`'s cascade from `households` does: if a household is ever
   deleted, its budgets should not survive it as orphaned rows with no parent
   a query would ever reach.
 - **`budget_presets` and `budget_preset_lines` copy the budget tables'
   shape, and are deliberately not linked to them** (migration `00029`,
-  2026-12-20). A saved budget is a named set of caps a household loads into
-  any month; loading copies its numbers into `budget_lines`, and no column
+  2026-12-20). A preset, called a Template on screen, is a named set of caps a
+  household uses for any month; using it copies its numbers into `budget_lines`, and no column
   anywhere points from a month back to a preset. So renaming, replacing or
   deleting a preset can never change a month or History, which is the rule
   the product owner set. Delete is a real `DELETE`, not an archive, because
@@ -5187,7 +5426,8 @@ Notes that are not obvious from the shapes:
   one must not gain a column the other lacks. `budget_preset_lines.category_id`
   has no cascade for the same reason `budget_lines.category_id` has none: a
   category is archived, never deleted. A line for an archived category stays
-  stored; the browser drops it when loading (§5, "Saved budgets").
+  stored; the browser leaves it out when the template is used (§5,
+  "Templates").
 - **`goals` carries an explicit `currency`; `budgets` and `budget_lines`
   carry none at all.** A budget is one month's plan, implicitly in the
   household's primary currency, and a primary-currency change silently
@@ -5388,7 +5628,7 @@ web/src/
   api/queryClient.ts   createAppQueryClient -- the app's cache settings in
                        one place (no retry, answers fresh for 30 seconds).
                        main.tsx builds its client from it, and so does any
-                       test about what the cache keeps: the library default
+                       test about what the cache keeps: TanStack Query's default
                        refetches on every mount and hides exactly the bugs
                        that need a still-fresh answer to appear
   components/          generic primitives only: Modal (native <dialog>),
@@ -5559,13 +5799,20 @@ web/src/
                        filterable ledger, the add/edit/delete transaction
                        modal (Task 15's component, this is its only
                        caller), mounted at /money/transactions (Task 17);
-                       the Budget page — set state, empty state with
-                       templates and saved-budget cards, the Edit-budget
-                       modal (category create/rename/archive queued
-                       through it; "Load a saved budget" and "Save as a
-                       named budget…" inside it), the History modal, the
-                       Saved budgets modal (rename, delete) and month
-                       picker, mounted at /money/budget;
+                       the Budget page, mounted at /money/budget?month=YYYY-MM
+                       — BudgetPage.tsx only puts the pieces together:
+                       BudgetHeader (month arrows, History, Templates),
+                       BudgetIncomeBar, StartMonthBar for a month with no
+                       caps, BudgetSheet (one row per category, its cap typed
+                       in place; new, rename, archive and restore; the
+                       archived and income sections), SortUncategorisedModal,
+                       TemplatesModal and BudgetHistoryModal. The rules for a
+                       typed amount are useAmountDraft.ts, leaving the page is
+                       useLeaveGuard.ts, and every request is useBudget.ts
+                       (§5, "Budget — typing a cap on the page");
+                       CategoryPicker.tsx, the category field the transaction
+                       form, the bill form and Sort these share, which can
+                       create or restore a category;
                        the Goals page — cards in a 2-up grid, the New/Edit
                        goal modal, the contributions panel (add/delete,
                        listed by source), the Monthly contributions card,
@@ -5968,6 +6215,12 @@ form — an uppercase "MONEY" label over Finances (`/money`), Transactions
 (`/money/transactions`), Budget (`/money/budget`), Goals (`/money/goals`)
 and Bills (`/money/bills`) — via the `SPACE_PAGES` map in `Sidebar.tsx` (see
 "What the frontend loads" above).
+
+**`/money/budget` keeps its month in the address** (`?month=2027-01`), so
+Back, a reload and a shared link open the month that was on screen. A value
+that is not a real month (`2026-13`, `nonsense`) is ignored and the
+household's current month opens. `wellFormedMonth` (`routes/router.tsx`) decides,
+for this page and for Transactions.
 
 **`/marriage/retros` is Marriage's own return to the app** (task 10),
 mirroring the shape every capability-gated `/money/*` route already takes:

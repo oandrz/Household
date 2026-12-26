@@ -6,33 +6,80 @@
 // month-parameterized, single-consumer `useQuery` (its `filters.month`
 // plays the exact role this hook's `month` argument does), so there was no
 // real precedent for a hand-rolled `useState`/`useEffect` pair here. Using
-// `useQuery` instead of one is what gives this hook two things a manual
+// `useQuery` instead of one is what gives this hook something a manual
 // fetch/reload loop had to hand-wave: `["budget", month]` as the cache key
 // makes it structurally impossible for a month switch to show one month's
 // figures under another month's label (the very race a bare `data` slot
-// shared across months invites), and mutation `onSuccess` can invalidate
-// `useTransactions.ts`'s `categoriesQueryKey()` alongside this hook's own
-// key, so a category written from Budget doesn't leave the ledger's
-// category dropdown stale the way `CurrencyPanel.tsx:49`'s defect class
-// warns about.
-import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+// shared across months invites). Category writes live in useCategoryWrites.ts,
+// which refreshes every month's key.
+import { type QueryFilters, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
 import { apiFetch, fetchAndParse } from "../../api/client";
-import { categoriesQueryKey } from "./useTransactions";
+import { copyMonthBody } from "./copyMonth";
 import { goalsQueryKey } from "./useGoals";
+import { usualSpendingBody } from "./usualSpending";
 import {
   budgetMonthResponseSchema,
-  categoryResponseSchema,
   categorySchema,
   putBudgetResponseSchema,
   type BudgetMonthResponse,
-  type Category,
 } from "./budgetSchemas";
 
-export type SaveBudgetBody = {
-  expectedIncomeMinor: number | null;
+// What a template puts in a month: every cap the month will have, and an
+// income. An income of null means the template has none, and the month keeps
+// its own.
+type TemplateContents = {
+  incomeMinor: number | null;
   lines: { categoryId: string; capMinor: number }[];
 };
+
+// What PATCH /budgets/{month} changes: only what is named here. A cap or an
+// income left out keeps its value, so two owners saving different caps at the
+// same time both keep theirs.
+export type MergeBudgetBody = {
+  expectedIncomeMinor?: number;
+  clearExpectedIncome?: true;
+  caps?: { categoryId: string; capMinor: number }[];
+  clearCaps?: string[];
+};
+
+// How every write to a month's budget is sent.
+const MONTH_WRITE_OPTIONS = {
+  // Writes with the same scope run one at a time, in the order they were made,
+  // whichever field or dialog each came from. Side by side, an older reply
+  // could land last and put an old amount back on screen, or a template could
+  // overtake a cap typed just before it.
+  scope: { id: "budget-merge" },
+  // The default holds a write until the browser is back online: nothing is
+  // said, and whoever waits for it waits for ever. Sent anyway, it fails at
+  // once and is reported like any other refusal.
+  networkMode: "always",
+} as const;
+
+const GIVE_UP_AFTER_MS = 30_000;
+
+// Ends a turn in the queue that the server is not answering. The writes behind
+// it, and every link on the page, wait for that turn, and a browser alone can
+// wait for minutes. It fails like a lost connection does.
+//
+// The server may have saved it all the same. Sending it again does no harm:
+// every write here says what the amounts should be, not how to change them.
+async function withinTimeLimit<Reply>(send: (signal: AbortSignal) => Promise<Reply>): Promise<Reply> {
+  const giveUp = new AbortController();
+  const timer = setTimeout(() => giveUp.abort(), GIVE_UP_AFTER_MS);
+  try {
+    return await send(giveUp.signal);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// `readBody` answers null when there is nothing left to fill in.
+type MonthFill = { month: string; readBody(signal: AbortSignal): Promise<MergeBudgetBody | null> };
+
+// The month travels with the write. Read from the hook instead, a write still
+// waiting its turn when the page moved to another month would go into that one.
+type MonthWrite<Body> = { month: string; body: Body };
 
 function budgetQueryKey(month: string) {
   return ["budget", month] as const;
@@ -48,12 +95,13 @@ const categoriesWithArchivedResponseSchema = z.object({
 // useAllCategories reads the household's whole category roster, archived
 // rows included. It is the one place that can name an archived category, or
 // tell one archived since a save apart from one that no longer exists.
-// BudgetPage and BudgetModal both call it and share one fetch through the key.
+// BudgetSheet, TemplatesModal and CategoryPicker call it and share one fetch
+// through the key.
 //
-// It returns the query itself, not a resolved list, because the two callers
-// handle a failure differently: BudgetModal falls back to the active list so
-// it can still open, while BudgetPage passes null so a saved budget's
-// archived lines are never mistaken for unknown ones.
+// It returns the query itself, not a resolved list, because its callers
+// handle a failure differently: BudgetSheet still shows the month and offers
+// to try again, TemplatesModal shows no preview, and CategoryPicker offers
+// nothing to create.
 //
 // The key is not categoriesQueryKey() but starts with ["categories"], so
 // invalidateQueries({ queryKey: categoriesQueryKey() }) refreshes it through
@@ -68,46 +116,24 @@ export function useAllCategories() {
   });
 }
 
-async function fetchBudgetMonth(month: string): Promise<BudgetMonthResponse> {
-  return fetchAndParse(budgetMonthResponseSchema, `/api/v1/budgets/${encodeURIComponent(month)}`);
+function fetchMonth(month: string, signal?: AbortSignal): Promise<BudgetMonthResponse> {
+  return fetchAndParse(budgetMonthResponseSchema, `/api/v1/budgets/${encodeURIComponent(month)}`, { signal });
 }
 
-// Shifts a "YYYY-MM" string back one whole month, built the same way
-// BudgetPage.tsx's own shiftMonth is -- through Date's (year, monthIndex, 1)
-// constructor, so day-31-doesn't-exist-next-month is never an edge this has
-// to handle. Kept private to this file rather than importing BudgetPage.tsx's
-// copy: that function lives in the component, which this hook must not
-// depend on.
-function previousMonth(month: string): string {
-  const [year, monthNum] = month.split("-").map(Number);
-  const shifted = new Date(year, monthNum - 2, 1);
-  return `${shifted.getFullYear()}-${String(shifted.getMonth() + 1).padStart(2, "0")}`;
-}
-
-// Every category write below (create/rename/archive/restore) invalidates
-// both this month's budget key and the ledger's `categoriesQueryKey()` --
-// not just its own screen's cache. A category created, renamed or archived
-// from Budget has to show up correctly the next time the ledger's own
-// category dropdown reads it, not only in the cap rows here. Returned (not
-// fired-and-forgotten) from each mutation's `onSuccess`, the same
-// useAccounts.ts/useTransactions.ts convention: TanStack Query awaits the
-// callback's return value before treating the mutation as settled, and
-// settled is what a caller's `await save(...)`/`await createCategory(...)`
-// actually waits on.
-function invalidateAfterCategoryWrite(queryClient: QueryClient, month: string) {
-  return Promise.all([
-    queryClient.invalidateQueries({ queryKey: budgetQueryKey(month) }),
-    queryClient.invalidateQueries({ queryKey: categoriesQueryKey() }),
-  ]);
+function patchMonth(month: string, body: MergeBudgetBody, signal: AbortSignal): Promise<BudgetMonthResponse> {
+  return fetchAndParse(budgetMonthResponseSchema, `/api/v1/budgets/${encodeURIComponent(month)}`, {
+    method: "PATCH",
+    body: JSON.stringify(body),
+    signal,
+  });
 }
 
 // useBudget(month) loads the whole Budget screen for one month and exposes
-// every write the modal needs. Every write below invalidates the month's
-// query on success rather than patching local state from its own response
-// -- the month response is the one place every derived figure (spent,
-// remaining, percent used, over count...) is computed together, so
-// re-deriving them from a create/rename/archive response here would
-// duplicate BudgetService.Month's own math on the client.
+// the month's own writes. `applyTemplate` and `rollOver` invalidate the month's
+// query on success, because their replies lack the figures the server works out (spent,
+// remaining, percent used, over count...) and deriving them here would
+// duplicate BudgetService.Month. `merge` is answered with the whole month, so
+// it stores that instead.
 // `enabled` exists for Overview, which renders for every member but may only
 // read a budget for an owner (GET /budgets/{month} is requireCapability(money)
 // AND requireOwner). A caller cannot skip the hook -- that breaks the rules of
@@ -118,101 +144,82 @@ export function useBudget(month: string, options: { enabled?: boolean } = {}) {
   const queryClient = useQueryClient();
   const enabled = options.enabled ?? true;
 
-  const query = useQuery({
-    queryKey: budgetQueryKey(month),
-    queryFn: () => fetchBudgetMonth(month),
-    enabled,
+  const query = useQuery({ queryKey: budgetQueryKey(month), queryFn: () => fetchMonth(month), enabled });
+
+  // What every write to a month's budget makes stale. Every month, not only
+  // the one written: which month another can copy depends on which months have
+  // caps. History lists those months under a key of its own, which the
+  // ["budget"] prefix does not reach.
+  // `monthFilter` narrows which months; the default is all of them.
+  function refreshMonths(monthFilter: Pick<QueryFilters, "predicate"> = {}) {
+    return Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["budget"], ...monthFilter }),
+      queryClient.invalidateQueries({ queryKey: ["budget-history"] }),
+    ]);
+  }
+
+  // PUT replaces the whole month, so an income the template does not have has
+  // to be sent back as it is. It is read once this write's turn has come: the
+  // one on screen would undo an income saved since, here or by another owner.
+  const templateMutation = useMutation({
+    ...MONTH_WRITE_OPTIONS,
+    mutationFn: ({ month: intoMonth, body: { incomeMinor, lines } }: MonthWrite<TemplateContents>) =>
+      withinTimeLimit(async (signal) => {
+        const expectedIncomeMinor =
+          incomeMinor ?? (await fetchMonth(intoMonth, signal)).budget?.expectedIncomeMinor ?? null;
+        // Parsed, although the month is read again instead of using it:
+        // nothing else would notice this reply changing shape.
+        return fetchAndParse(putBudgetResponseSchema, `/api/v1/budgets/${encodeURIComponent(intoMonth)}`, {
+          method: "PUT",
+          body: JSON.stringify({ expectedIncomeMinor, lines }),
+          signal,
+        });
+      }),
   });
 
-  // Backs the empty state's "Import last month" card (Task 13), which only
-  // renders when the previous month actually has a budget to copy. Keyed
-  // through the same `budgetQueryKey` this hook already uses for `month`
-  // itself -- Task 15's month picker will land on this exact key when the
-  // household clicks back a month, so this fetch's cache entry is already
-  // warm by the time that happens, not a second query keyed differently
-  // for the same data.
+  // The reply to a write is the whole month, so it is shown as it is, with no
+  // GET. A GET already on its way may have been answered before this save, and
+  // would put the old amount back.
+  async function showSaved(savedMonth: string, saved: BudgetMonthResponse) {
+    await queryClient.cancelQueries({ queryKey: budgetQueryKey(savedMonth) });
+    queryClient.setQueryData(budgetQueryKey(savedMonth), saved);
+    // Every month but this one, which the reply has just brought up to date.
+    // Not awaited: the next save waits for this function to finish.
+    void refreshMonths({ predicate: ({ queryKey }) => queryKey[1] !== savedMonth });
+  }
+
+  // Changes only what it names, unlike a template, which replaces the month.
+  const mergeMutation = useMutation({
+    ...MONTH_WRITE_OPTIONS,
+    mutationFn: ({ month: savedMonth, body }: MonthWrite<MergeBudgetBody>) =>
+      withinTimeLimit((signal) => patchMonth(savedMonth, body, signal)),
+    onSuccess: (saved, { month: savedMonth }) => showSaved(savedMonth, saved),
+  });
+
+  // Fills in a month from what `readBody` answers, or leaves it alone when that
+  // is null. The month had no caps when the button was pressed, but may have
+  // some by the time its turn comes.
   //
-  // Gated on the current month being unbudgeted (`enabled` below) rather
-  // than firing unconditionally: a month that already has its own budget
-  // never shows the Import card, so there is nothing for this to answer
-  // yet -- no point spending a request every month switch to find out.
-  const prevMonth = previousMonth(month);
-  const prevMonthQuery = useQuery({
-    queryKey: budgetQueryKey(prevMonth),
-    queryFn: () => fetchBudgetMonth(prevMonth),
-    enabled: enabled && query.data?.budget === null,
+  // readBody must read the month afresh. It is called once its turn in the
+  // queue has come, not before joining it: read earlier, a cap saved meanwhile
+  // would be missing, and this would write over it. It must not call `merge`:
+  // that would wait for a turn that comes after this one.
+  const fillMutation = useMutation({
+    ...MONTH_WRITE_OPTIONS,
+    mutationFn: ({ month: intoMonth, readBody }: MonthFill) =>
+      withinTimeLimit(async (signal) => {
+        const body = await readBody(signal);
+        return body && patchMonth(intoMonth, body, signal);
+      }),
+    // Nothing to fill in can mean it was done on another device.
+    onSuccess: (saved, { month: intoMonth }) =>
+      saved ? showSaved(intoMonth, saved) : void refreshMonths(),
   });
 
-  const saveMutation = useMutation({
-    mutationFn: async (body: SaveBudgetBody) => {
-      const raw = await apiFetch<unknown>(`/api/v1/budgets/${encodeURIComponent(month)}`, {
-        method: "PUT",
-        body: JSON.stringify(body),
-      });
-      // Parsed even though `save` reloads the month rather than reading
-      // this value itself: a wire drift on PUT's own response shape would
-      // otherwise never be caught by anything, since nothing else in this
-      // hook touches putBudgetResponseSchema.
-      return putBudgetResponseSchema.parse(raw);
-    },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: budgetQueryKey(month) }),
-  });
-
-  const createCategoryMutation = useMutation({
-    // Parsed and returned (unlike rename/archive/restore below, which stay
-    // fire-and-refetch) because BudgetModal.tsx's queued creates need the
-    // real id the server assigned *before* it can build the PUT's line set
-    // -- a category that doesn't exist yet has no id to put a cap against,
-    // and the alternative (invalidate, then re-GET the list and match the
-    // new row back by name) would insert an extra request between every
-    // queued create and the final PUT, which is exactly the call sequence
-    // the save-order test pins.
-    mutationFn: async (name: string): Promise<Category> => {
-      return (await fetchAndParse(categoryResponseSchema, "/api/v1/categories", {
-        method: "POST",
-        body: JSON.stringify({ name }),
-      })).category;
-    },
-    onSuccess: () => invalidateAfterCategoryWrite(queryClient, month),
-  });
-
-  const renameCategoryMutation = useMutation({
-    mutationFn: async ({ id, name }: { id: string; name: string }) => {
-      await apiFetch<unknown>(`/api/v1/categories/${encodeURIComponent(id)}`, {
-        method: "PATCH",
-        body: JSON.stringify({ name }),
-      });
-    },
-    onSuccess: () => invalidateAfterCategoryWrite(queryClient, month),
-  });
-
-  const archiveCategoryMutation = useMutation({
-    mutationFn: async (id: string) => {
-      await apiFetch<unknown>(`/api/v1/categories/${encodeURIComponent(id)}/archive`, {
-        method: "POST",
-      });
-    },
-    onSuccess: () => invalidateAfterCategoryWrite(queryClient, month),
-  });
-
-  const restoreCategoryMutation = useMutation({
-    mutationFn: async (id: string) => {
-      await apiFetch<unknown>(`/api/v1/categories/${encodeURIComponent(id)}/restore`, {
-        method: "POST",
-      });
-    },
-    onSuccess: () => invalidateAfterCategoryWrite(queryClient, month),
-  });
-
-  // Task 15: moves a closed month's unspent budget into a goal, as one
-  // contribution -- the manual half of the design's "Roll unspent into
-  // savings" toggle (BudgetService.RollOver's own doc comment: nothing here
-  // runs on a clock). The response carries the written contribution, but
-  // this discards it and refetches instead, the same
-  // rename/archive/restoreCategory convention above: the month's own
-  // rolledOverAt/rolloverGoalId stamp and the target goal's own
-  // contributedMinor/percent/status both live in GETs this hook and
-  // useGoals.ts already own, not in this response.
+  // Moves a closed month's unspent budget into a goal, as one contribution, and
+  // only when someone presses the button. The reply is not used: what changed
+  // on the month (its rollover stamp) and on the goal (its total) is read again
+  // instead, so each figure still comes from the one place that works it out.
   const rollOverMutation = useMutation({
     mutationFn: async (goalId: string) => {
       await apiFetch<unknown>(`/api/v1/budgets/${encodeURIComponent(month)}/rollover`, {
@@ -254,39 +261,33 @@ export function useBudget(month: string, options: { enabled?: boolean } = {}) {
     // deliberately doesn't), so the screen doesn't blank out on every save.
     loading: query.isLoading,
     error: query.error,
-    // The month string BudgetPage.tsx's "Import last month" card needs for
-    // its own label ("Copy June's caps") -- computed once here rather than
-    // twice, since this hook already has to know it to build the query key
-    // above.
-    prevMonth,
-    // `undefined` while the query hasn't resolved (or was never enabled --
-    // the current month already has a budget, so nothing to answer);
-    // `true`/`false` once it has. BudgetPage.tsx only renders the Import
-    // card once this is exactly `true`, never on the `undefined`
-    // "don't know yet" state, so the card can't flash in and then vanish.
-    prevMonthHasBudget: prevMonthQuery.data ? prevMonthQuery.data.budget !== null : undefined,
-    // The previous month's actual saved budget, for the Import card's
-    // prefill -- distinct from `prevMonthHasBudget` (a plain boolean the
-    // card's own visibility check reads) because building that prefill
-    // needs the real lines and income, not just whether they exist.
-    prevMonthBudget: prevMonthQuery.data?.budget ?? null,
     reload: async () => {
       await query.refetch();
     },
-    save: async (body: SaveBudgetBody) => {
-      await saveMutation.mutateAsync(body);
+    // Replaces the month's caps with a template's. Resolves once the month on
+    // screen has been read again. The next write does not wait for that, so it
+    // is not part of the mutation.
+    applyTemplate: async (body: TemplateContents): Promise<void> => {
+      await templateMutation.mutateAsync({ month, body });
+      await refreshMonths();
     },
-    createCategory: async (name: string): Promise<Category> => {
-      return createCategoryMutation.mutateAsync(name);
+    // Resolves once the month's cached copy holds the change; throws a refusal.
+    merge: async (body: MergeBudgetBody): Promise<void> => {
+      await mergeMutation.mutateAsync({ month, body });
     },
-    renameCategory: async (id: string, name: string) => {
-      await renameCategoryMutation.mutateAsync({ id, name });
+    // Fills this month from an earlier one, once, because someone asked for it.
+    // Answers false, having changed nothing, when there is nothing to copy.
+    copyFrom: async (sourceMonth: string): Promise<boolean> => {
+      const readBody = async (signal: AbortSignal) => {
+        const [source, target] = await Promise.all([fetchMonth(sourceMonth, signal), fetchMonth(month, signal)]);
+        return copyMonthBody(source, target);
+      };
+      return (await fillMutation.mutateAsync({ month, readBody })) !== null;
     },
-    archiveCategory: async (id: string) => {
-      await archiveCategoryMutation.mutateAsync(id);
-    },
-    restoreCategory: async (id: string) => {
-      await restoreCategoryMutation.mutateAsync(id);
+    // The same, from what is usually spent: useBudgetSuggestions' answer.
+    fillFromUsual: async (suggestions: ReadonlyMap<string, number>): Promise<boolean> => {
+      const readBody = async (signal: AbortSignal) => usualSpendingBody(suggestions, await fetchMonth(month, signal));
+      return (await fillMutation.mutateAsync({ month, readBody })) !== null;
     },
     rollOver: async (goalId: string) => {
       await rollOverMutation.mutateAsync(goalId);

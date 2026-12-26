@@ -33,18 +33,24 @@ type categoryResponse struct {
 	Category categoryDTO `json:"category"`
 }
 
-// categoryNameRequest is the wire shape for both Create and Rename: both
-// take exactly one field, validated by the same trim-then-refuse-empty rule
-// (category.go's validateCategoryName), so one struct is honest rather than
-// two identical ones.
+// categoryNameRequest is the wire shape for Rename: one field, validated by
+// the same trim-then-refuse-empty rule as Create (category.go's
+// validateCategoryName).
 type categoryNameRequest struct {
 	Name string `json:"name"`
 }
 
-// handleListCategories backs the modal's dropdown by default, and Budget's
-// "Edit categories" screen with ?includeArchived=true. It's also what
-// seeds a household's starter set on first read -- see CategoryService.List
-// for why.
+// createCategoryRequest adds an optional kind to the name. Absent means
+// expense, which is what every caller before income categories sent.
+type createCategoryRequest struct {
+	Name string  `json:"name"`
+	Kind *string `json:"kind"`
+}
+
+// handleListCategories answers the live categories by default, and the
+// archived ones too with ?includeArchived=true, which the Budget page and the
+// category pickers ask for. Reading it can store the starter set -- see
+// CategoryService.List for why.
 func handleListCategories(deps Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		scope, _ := RequestScope(r)
@@ -62,17 +68,26 @@ func handleListCategories(deps Deps) http.HandlerFunc {
 	}
 }
 
-// handleCreateCategory adds one category to the household's list. It is
-// always CategoryExpense -- see CategoryService.Create's own comment for why
-// the write path takes no kind argument at all.
+// handleCreateCategory adds one category to the household's list. An absent
+// kind means expense; a kind that is present must parse, and anything else is
+// refused rather than defaulted.
 func handleCreateCategory(deps Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		scope, _ := RequestScope(r)
-		var req categoryNameRequest
+		var req createCategoryRequest
 		if !decodeJSONBody(w, r, &req) {
 			return
 		}
-		created, err := deps.Categories.Create(r.Context(), scope.HouseholdID, req.Name)
+		kind := domain.CategoryExpense
+		if req.Kind != nil {
+			parsed, err := domain.ParseCategoryKind(*req.Kind)
+			if err != nil {
+				MapDomainError(w, r, err)
+				return
+			}
+			kind = parsed
+		}
+		created, err := deps.Categories.Create(r.Context(), scope.HouseholdID, req.Name, kind)
 		if err != nil {
 			MapDomainError(w, r, err)
 			return

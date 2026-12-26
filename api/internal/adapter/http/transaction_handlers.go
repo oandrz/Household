@@ -27,6 +27,10 @@ const monthLayout = "2006-01"
 // different from "no month" (see parseTransactionFilter).
 const monthAll = "all"
 
+// categoryFilterNone is the category_id value that asks for transactions with
+// no category, so the Budget page can list spending that still needs filing.
+const categoryFilterNone = "none"
+
 // defaultPageSize and maxPageSize mirror TransactionRepository.List's own
 // constants (see its doc comment in package usecase): default 50, clamp
 // above 200. The handler clamps here too, before building the filter, so
@@ -199,7 +203,7 @@ func decodeCursor(raw string) (time.Time, string, bool) {
 	return date, id, true
 }
 
-// parseTransactionFilter reads the design's five filters plus paging. It
+// parseTransactionFilter reads the ledger's six filters plus paging. It
 // answers the month separately because the summary is always about a month
 // even when the ledger is not filtered to one -- an unfiltered ledger still
 // shows "247 in July".
@@ -224,7 +228,11 @@ func parseTransactionFilter(w http.ResponseWriter, r *http.Request, today time.T
 		"INVALID_ACCOUNT_FILTER", "That account id could not be read."); !ok {
 		return usecase.TransactionFilter{}, time.Time{}, false
 	}
-	if filter.CategoryID, ok = parseOptionalUUIDFilter(w, q, "category_id",
+	// "none" is this layer's spelling of "no category"; the port carries it as
+	// a flag so a literal id and the keyword can never be confused below.
+	if q.Get("category_id") == categoryFilterNone {
+		filter.Uncategorised = true
+	} else if filter.CategoryID, ok = parseOptionalUUIDFilter(w, q, "category_id",
 		"INVALID_CATEGORY_FILTER", "That category id could not be read."); !ok {
 		return usecase.TransactionFilter{}, time.Time{}, false
 	}

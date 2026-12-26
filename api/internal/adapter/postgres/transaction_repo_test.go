@@ -637,6 +637,64 @@ func TestListRefusesAMalformedIDFilterInsteadOfReturningEverything(t *testing.T)
 	}
 }
 
+// Uncategorised lists the spending an owner still has to file. A transfer
+// has no category by nature, so the test adds one to prove Kind still keeps
+// it out, and pages with a limit of one to prove each row appears exactly
+// once across pages.
+func TestListUncategorisedReturnsOnlyRowsWithNoCategory(t *testing.T) {
+	db := openTestDB(t)
+	ctx := context.Background()
+	repo := postgres.NewTransactionRepo(db)
+	householdID := insertTestHousehold(t, db)
+	dbs := insertTestAccount(t, db, householdID, "DBS", "SGD")
+	ocbc := insertTestAccount(t, db, householdID, "OCBC", "SGD")
+	groceries := insertTestCategory(t, db, householdID, "Groceries")
+
+	create := func(txn domain.Transaction) string {
+		t.Helper()
+		txn.HouseholdID = householdID
+		txn.Amount = domain.Money{Amount: 100, Currency: "SGD"}
+		created, err := repo.Create(ctx, txn)
+		if err != nil {
+			t.Fatalf("create %q: %v", txn.Description, err)
+		}
+		return created.ID
+	}
+	create(domain.Transaction{Kind: domain.TransactionExpense, OccurredOn: july(10),
+		Description: "Filed", CategoryID: groceries, FromAccountID: dbs})
+	first := create(domain.Transaction{Kind: domain.TransactionExpense, OccurredOn: july(12),
+		Description: "Unfiled one", FromAccountID: dbs})
+	second := create(domain.Transaction{Kind: domain.TransactionExpense, OccurredOn: july(12),
+		Description: "Unfiled two", FromAccountID: dbs})
+	create(domain.Transaction{Kind: domain.TransactionTransfer, OccurredOn: july(14),
+		Description: "To savings", FromAccountID: dbs, ToAccountID: ocbc})
+
+	filter := usecase.TransactionFilter{Uncategorised: true, Kind: "expense", Limit: 1}
+	seen := map[string]int{}
+	for page := 0; page < 5; page++ {
+		got, err := repo.List(ctx, householdID, filter)
+		if err != nil {
+			t.Fatalf("page %d: %v", page, err)
+		}
+		// The repository returns one row past the limit as its "more" signal.
+		rows := got
+		if len(rows) > filter.Limit {
+			rows = rows[:filter.Limit]
+		}
+		for _, v := range rows {
+			seen[v.Transaction.ID]++
+		}
+		if len(got) <= filter.Limit {
+			break
+		}
+		last := rows[len(rows)-1].Transaction
+		filter.CursorDate, filter.CursorID = last.OccurredOn, last.ID
+	}
+	if len(seen) != 2 || seen[first] != 1 || seen[second] != 1 {
+		t.Fatalf("paging saw %v, want exactly the two uncategorised expenses once each", seen)
+	}
+}
+
 // List's Month filter is the same two-boundary predicate (occurred_on >=
 // start AND < start + 1 month) MonthTotalsQuery already carries -- a
 // second, independent copy of "one calendar month". Reuses

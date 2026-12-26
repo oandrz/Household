@@ -145,13 +145,19 @@ type TransactionView struct {
 	BeforeToAccountOpening   *bool
 }
 
-// TransactionFilter is the design's five filters plus paging. An empty
+// TransactionFilter is the ledger's six filters plus paging. An empty
 // field means no filtering on it, the same "" <-> unset convention this
 // file uses elsewhere.
 //
 // AccountID matches a transaction on *either* side -- matching only
 // from_account_id would hide money arriving in the selected account, half
 // of what the caller is looking for.
+//
+// Uncategorised keeps only transactions with no category, which is how a
+// caller finds spending that still needs filing. It is a separate flag
+// because CategoryID's "" already means "no filtering"; the two are not
+// meant to be combined, and combining them matches nothing. Pair it with
+// Kind: "expense", since a transfer never has a category.
 //
 // Paging is keyset, not offset: CursorDate and CursorID are the previous
 // page's last row, and the query asks for rows ordered after that pair.
@@ -161,6 +167,7 @@ type TransactionFilter struct {
 	Kind               string
 	AccountID          string
 	CategoryID         string
+	Uncategorised      bool
 	PaidByMembershipID string
 	// Month is any instant inside the calendar month to list. Zero means
 	// every month, but the HTTP adapter never sends zero by default: an
@@ -268,6 +275,19 @@ type RollOverToGoalInput struct {
 	OccurredOn  time.Time
 }
 
+// BudgetMerge is one change to a household-month's budget. It names only what
+// changes; everything else in the month stays as it is. Setting and clearing
+// are separate fields because nil already means "not named": a nil SetIncome
+// alone could not say whether to keep the income or remove it.
+type BudgetMerge struct {
+	HouseholdID string
+	Month       time.Time
+	SetIncome   *domain.Money
+	ClearIncome bool
+	SetCaps     []domain.BudgetLine
+	ClearCaps   []string // category ids
+}
+
 type BudgetRepository interface {
 	// Get returns one household-month's budget. domain.ErrNotFound means the
 	// month has never been budgeted — callers translate that to the empty
@@ -279,10 +299,30 @@ type BudgetRepository interface {
 	// entire budget, and replace makes removed rows unambiguous. b.ID and
 	// line IDs are ignored; the database assigns them.
 	Upsert(ctx context.Context, b domain.Budget) (domain.Budget, error)
+	// Merge applies one BudgetMerge in one transaction and leaves every cap
+	// and income it does not name alone. Merges of the same month run one
+	// after the other, so two owners saving different caps at once both keep
+	// theirs.
+	//
+	// The month's row is created only when m sets something. A merge that
+	// only clears, on a month with no row, writes nothing and succeeds: what
+	// it asked for is already true. Clearing a cap the month does not hold
+	// succeeds for the same reason, whosever category it names.
+	//
+	// domain.ErrBudgetCategoryUnknown when SetCaps names a category that is
+	// not this household's, and then nothing is written. The caller must not
+	// set and clear the same thing in one merge.
+	Merge(ctx context.Context, m BudgetMerge) error
 	// History returns the budgets for the closed months in [from, month),
 	// plus the viewed month if budgeted — newest first, months without a
 	// budget row simply absent, never zero-filled.
 	History(ctx context.Context, householdID string, month time.Time, months int) ([]domain.Budget, error)
+	// LatestWithCapsBefore returns the first day of the latest month before
+	// `month` that holds at least one cap line on a non-archived category.
+	// A month with only an expected income, or whose caps are all on
+	// archived categories, has nothing worth copying and is skipped.
+	// domain.ErrNotFound when there is no such month.
+	LatestWithCapsBefore(ctx context.Context, householdID string, month time.Time) (time.Time, error)
 	// RollOverToGoal writes a budget month's unspent money into a goal as one
 	// contribution and stamps the month, in ONE transaction. The stamp is set
 	// by a conditional UPDATE (... AND rolled_over_at IS NULL), so a second
