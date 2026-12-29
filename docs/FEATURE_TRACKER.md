@@ -13,7 +13,14 @@ needed them to exist (see "Where things stand" below).
 | ⬜ | Not started |
 | 🚫 | Out of scope — three different reasons, and **the row always says which**: marked "· not built" by the design itself; cut outright by the product owner (the audit screen, §9 — the code was deleted); or **deferred past the current release** by the product owner, meaning it is expected back later (the Family calendar, §7). A 🚫 is not a promise that something will never exist — it is a statement that it is not this release's work, and the row says what would bring it back |
 
-**Where things stand:** 164 of 183 features built or partly built — and **five of the 183 are 🚫**, so the honest denominator for this release is 178.
+**Where things stand:** 165 of 184 features built or partly built — and **five of the 184 are 🚫**, so the honest denominator for this release is 179.
+
+> **Recounted 2026-12-30 (edit a template)**. One row the design does not draw
+> is added to Money's Budget table: "Edit a template, and add its new
+> categories to the months ahead", 🟡 with the gap in the row. Money goes
+> 44/11/8 → 44/12/8. Totals **137/28/14/5 = 184**, Built + Partial **165**,
+> denominator **179**. Recounted by script before and after the edit; the first
+> run reproduced the previous table (137/27/14/5 = 183) exactly.
 
 > **Recounted 2026-12-25 (Budget as one editable page)**. The Edit budget
 > dialog is gone and its work is done on the page. In Money, "Edit budget
@@ -1300,13 +1307,13 @@ above now states Built + Partial **113** of **134**, denominator **129**.
 | Navigation shell | 7 | 1 | 1 | 0 |
 | Household settings | 18 | 8 | 2 | 0 |
 | Overview (home) | 9 | 2 | 1 | 0 |
-| Money | 44 | 11 | 8 | 0 |
+| Money | 44 | 12 | 8 | 0 |
 | Marriage | 17 | 2 | 2 | 0 |
 | Family | 0 | 0 | 0 | 3 |
 | Household extras | 0 | 0 | 0 | 1 |
 | Platform administration | 7 | 1 | 0 | 1 |
 | Automation | 10 | 0 | 0 | 0 |
-| **Total** | **137** | **27** | **14** | **5** |
+| **Total** | **137** | **28** | **14** | **5** |
 
 ---
 
@@ -1772,6 +1779,7 @@ and look at the end of a dropdown.
 | Budget history (modal) | 🟡 *(Export CSV deferred — `apiFetch`'s JSON-only contract, transactions decision 7)* |
 | Roll unspent into savings | 🟡 *(the manual move ships; the design's automatic month-end toggle does not)* |
 | Templates — save a month's caps under a name and use them for any month; called "Saved budgets" until 2026-12-25 (no mockup — see below) | 🟡 *(the five gaps this row used to name are closed; a smaller one is left: a save refused after the dialog was closed is not announced)* |
+| Edit a template, and add its new categories to the months ahead (no mockup — see below) | 🟡 *(not tried on a real phone or with a screen reader)* |
 
 **The Budget page is the editor (2026-12-25).** Until then this area was marked
 ✅ while its owner said "I can't create my own budget" and "I can't add my own
@@ -1905,7 +1913,7 @@ shows every cap and how many it replaces, and sends nothing; "Use for January
 archived is listed with "Add" or "Restore". A template with no income keeps the
 month's income. *Managing them:* rename, or delete, which asks first and is
 permanent. **Each month keeps its own copy,** so changing or deleting a
-template never changes a month or History. Owner-only, the same as budgets:
+template never changes a month or History by itself. Owner-only, the same as budgets:
 five routes under `/budget-presets` behind money + owner, writes behind CSRF,
 200 per household (ADR 13). No `hearthctl` subcommand: `hearthctl api` reaches
 the routes (`docs/CLI.md`).
@@ -1918,6 +1926,16 @@ answered 404 says so and the row goes. A list that fails to load says so with
 Save waits for the list, because only the list can say the name is taken when
 the household is at the limit. The count and total on a card leave out archived
 categories.
+
+**Editing a template (2026-12-30) was asked for by the product owner**
+(`docs/superpowers/specs/2026-12-30-edit-template-design.md`). Until then the
+only way to change one was to set up a month and save it over the old name.
+"Edit" opens the template's income and caps in the dialog; a category can be
+added, created or removed, and nothing is sent until "Save template". If the
+template gained a category, the dialog asks "Also add these caps?" and lists
+this month and each later one that has caps and lacks it, all ticked. A month
+that caps the category already keeps its number; past and empty months are
+never touched. Changed and removed caps are not offered to months.
 
 **Goals**
 

@@ -3968,6 +3968,13 @@ backgrounded.
   gone). And `readOnly` fields still looked like boxes to type in, which only a
   screenshot showed.
 
+- **A template could be changed only by a trick nobody would guess,
+  2026-12-30.** `PUT /budget-presets/{id}` had worked since saved budgets
+  shipped, and the one way to reach it was to set up a month and save it over
+  the template's name. The product owner read the screen and concluded that
+  editing did not exist. **For each write the API has, name the button that
+  reaches it. "Do something else and answer Replace?" is not a button.**
+
 ### 16. A claim about the code is not evidence until someone checks it against the code
 
 - **The net worth trend's plan, 2026-08-19.** `docs/FEATURE_TRACKER.md`'s own
@@ -6080,6 +6087,15 @@ the code is not evidence until checked against it):
   proves the steady state; it does not prove the interleaving, and a
   comment built from that proof should say so.** Left unfixed and recorded
   here rather than in the code, per this task's own scope.
+
+- **A test of "all or none" has to fail on the second write, 2026-12-30.**
+  Adding caps to several months is one transaction. The planned test sent a
+  negative cap, but Postgres checks a `CHECK` before `ON CONFLICT`, so the first
+  month failed and nothing had been written yet: it would have passed with no
+  transaction at all. The test now has a trigger that refuses only the second
+  month, and removing the transaction turns it red. **Ask what had already been
+  written when the failure came. If the answer is "nothing", the test proves
+  nothing.**
 
 ### HTTP layer
 

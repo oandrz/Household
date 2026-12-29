@@ -291,10 +291,19 @@ use for any month. **Family of four** and **50 / 30 / 20** come with Hearth.
 - **Use one:** press **Templates**, then **Use** beside it. You see every cap it
   would set, and nothing has changed yet. **Use for January 2027** replaces that
   month's caps with these.
+- **Change one:** press **Edit** beside it. You can change the income and the
+  caps, remove a category, or add one, and a name you have not used before
+  becomes a new category. Nothing changes until you press **Save template**.
+- **Add a new category to your months too:** if you gave the template a new
+  category, Hearth then asks whether to add the same cap to this month and the
+  later ones that already have caps. Untick any month you want to leave out, or
+  press **No, only the template**. A month that already has a cap for that
+  category keeps its own number. Past months and empty months are never changed.
 - **Rename or delete:** in the same list.
 
 Each month keeps its own copy of the numbers. Changing or deleting a template
-later never changes a month.
+never changes a month by itself: only a new category can be added to your
+months, and only when you say yes.
 
 ### Sort uncategorised spending
 

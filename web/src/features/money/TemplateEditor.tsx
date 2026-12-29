@@ -281,7 +281,7 @@ function EditorForm({
         />
       </Field>
 
-      <p className="tabular text-[13px] font-semibold text-ink">{COPY.total(money(totalMinor))}</p>
+      <p className="text-[13px] font-semibold text-ink">{COPY.total(money(totalMinor))}</p>
       {hasNoCaps && (
         <p id={NEEDS_A_CAP_ID} className="text-xs text-muted">
           {COPY.needsACap}

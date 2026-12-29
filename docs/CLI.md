@@ -162,6 +162,16 @@ hearthctl api PATCH /budgets/2026-09 --data='{"clearCaps":["<id>"]}'
 hearthctl api GET /budgets/2026-09/suggestions
 ```
 
+To give several months the same new cap, use `missing-caps`. It only fills
+gaps: a month that already caps the category keeps its number, and a month with
+no caps stays empty. Past months are refused.
+
+```bash
+# this month and later ones that have caps, and the categories each one caps
+hearthctl api GET /budgets/upcoming
+hearthctl api POST /budgets/missing-caps --data='{"months":["2027-01","2027-02"],"caps":[{"categoryId":"<id>","capMinor":8000}]}'
+```
+
 The portfolio has no typed commands of its own -- it is driven entirely through
 `api`, which is why every one of its routes carries its body shape in
 `hearthctl routes`:
