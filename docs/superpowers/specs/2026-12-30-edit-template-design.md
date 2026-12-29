@@ -130,7 +130,14 @@ April 2027 already has a cap for Pet food, so it stays as it is.
 - No new category, or no month to offer: skip this and return to the list with "Saved".
 - If the months cannot be loaded, say the template is saved but the months could not be
   checked, with "Try again" and "Back to templates".
-- If adding fails, nothing was added. Say so, keep the ticks, and allow another try.
+- If the server refuses, nothing was added: say so, keep the ticks, and allow another try.
+- If no answer comes back (a timeout or a lost connection), the caps may have been added all the
+  same. Say it could not be confirmed and that trying again is safe, and refresh the months.
+- If the reply's `added` is empty, say no month needed a change: each already has the cap, or no
+  longer has a budget.
+- If the offer was left open past the end of a month, its first month is now a past one and the
+  server refuses it. Load the months again and say the list has changed, not the usual
+  "from January 2000" message.
 - Afterwards, return to the list with what really happened, from the server's reply:
   "Added to January, February and March 2027."
 - Once dismissed, the offer does not come back. The caps can still be typed in each month.
@@ -207,10 +214,14 @@ The delete question ("Months that used it keep their caps") is still true and st
 - Database tests show: a past month is refused; an existing cap survives; an empty month gets no
   row; a failure part-way writes nothing; another household's months and categories are untouched.
 - A test shows an archived category's cap survives an edit.
-- In a real browser: with January to March set up, and April already holding a Pet food cap, edit
-  the template, create Pet food at S$80, accept, and see it in January to March, April
-  unchanged, December unchanged and May still empty. Repeat with a past month on screen.
-- The same walk works by keyboard alone, and at 320px with nothing scrolling sideways inside the
+- In a real browser, with December (past), January (current), February and March set up and May
+  empty:
+  1. Edit the template, create a brand-new category at S$80 and accept. January to March get it;
+     December is unchanged and May is still empty.
+  2. Give April a cap for an existing category that the template and January to March lack. Add
+     that category to the template and accept. January to March get it and April keeps its own.
+  3. Repeat the first with a past month on screen.
+- The first walk works by keyboard alone, and at 320px with nothing scrolling sideways inside the
   dialog.
 
 ## Left to the builder
