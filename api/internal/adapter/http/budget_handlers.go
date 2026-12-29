@@ -174,7 +174,13 @@ type rolloverBudgetRequest struct {
 // is transaction_handlers.go's constant, reused rather than redeclared --
 // both routes take the same wire shape for a month.
 func parseBudgetMonth(w http.ResponseWriter, r *http.Request) (time.Time, bool) {
-	return parseTimeOrRefuse(w, chi.URLParam(r, "month"), monthLayout,
+	return parseMonthOrRefuse(w, chi.URLParam(r, "month"))
+}
+
+// parseMonthOrRefuse reads a "YYYY-MM" that names a budget month, wherever in
+// the request it came from.
+func parseMonthOrRefuse(w http.ResponseWriter, raw string) (time.Time, bool) {
+	return parseTimeOrRefuse(w, raw, monthLayout,
 		http.StatusBadRequest, "INVALID_MONTH", "That month could not be read. Use YYYY-MM.")
 }
 

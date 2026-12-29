@@ -442,6 +442,7 @@ func NewRouter(deps Deps) http.Handler {
 				txn.Get("/budgets/{month}", handleGetBudgetMonth(deps))
 				txn.Get("/budgets/{month}/suggestions", handleBudgetSuggestions(deps))
 				txn.Get("/budgets/history", handleBudgetHistory(deps))
+				txn.Get("/budgets/upcoming", handleUpcomingBudgetMonths(deps))
 				txn.Get("/budget-presets", handleListBudgetPresets(deps))
 				txn.Get("/cashflow", handleGetCashflow(deps))
 
@@ -474,6 +475,7 @@ func NewRouter(deps Deps) http.Handler {
 					w.Put("/budgets/{month}", handlePutBudgetMonth(deps))
 					w.Patch("/budgets/{month}", handlePatchBudgetMonth(deps))
 					w.Post("/budgets/{month}/rollover", handleRolloverBudgetMonth(deps))
+					w.Post("/budgets/missing-caps", handleAddMissingCaps(deps))
 					w.Post("/budget-presets", handleCreateBudgetPreset(deps))
 					w.Put("/budget-presets/{id}", handleReplaceBudgetPreset(deps))
 					w.Patch("/budget-presets/{id}", handleRenameBudgetPreset(deps))
