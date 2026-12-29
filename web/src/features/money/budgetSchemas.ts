@@ -163,3 +163,21 @@ export const budgetHistoryResponseSchema = z.object({
   months: z.array(budgetHistoryMonthSchema),
 });
 export type BudgetHistoryResponse = z.infer<typeof budgetHistoryResponseSchema>;
+
+// Mirrors upcomingMonthsResponse, GET /budgets/upcoming: the months from the
+// household's current one on that have caps, oldest first.
+const upcomingMonthSchema = z.object({
+  month: z.string(),
+  cappedCategoryIds: z.array(z.string()),
+});
+export type UpcomingMonth = z.infer<typeof upcomingMonthSchema>;
+
+export const upcomingMonthsResponseSchema = z.object({
+  months: z.array(upcomingMonthSchema),
+});
+
+// Mirrors addMissingCapsResponse, POST /budgets/missing-caps. Only the months
+// that gained a cap, so it can be shorter than what was asked for.
+export const addMissingCapsResponseSchema = z.object({
+  added: z.array(z.object({ month: z.string(), categoryIds: z.array(z.string()) })),
+});
