@@ -82,6 +82,8 @@ var routeTable = []route{
 	{"PATCH", "/budgets/{month}", "money+owner+csrf", `{"expectedIncomeMinor"?,"clearExpectedIncome"?,"caps"?:[{"categoryId","capMinor"}],"clearCaps"?:[categoryId]}; changes only what is named`},
 	{"POST", "/budgets/{month}/rollover", "money+owner+csrf", `{"goalId"}`},
 	{"GET", "/budgets/history", "money+owner", "?months=6"},
+	{"GET", "/budgets/upcoming", "money+owner", "-"},
+	{"POST", "/budgets/missing-caps", "money+owner+csrf", `{"months":["YYYY-MM"],"caps":[{"categoryId","capMinor"}]}`},
 	{"GET", "/budget-presets", "money+owner", "-"},
 	{"POST", "/budget-presets", "money+owner+csrf", `{"name","expectedIncomeMinor"?,"lines":[{"categoryId","capMinor"}]}`},
 	{"PUT", "/budget-presets/{id}", "money+owner+csrf", `{"name","expectedIncomeMinor"?,"lines":[{"categoryId","capMinor"}]}`},
