@@ -274,6 +274,27 @@ export const BUDGET_COPY = {
     needsACap: "A template needs at least one cap.",
     saved: (name: string) => `'${name}' is saved.`,
 
+    // Offering its new caps to this month and later ones.
+    addToMonths: {
+      question: "Also add these caps?",
+      // A month that has some of the new caps already.
+      monthWithSome: (month: string, names: string) => `${month}: ${names} only`,
+      // `onlyCap` is the category's name when there is just one new cap.
+      alreadyHas: (months: string, isOneMonth: boolean, onlyCap: string | null) => {
+        const what = onlyCap === null ? "every one of these caps" : `a cap for ${onlyCap}`;
+        return isOneMonth
+          ? `${months} already has ${what}, so it stays as it is.`
+          : `${months} already have ${what}, so they stay as they are.`;
+      },
+      no: "No, only the template",
+      add: (count: number) => `Add to ${count} ${count === 1 ? "month" : "months"}`,
+      added: (months: string) => `Added to ${months}.`,
+      nothingToAdd: "No month needed a change. Each one already has the cap, or no longer has a budget.",
+      loadError: "The template is saved, but your months couldn't be checked.",
+      unconfirmed: "We couldn't confirm that the caps were added. Trying again is safe.",
+      listChanged: "The list of months has changed. Check it and try again.",
+    },
+
     // The preview shown before a template is used.
     back: "Back to templates",
     caps: "Caps",

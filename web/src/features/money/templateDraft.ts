@@ -6,7 +6,7 @@ import type { Category } from "./budgetSchemas";
 import { minorUnitsToInputValue } from "./formatMoney";
 
 type CapRow = { categoryId: string; text: string };
-export type TemplateDraft = { incomeText: string; rows: CapRow[] };
+type TemplateDraft = { incomeText: string; rows: CapRow[] };
 
 type TemplateContents = Omit<BudgetPresetBody, "name">;
 export type NewCap = TemplateContents["lines"][number];

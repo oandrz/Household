@@ -6,10 +6,12 @@
 // caps the month would get, and only the preview's own button sends them.
 import { type MouseEvent, useEffect, useRef, useState } from "react";
 import { Modal } from "../../components/Modal";
+import { AddCapsToMonths } from "./AddCapsToMonths";
 import { BUDGET_COPY } from "./budgetCopy";
 import type { BudgetPreset } from "./budgetPresetSchemas";
 import type { BudgetMonthResponse } from "./budgetSchemas";
 import { TEMPLATE_ACCENT_BUTTON_CLASS } from "./templateClasses";
+import type { NewCap } from "./templateDraft";
 import { TemplateEditor } from "./TemplateEditor";
 import { type TemplateNotice, YOUR_TEMPLATES_HEADING_ID } from "./templateNotice";
 import { TemplatePreviewPanel } from "./TemplatePreviewPanel";
@@ -18,7 +20,12 @@ import { TemplateRow } from "./TemplateRow";
 import { useAllCategories } from "./useBudget";
 import { YourTemplates } from "./YourTemplates";
 
-type View = { kind: "list" } | { kind: "preview"; choice: TemplateChoice } | { kind: "edit"; preset: BudgetPreset };
+type View =
+  | { kind: "list" }
+  | { kind: "preview"; choice: TemplateChoice }
+  | { kind: "edit"; preset: BudgetPreset }
+  // The template is saved, and its new caps are offered to other months.
+  | { kind: "offer"; templateName: string; caps: NewCap[] };
 
 const LIST: View = { kind: "list" };
 
@@ -103,10 +110,23 @@ export function TemplatesModal({
             symbol={symbol}
             roster={roster}
             onBack={() => setView(LIST)}
-            onSaved={(saved) => backToListSaying({ role: "status", text: BUDGET_COPY.templates.saved(saved.name) })}
+            onSaved={(saved, added) => {
+              if (added.length > 0) setView({ kind: "offer", templateName: saved.name, caps: added });
+              else backToListSaying({ role: "status", text: BUDGET_COPY.templates.saved(saved.name) });
+            }}
             onAlreadyDeleted={() =>
               backToListSaying({ role: "alert", text: BUDGET_COPY.templates.alreadyDeleted(view.preset.name) })
             }
+          />
+        )}
+        {view.kind === "offer" && (
+          <AddCapsToMonths
+            templateName={view.templateName}
+            caps={view.caps}
+            all={roster.data ?? []}
+            currency={month.currency}
+            symbol={symbol}
+            onDone={(text) => backToListSaying({ role: "status", text })}
           />
         )}
         {view.kind === "preview" && (
