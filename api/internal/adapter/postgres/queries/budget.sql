@@ -124,6 +124,35 @@ WHERE b.household_id = $1 AND b.month < $2
 ORDER BY b.month DESC
 LIMIT 1;
 
+-- ListMonthsWithCapsFrom lists every cap of each month that has at least one
+-- on a category still in use, the same rule as LatestBudgetMonthWithCapsBefore.
+-- Caps on archived categories are listed too, but do not make a month count.
+-- name: ListMonthsWithCapsFrom :many
+SELECT b.month, l.category_id
+FROM budgets b
+JOIN budget_lines l ON l.budget_id = b.id
+WHERE b.household_id = $1 AND b.month >= sqlc.arg(from_month)
+  AND EXISTS (
+      SELECT 1 FROM budget_lines live
+      JOIN categories c ON c.id = live.category_id AND c.archived_at IS NULL
+      WHERE live.budget_id = b.id)
+ORDER BY b.month, l.category_id;
+
+-- BudgetHasLiveCap is asked once the month is locked. Don't fold it into
+-- LockBudget: a query that waits for a lock re-checks the locked row and not
+-- the lines, so it would still see caps removed during the wait.
+-- name: BudgetHasLiveCap :one
+SELECT EXISTS (
+    SELECT 1 FROM budget_lines l
+    JOIN categories c ON c.id = l.category_id AND c.archived_at IS NULL
+    WHERE l.budget_id = $1);
+
+-- InsertMissingBudgetLine leaves a cap that is already there alone, and says
+-- so by affecting no row.
+-- name: InsertMissingBudgetLine :execrows
+INSERT INTO budget_lines (budget_id, category_id, cap_minor) VALUES ($1, $2, $3)
+ON CONFLICT (budget_id, category_id) DO NOTHING;
+
 -- StampBudgetRollover sets a budget month's rollover stamp, but only if not
 -- already stamped: "AND rolled_over_at IS NULL" is what stops two
 -- concurrent rollovers for the same month both succeeding -- whichever

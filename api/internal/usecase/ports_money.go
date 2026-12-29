@@ -288,6 +288,19 @@ type BudgetMerge struct {
 	ClearCaps   []string // category ids
 }
 
+// MonthCategories names some of one month's categories. Month is its first day.
+type MonthCategories struct {
+	Month       time.Time
+	CategoryIDs []string
+}
+
+// MissingCaps is a set of caps to give every month in Months that lacks them.
+type MissingCaps struct {
+	HouseholdID string
+	Months      []time.Time // oldest first, no repeats
+	Caps        []domain.BudgetLine
+}
+
 type BudgetRepository interface {
 	// Get returns one household-month's budget. domain.ErrNotFound means the
 	// month has never been budgeted — callers translate that to the empty
@@ -323,6 +336,21 @@ type BudgetRepository interface {
 	// archived categories, has nothing worth copying and is skipped.
 	// domain.ErrNotFound when there is no such month.
 	LatestWithCapsBefore(ctx context.Context, householdID string, month time.Time) (time.Time, error)
+	// MonthsWithCapsFrom returns the months from `from`'s month on that hold a
+	// cap on a non-archived category, oldest first: the rule
+	// LatestWithCapsBefore uses for what counts as a month with caps.
+	// CategoryIDs holds every capped category, archived ones included, so a
+	// caller can tell which caps a month lacks. None is an empty slice.
+	MonthsWithCapsFrom(ctx context.Context, householdID string, from time.Time) ([]MonthCategories, error)
+	// AddMissingCaps gives each month in m the caps it lacks, all months in one
+	// transaction. It never changes a cap a month already has, never creates a
+	// month, and skips a month with no cap on a non-archived category. It
+	// answers only the months that gained a cap, with the categories each
+	// gained.
+	//
+	// domain.ErrBudgetCategoryUnknown when a cap names a category that is not
+	// this household's, and then nothing is written.
+	AddMissingCaps(ctx context.Context, m MissingCaps) ([]MonthCategories, error)
 	// RollOverToGoal writes a budget month's unspent money into a goal as one
 	// contribution and stamps the month, in ONE transaction. The stamp is set
 	// by a conditional UPDATE (... AND rolled_over_at IS NULL), so a second
