@@ -138,13 +138,7 @@ describe("TemplateEditor", () => {
 
   it("creates a category, and cannot be saved until it is there", async () => {
     renderTemplates({
-      // Read by the dialog, again by the category field, and once more after
-      // the category is created.
-      [`GET ${ROSTER_URL}`]: [
-        roster(GROCERIES, TRANSPORT, PETS),
-        roster(GROCERIES, TRANSPORT, PETS),
-        roster(GROCERIES, TRANSPORT, PETS, GYM),
-      ],
+      [`GET ${ROSTER_URL}`]: [roster(GROCERIES, TRANSPORT, PETS), roster(GROCERIES, TRANSPORT, PETS, GYM)],
       "POST /api/v1/categories": { status: 201, body: { category: GYM } },
     });
     await openEditor();
@@ -234,14 +228,12 @@ describe("TemplateEditor", () => {
 
   it("keeps a new name given to the template on another device meanwhile", async () => {
     const put = recording(ok({ preset: NORMAL_MONTH }));
-    const { requests } = renderTemplates({
+    renderTemplates({
       [`GET ${PRESETS_URL}`]: [presets(NORMAL_MONTH), presets({ ...NORMAL_MONTH, name: "Usual month" })],
       [PUT_NORMAL]: put.route,
     });
     await openEditor();
     type(capField("Groceries"), "1000");
-    await waitFor(() => expect(requests().filter((request) => request === `GET ${PRESETS_URL}`)).toHaveLength(2));
-    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
     fireEvent.click(save());
     await screen.findByRole("status");
     expect(put.sent).toEqual([expect.objectContaining({ name: "Usual month" })]);

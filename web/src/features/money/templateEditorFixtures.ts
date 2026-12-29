@@ -4,6 +4,7 @@ import { createElement } from "react";
 import { fireEvent, screen, within } from "@testing-library/react";
 import { vi } from "vitest";
 import { stubFetchRoutes, type RouteResponse } from "../../test/fetchStub";
+import { createAppQueryClient } from "../../api/queryClient";
 import { renderWithRouter } from "../../test/renderWithRouter";
 import type { BudgetPreset } from "./budgetPresetSchemas";
 import type { BudgetMonthResponse, Category } from "./budgetSchemas";
@@ -85,6 +86,8 @@ export function renderTemplates(routes: Record<string, RouteResponse | RouteResp
   });
   const view = renderWithRouter(
     createElement(TemplatesModal, { month: JANUARY, symbol: "S$", onUsed: () => {}, onClose: vi.fn() }),
+    "/",
+    createAppQueryClient(),
   );
   const requests = () =>
     fetchMock.mock.calls.map(([input, init]) => `${(init?.method ?? "GET").toUpperCase()} ${String(input)}`);

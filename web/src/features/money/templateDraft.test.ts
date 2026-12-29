@@ -37,6 +37,15 @@ describe("draftOf", () => {
     });
   });
 
+  it("keeps a cap whose category is not in the list yet, at the end", () => {
+    const withoutTransport = ALL.filter(({ id }) => id !== "transport");
+    expect(draftOf(PRESET, withoutTransport, "SGD").rows).toEqual([
+      { categoryId: "groceries", text: "800.00" },
+      { categoryId: "pets", text: "50.00" },
+      { categoryId: "transport", text: "0.00" },
+    ]);
+  });
+
   it("writes whole numbers in a currency with no cents, and nothing for no income", () => {
     const draft = draftOf({ ...PRESET, expectedIncomeMinor: null }, ALL, "IDR");
     expect(draft.incomeText).toBe("");

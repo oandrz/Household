@@ -8,6 +8,8 @@
 api/tmp/
 web/node_modules/
 web/dist/
+# Written by the TypeScript compiler: a cache, not source.
+web/*.tsbuildinfo
 
 # JetBrains project files — per-developer, not per-project
 .idea/

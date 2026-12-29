@@ -3548,6 +3548,8 @@ sequenceDiagram
     participant DB as Postgres
 
     Note over B: Templates, then Edit. Nothing is sent<br/>until "Save template"
+    B->>H: GET /api/v1/budget-presets, for the name it has now
+    H-->>B: 200
     B->>H: PUT /api/v1/budget-presets/{id} { name, income, lines[] }
     H->>PSvc: Replace(...)
     H-->>B: 200, the template is saved
@@ -3567,6 +3569,10 @@ sequenceDiagram
         end
     end
 ```
+
+**The name is read again just before saving.** `PUT` replaces the name too, and
+the list on screen can be 30 seconds old or more. Sending its name would undo a
+rename the other owner had just made.
 
 **The offer is a second request, so the rule above still holds:** saving a
 template writes no month. If the second request fails, the template is saved

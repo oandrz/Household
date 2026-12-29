@@ -20,14 +20,17 @@ import {
 } from "@tanstack/react-router";
 import { render } from "@testing-library/react";
 
-export function renderWithRouter(ui: ReactElement, initialPath = "/") {
+// Pass createAppQueryClient() when a test depends on how long an answer is
+// kept: the client made here asks the server again every time.
+export function renderWithRouter(
+  ui: ReactElement,
+  initialPath = "/",
+  queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+) {
   const rootRoute = createRootRoute({ component: () => ui });
   const router = createRouter({
     routeTree: rootRoute,
     history: createMemoryHistory({ initialEntries: [initialPath] }),
-  });
-  const queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
   });
 
   return {

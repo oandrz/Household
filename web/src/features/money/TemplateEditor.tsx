@@ -190,10 +190,11 @@ function EditorForm({
 
     isSending.current = true;
     onSavingChange(true);
-    // PUT replaces the name too. The list has the latest one: it may have been
-    // changed on another device since Edit was pressed.
-    const name = templates.presets.find(({ id }) => id === preset.id)?.name ?? preset.name;
     try {
+      // PUT replaces the name too, so sending an old one would undo a rename
+      // made on another device since Edit was pressed.
+      const latest = await templates.readLatest();
+      const name = latest.find(({ id }) => id === preset.id)?.name ?? preset.name;
       await templates.replace(preset.id, { name, ...read.contents });
       // The dialog can be closed mid-save, and nothing here is left to answer.
       if (isMounted.current) onSaved({ ...preset, name }, newCaps(preset, read.contents));

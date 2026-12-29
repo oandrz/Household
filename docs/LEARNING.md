@@ -2123,6 +2123,16 @@ Three things about running those mutation checks that cost time:
   doubles and assert the same calls and the same stored columns on both
   branches. Then break each one on purpose.
 
+- **A test client that always asks again hid an undone rename, 2026-12-30.**
+  Saving an edited template sends its name as well, taken from the list in
+  memory. The test renamed the template "on another device" and passed, because
+  the test's query client re-read the list when the editor opened. The app keeps
+  an answer for 30 seconds, so in real use Save put the old name back. The review
+  found it by comparing the two clients. These tests now use
+  `createAppQueryClient()`, and the name is read again just before saving. **A
+  test about data that changed elsewhere must run with the app's own cache
+  settings.**
+
 ### 3. The simulated environment lied
 
 - `Modal` threw `InvalidStateError` on **every open in every real browser** —

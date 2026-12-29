@@ -18,14 +18,16 @@ type ReadDraft =
   | { ok: true; contents: TemplateContents }
   | { ok: false; income: DraftProblem | null; caps: Map<string, DraftProblem> };
 
-// `all` must include archived categories. Saving replaces the whole template,
-// so a cap left out of the draft would be deleted by the next save.
+// `all` must include archived categories, or they lose their names. Saving
+// replaces the whole template, so a cap left out of the draft would be deleted:
+// one whose category is not in `all`, because it was made on another device a
+// moment ago, goes at the end.
 export function draftOf(preset: BudgetPreset, all: Category[], currency: string): TemplateDraft {
-  const rows: CapRow[] = [];
-  for (const category of all) {
-    const line = preset.lines.find(({ categoryId }) => categoryId === category.id);
-    if (line) rows.push({ categoryId: category.id, text: minorUnitsToInputValue(line.capMinor, currency) });
-  }
+  const position = new Map(all.map(({ id }, index) => [id, index]));
+  const placeOf = ({ categoryId }: NewCap) => position.get(categoryId) ?? all.length;
+  const rows = [...preset.lines]
+    .sort((a, b) => placeOf(a) - placeOf(b))
+    .map(({ categoryId, capMinor }) => ({ categoryId, text: minorUnitsToInputValue(capMinor, currency) }));
   const income = preset.expectedIncomeMinor;
   return { incomeText: income === null ? "" : minorUnitsToInputValue(income, currency), rows };
 }
