@@ -1,7 +1,8 @@
 // The household's own templates in the Templates dialog, newest first, with
-// Use, Rename and Delete on each, and saving the month on screen as a new one.
+// Use, Edit, Rename and Delete on each, and saving the month on screen as a new
+// one.
 //
-// Renaming or deleting a template never changes a month. A month filled from
+// Editing, renaming or deleting a template never changes a month. A month filled from
 // one holds its own copy of the caps, so every month, and History, stays as
 // it was.
 //
@@ -19,6 +20,7 @@ import { LoadFailed } from "./LoadFailed";
 import { RenameTemplateForm } from "./RenameTemplateForm";
 import { SaveAsTemplate } from "./SaveAsTemplate";
 import { SavedBudgetConfirm } from "./SavedBudgetConfirm";
+import { type TemplateNotice, YOUR_TEMPLATES_HEADING_ID } from "./templateNotice";
 import {
   TEMPLATE_ACCENT_BUTTON_CLASS,
   TEMPLATE_BUTTON_CLASS,
@@ -31,7 +33,6 @@ import { useBudgetPresets } from "./useBudgetPresets";
 import { useFocusWhenShown } from "./useFocusWhenShown";
 
 const COPY = BUDGET_COPY.templates;
-const HEADING_ID = "your-templates-heading";
 
 const renameButtonId = (preset: BudgetPreset) => `template-rename-${preset.id}`;
 const deleteButtonId = (preset: BudgetPreset) => `template-delete-${preset.id}`;
@@ -41,28 +42,32 @@ export function YourTemplates({
   month,
   symbol,
   allCategories,
+  notice,
+  onNotice,
   onUse,
+  onEdit,
 }: {
   month: BudgetMonthResponse;
   symbol?: string;
   // Archived ones included; undefined until they load.
   allCategories: Category[] | undefined;
+  // Held by the dialog, because the editor ends here with something to say too.
+  notice: TemplateNotice | null;
+  onNotice: (notice: TemplateNotice | null) => void;
   onUse: (preset: BudgetPreset, event: MouseEvent<HTMLButtonElement>) => void;
+  onEdit: (preset: BudgetPreset, event: MouseEvent<HTMLButtonElement>) => void;
 }) {
   const templates = useBudgetPresets();
   // Keyed by the template being asked about.
   const deletion = useConfirmAction(COPY.somethingWentWrong);
   const [renamingId, setRenamingId] = useState<string | null>(null);
-  // How the last action ended, when no row is left to say it beside. Cleared
-  // as soon as another one starts, since it no longer describes the screen.
-  const [notice, setNotice] = useState<{ role: "status" | "alert"; text: string } | null>(null);
 
   // Nearly every press here takes away the button that was pressed. The keyboard
   // goes to what took its place, or to the heading when a row came or went.
   const focusWhenShown = useFocusWhenShown();
 
   function startAction() {
-    setNotice(null);
+    onNotice(null);
     setRenamingId(null);
     deletion.cancel();
     deletion.clearErrors();
@@ -92,8 +97,8 @@ export function YourTemplates({
   // The refused write has already refreshed the list, so the row is gone.
   function sayAlreadyDeleted(preset: BudgetPreset) {
     setRenamingId((current) => (current === preset.id ? null : current));
-    setNotice({ role: "alert", text: COPY.alreadyDeleted(preset.name) });
-    focusWhenShown(HEADING_ID);
+    onNotice({ role: "alert", text: COPY.alreadyDeleted(preset.name) });
+    focusWhenShown(YOUR_TEMPLATES_HEADING_ID);
   }
 
   async function remove(preset: BudgetPreset) {
@@ -107,7 +112,7 @@ export function YourTemplates({
       }
       isGone = true;
     }, preset.id);
-    focusWhenShown(isGone ? HEADING_ID : deleteButtonId(preset));
+    focusWhenShown(isGone ? YOUR_TEMPLATES_HEADING_ID : deleteButtonId(preset));
   }
 
   // Counted from the live categories only, as using the template would. Until
@@ -122,7 +127,7 @@ export function YourTemplates({
 
   return (
     <section className="mt-5 flex flex-col gap-2.5">
-      <h3 id={HEADING_ID} tabIndex={-1} className="text-[13px] font-semibold text-ink">
+      <h3 id={YOUR_TEMPLATES_HEADING_ID} tabIndex={-1} className="text-[13px] font-semibold text-ink">
         {COPY.yours}
       </h3>
       <SaveAsTemplate
@@ -130,8 +135,8 @@ export function YourTemplates({
         templates={templates}
         onOpen={startAction}
         onSaved={(name) => {
-          setNotice({ role: "status", text: BUDGET_COPY.savedAsNamedBudget(name) });
-          focusWhenShown(HEADING_ID);
+          onNotice({ role: "status", text: BUDGET_COPY.savedAsNamedBudget(name) });
+          focusWhenShown(YOUR_TEMPLATES_HEADING_ID);
         }}
         focusWhenShown={focusWhenShown}
       />
@@ -173,6 +178,16 @@ export function YourTemplates({
                     className={TEMPLATE_ACCENT_BUTTON_CLASS}
                   >
                     {COPY.use}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={(event) => {
+                      startAction();
+                      onEdit(preset, event);
+                    }}
+                    className={TEMPLATE_BUTTON_CLASS}
+                  >
+                    {COPY.edit}
                   </button>
                   <button
                     id={renameButtonId(preset)}

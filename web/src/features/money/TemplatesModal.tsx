@@ -1,18 +1,26 @@
 // The Templates dialog, opened from the Budget page header: the built-in
 // templates, then the household's own.
 //
-// Use never changes the month by itself. It opens a preview of the income and
+// Edit opens one of the household's own templates in place of the list. Use
+// never changes the month by itself. It opens a preview of the income and
 // caps the month would get, and only the preview's own button sends them.
 import { type MouseEvent, useEffect, useRef, useState } from "react";
 import { Modal } from "../../components/Modal";
 import { BUDGET_COPY } from "./budgetCopy";
+import type { BudgetPreset } from "./budgetPresetSchemas";
 import type { BudgetMonthResponse } from "./budgetSchemas";
 import { TEMPLATE_ACCENT_BUTTON_CLASS } from "./templateClasses";
+import { TemplateEditor } from "./TemplateEditor";
+import { type TemplateNotice, YOUR_TEMPLATES_HEADING_ID } from "./templateNotice";
 import { TemplatePreviewPanel } from "./TemplatePreviewPanel";
 import type { TemplateChoice } from "./templatePreview";
 import { TemplateRow } from "./TemplateRow";
 import { useAllCategories } from "./useBudget";
 import { YourTemplates } from "./YourTemplates";
+
+type View = { kind: "list" } | { kind: "preview"; choice: TemplateChoice } | { kind: "edit"; preset: BudgetPreset };
+
+const LIST: View = { kind: "list" };
 
 export function TemplatesModal({
   month,
@@ -28,19 +36,30 @@ export function TemplatesModal({
   onClose: () => void;
 }) {
   const roster = useAllCategories();
-  // The template being previewed, or null while the list is showing.
-  const [choice, setChoice] = useState<TemplateChoice | null>(null);
-  const pressedUse = useRef<HTMLButtonElement | null>(null);
+  const [view, setView] = useState<View>(LIST);
+  const [notice, setNotice] = useState<TemplateNotice | null>(null);
+  // Where the keyboard carries on once the list is back: the button that was
+  // pressed to leave it, or the heading beside what there is to say.
+  const returnTo = useRef<HTMLElement | null>(null);
 
-  function openPreview(next: TemplateChoice, event: MouseEvent<HTMLButtonElement>) {
-    pressedUse.current = event.currentTarget;
-    setChoice(next);
+  function openFrom(event: MouseEvent<HTMLButtonElement>, next: View) {
+    returnTo.current = event.currentTarget;
+    setView(next);
   }
 
-  // Back from a preview, a keyboard carries on from the template it left.
+  function openPreview(choice: TemplateChoice, event: MouseEvent<HTMLButtonElement>) {
+    openFrom(event, { kind: "preview", choice });
+  }
+
+  function backToListSaying(said: TemplateNotice) {
+    returnTo.current = document.getElementById(YOUR_TEMPLATES_HEADING_ID);
+    setNotice(said);
+    setView(LIST);
+  }
+
   useEffect(() => {
-    if (choice === null) pressedUse.current?.focus();
-  }, [choice]);
+    if (view.kind === "list") returnTo.current?.focus();
+  }, [view]);
 
   // Don't ignore onClose while the preview is saving: Chrome only lets a page
   // refuse some Escapes. The rest close the <dialog> itself, which would leave
@@ -50,9 +69,9 @@ export function TemplatesModal({
       {/* break-words here covers every name in the dialog: an 80-character one
           with no spaces must wrap on a phone, not widen the dialog. */}
       <div className="break-words">
-        {/* Hidden, not removed: coming back from a preview must not lose a
-            half-typed template name. */}
-        <div hidden={choice !== null}>
+        {/* Hidden, not removed: coming back must not lose a half-typed
+            template name. */}
+        <div hidden={view.kind !== "list"}>
           <ul className="flex flex-col gap-2.5">
             <TemplateRow
               name={BUDGET_COPY.templateFamilyOfFour}
@@ -71,16 +90,32 @@ export function TemplatesModal({
             month={month}
             symbol={symbol}
             allCategories={roster.data}
+            notice={notice}
+            onNotice={setNotice}
             onUse={(preset, event) => openPreview({ kind: "saved", preset }, event)}
+            onEdit={(preset, event) => openFrom(event, { kind: "edit", preset })}
           />
         </div>
-        {choice && (
+        {view.kind === "edit" && (
+          <TemplateEditor
+            preset={view.preset}
+            currency={month.currency}
+            symbol={symbol}
+            roster={roster}
+            onBack={() => setView(LIST)}
+            onSaved={(saved) => backToListSaying({ role: "status", text: BUDGET_COPY.templates.saved(saved.name) })}
+            onAlreadyDeleted={() =>
+              backToListSaying({ role: "alert", text: BUDGET_COPY.templates.alreadyDeleted(view.preset.name) })
+            }
+          />
+        )}
+        {view.kind === "preview" && (
           <TemplatePreviewPanel
-            choice={choice}
+            choice={view.choice}
             month={month}
             symbol={symbol}
             roster={roster}
-            onBack={() => setChoice(null)}
+            onBack={() => setView(LIST)}
             onUsed={() => {
               onUsed();
               onClose();

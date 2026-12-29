@@ -261,6 +261,19 @@ export const BUDGET_COPY = {
     save: "Save template",
     replaceConfirm: (name: string) => `Replace '${name}'?`,
 
+    // Editing one of them.
+    edit: "Edit",
+    editTitle: (name: string) => `Edit "${name}"`,
+    // For a cap that is not a number too. The Budget page's message says a
+    // cap can be left blank, and here it cannot.
+    capBlank: (name: string) => `Enter a cap for "${name}", or remove it.`,
+    removeCap: (name: string) => `Remove ${name}`,
+    removeCapShort: "Remove",
+    addCategory: "Add a category",
+    total: (amount: string) => `Total ${amount}`,
+    needsACap: "A template needs at least one cap.",
+    saved: (name: string) => `'${name}' is saved.`,
+
     // The preview shown before a template is used.
     back: "Back to templates",
     caps: "Caps",
