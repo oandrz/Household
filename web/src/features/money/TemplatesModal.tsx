@@ -11,12 +11,14 @@ import { BUDGET_COPY } from "./budgetCopy";
 import type { BudgetPreset } from "./budgetPresetSchemas";
 import type { BudgetMonthResponse } from "./budgetSchemas";
 import { TEMPLATE_ACCENT_BUTTON_CLASS } from "./templateClasses";
+import { LeaveEditQuestion } from "./LeaveEditQuestion";
 import type { NewCap } from "./templateDraft";
 import { TemplateEditor } from "./TemplateEditor";
 import { type TemplateNotice, YOUR_TEMPLATES_HEADING_ID } from "./templateNotice";
 import { TemplatePreviewPanel } from "./TemplatePreviewPanel";
 import type { TemplateChoice } from "./templatePreview";
 import { TemplateRow } from "./TemplateRow";
+import { useAskBeforeLeaving } from "./useAskBeforeLeaving";
 import { useAllCategories } from "./useBudget";
 import { YourTemplates } from "./YourTemplates";
 
@@ -48,6 +50,9 @@ export function TemplatesModal({
   // Where the keyboard carries on once the list is back: the button that was
   // pressed to leave it, or the heading beside what there is to say.
   const returnTo = useRef<HTMLElement | null>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
+  const [isUnsaved, setIsUnsaved] = useState(false);
+  const leaving = useAskBeforeLeaving({ isUnsaved, dialogContentRef: contentRef, onClose });
 
   function openFrom(event: MouseEvent<HTMLButtonElement>, next: View) {
     returnTo.current = event.currentTarget;
@@ -72,10 +77,10 @@ export function TemplatesModal({
   // refuse some Escapes. The rest close the <dialog> itself, which would leave
   // it hidden but still open here, and the Templates button doing nothing.
   return (
-    <Modal open onClose={onClose} title={BUDGET_COPY.templates.title}>
+    <Modal open onClose={leaving.close} title={BUDGET_COPY.templates.title}>
       {/* break-words here covers every name in the dialog: an 80-character one
           with no spaces must wrap on a phone, not widen the dialog. */}
-      <div className="break-words">
+      <div ref={contentRef} className="break-words">
         {/* Hidden, not removed: coming back must not lose a half-typed
             template name. */}
         <div hidden={view.kind !== "list"}>
@@ -104,20 +109,33 @@ export function TemplatesModal({
           />
         </div>
         {view.kind === "edit" && (
-          <TemplateEditor
-            preset={view.preset}
-            currency={month.currency}
-            symbol={symbol}
-            roster={roster}
-            onBack={() => setView(LIST)}
-            onSaved={(saved, added) => {
-              if (added.length > 0) setView({ kind: "offer", templateName: saved.name, caps: added });
-              else backToListSaying({ role: "status", text: BUDGET_COPY.templates.saved(saved.name) });
-            }}
-            onAlreadyDeleted={() =>
-              backToListSaying({ role: "alert", text: BUDGET_COPY.templates.alreadyDeleted(view.preset.name) })
-            }
-          />
+          <>
+            {leaving.isAsking && (
+              <LeaveEditQuestion
+                templateName={view.preset.name}
+                onKeepEditing={leaving.keepEditing}
+                onLeave={leaving.leave}
+              />
+            )}
+            {/* Hidden, not removed: it holds what was typed. */}
+            <div hidden={leaving.isAsking}>
+              <TemplateEditor
+                preset={view.preset}
+                currency={month.currency}
+                symbol={symbol}
+                roster={roster}
+                onUnsavedChange={setIsUnsaved}
+                onBack={() => leaving.attempt(() => setView(LIST))}
+                onSaved={(saved, added) => {
+                  if (added.length > 0) setView({ kind: "offer", templateName: saved.name, caps: added });
+                  else backToListSaying({ role: "status", text: BUDGET_COPY.templates.savedOnly(saved.name) });
+                }}
+                onAlreadyDeleted={() =>
+                  backToListSaying({ role: "alert", text: BUDGET_COPY.templates.alreadyDeleted(view.preset.name) })
+                }
+              />
+            </div>
+          </>
         )}
         {view.kind === "offer" && (
           <AddCapsToMonths

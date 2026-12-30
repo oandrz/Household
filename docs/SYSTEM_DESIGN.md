@@ -3558,7 +3558,7 @@ sequenceDiagram
         H->>BSvc: Upcoming(householdID, today)
         BSvc->>Repo: MonthsWithCapsFrom(householdID, today)
         H-->>B: 200 { months: [{ month, cappedCategoryIds }] }
-        Note over B: "Also add these caps?" lists the months<br/>that lack one, all ticked
+        Note over B: "Also add these caps to these months?" lists the months<br/>that lack one, all ticked
         opt "Add to 3 months" is pressed
             B->>H: POST /api/v1/budgets/missing-caps { months[], caps[] }
             H->>BSvc: AddMissingCaps(householdID, months, caps, today)
@@ -3573,6 +3573,19 @@ sequenceDiagram
 **The name is read again just before saving.** `PUT` replaces the name too, and
 the list on screen can be 30 seconds old or more. Sending its name would undo a
 rename the other owner had just made.
+
+**Leaving the editor with changes asks first** (`useAskBeforeLeaving.ts`),
+whichever way the person leaves: a button, the ✕, Escape, a link, Back or a
+reload. The question takes the editor's place inside the dialog, and the editor
+stays mounted behind it, because it holds what was typed. A stopped move is
+over; "Leave without saving" starts a new one to the same place, as on the
+Budget page. Escape is refused at the key press, not at the dialog's `cancel`
+event: Chrome lets a page refuse that once, and a second Escape then closes the
+dialog anyway.
+
+**A category created in the editor is not undone by Cancel.** Every category
+field creates at once, and another screen may be using the category by then, so
+the editor says it instead.
 
 **The offer is a second request, so the rule above still holds:** saving a
 template writes no month. If the second request fails, the template is saved

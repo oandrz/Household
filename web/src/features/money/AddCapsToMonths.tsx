@@ -38,16 +38,20 @@ type OfferProps = {
 export function AddCapsToMonths(props: OfferProps) {
   const { templateName, caps, onDone } = props;
   const upcoming = useUpcomingMonths();
-  const saved = COPY.saved(templateName);
+  // Set once an add got no answer. The caps may be in the months by then, so
+  // nothing here may say that the months have not changed.
+  const mayHaveAdded = useRef(false);
+  const doneWithoutAdding = () =>
+    onDone(mayHaveAdded.current ? COPY.saved(templateName) : COPY.savedOnly(templateName));
   const headingRef = useRef<HTMLHeadingElement>(null);
   const isNothingToOffer = upcoming.data !== undefined && offerFor(caps, upcoming.data).offered.length === 0;
 
   useEffect(() => headingRef.current?.focus(), []);
 
   // Through a ref, so that only the answer arriving can end the offer.
-  const finish = useRef(() => onDone(saved));
+  const finish = useRef(doneWithoutAdding);
   useEffect(() => {
-    finish.current = () => onDone(saved);
+    finish.current = doneWithoutAdding;
   });
   useEffect(() => {
     if (isNothingToOffer) finish.current();
@@ -56,34 +60,49 @@ export function AddCapsToMonths(props: OfferProps) {
   return (
     <div className="flex flex-col gap-3.5">
       <h3 ref={headingRef} tabIndex={-1} className="text-[15px] font-semibold text-ink">
-        {saved}
+        {COPY.saved(templateName)}
       </h3>
       {upcoming.isLoading && <p className="text-xs text-muted">{COPY.loading}</p>}
       {upcoming.isError && !upcoming.data && (
         <>
           <LoadFailed message={OFFER.loadError} onTryAgain={() => void upcoming.refetch()} />
-          <button type="button" onClick={() => onDone(saved)} className={TEMPLATE_TEXT_BUTTON_CLASS}>
+          <button type="button" onClick={doneWithoutAdding} className={TEMPLATE_TEXT_BUTTON_CLASS}>
             {COPY.back}
           </button>
         </>
       )}
       {upcoming.data && !isNothingToOffer && (
-        <Offer {...props} upcoming={upcoming.data} onReload={async () => void (await upcoming.refetch())} />
+        <Offer
+          {...props}
+          upcoming={upcoming.data}
+          onReload={async () => void (await upcoming.refetch())}
+          onUnconfirmed={() => {
+            mayHaveAdded.current = true;
+          }}
+          onDecline={doneWithoutAdding}
+        />
       )}
     </div>
   );
 }
 
 function Offer({
-  templateName,
   caps,
   all,
   currency,
   symbol,
   upcoming,
   onReload,
+  onUnconfirmed,
+  onDecline,
   onDone,
-}: OfferProps & { upcoming: UpcomingMonth[]; onReload: () => Promise<void> }) {
+}: OfferProps & {
+  upcoming: UpcomingMonth[];
+  onReload: () => Promise<void>;
+  // An add was sent and no answer came back.
+  onUnconfirmed: () => void;
+  onDecline: () => void;
+}) {
   const addMissingCaps = useAddMissingCaps();
   // The months not wanted, rather than those that are: a month that appears
   // when the list is read again then starts ticked, like the rest did.
@@ -131,6 +150,7 @@ function Offer({
     } catch (err) {
       if (!isMounted.current) return;
       if (!wasRefused(err)) {
+        onUnconfirmed();
         setError(OFFER.unconfirmed);
       } else if (err.code === "BUDGET_MONTH_OUT_OF_RANGE") {
         // Left open past the end of a month, so its first month is over.
@@ -148,7 +168,7 @@ function Offer({
   return (
     <>
       <div className="flex flex-col gap-1.5">
-        <p className="text-[13px] font-semibold text-ink">{OFFER.question}</p>
+        <p className="text-[13px] font-semibold text-ink">{OFFER.question(caps.length)}</p>
         <ul className="text-[13px] text-ink">
           {caps.map((cap) => (
             <li key={cap.categoryId}>
@@ -157,6 +177,7 @@ function Offer({
           ))}
         </ul>
       </div>
+      <p className="text-xs leading-relaxed text-muted">{OFFER.whichMonths}</p>
       <ul className="flex flex-col">
         {offered.map(({ month, missing }) => (
           <li key={month}>
@@ -191,7 +212,7 @@ function Offer({
         <button
           type="button"
           disabled={isAdding}
-          onClick={() => onDone(COPY.saved(templateName))}
+          onClick={onDecline}
           className={`${TEMPLATE_BUTTON_CLASS} flex-1`}
         >
           {OFFER.no}

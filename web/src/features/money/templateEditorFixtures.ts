@@ -84,14 +84,15 @@ export function renderTemplates(routes: Record<string, RouteResponse | RouteResp
     [PUT_NORMAL]: ok({ preset: NORMAL_MONTH }),
     ...routes,
   });
+  const onClose = vi.fn();
   const view = renderWithRouter(
-    createElement(TemplatesModal, { month: JANUARY, symbol: "S$", onUsed: () => {}, onClose: vi.fn() }),
+    createElement(TemplatesModal, { month: JANUARY, symbol: "S$", onUsed: () => {}, onClose }),
     "/",
     createAppQueryClient(),
   );
   const requests = () =>
     fetchMock.mock.calls.map(([input, init]) => `${(init?.method ?? "GET").toUpperCase()} ${String(input)}`);
-  return { ...view, requests, writes: () => requests().filter((request) => !request.startsWith("GET ")) };
+  return { ...view, onClose, requests, writes: () => requests().filter((request) => !request.startsWith("GET ")) };
 }
 
 export async function openEditor() {

@@ -264,19 +264,28 @@ export const BUDGET_COPY = {
     // Editing one of them.
     edit: "Edit",
     editTitle: (name: string) => `Edit "${name}"`,
-    // For a cap that is not a number too. The Budget page's message says a
-    // cap can be left blank, and here it cannot.
+    // The Budget page's messages say a cap can be left blank. Here it cannot.
     capBlank: (name: string) => `Enter a cap for "${name}", or remove it.`,
+    // `example` is an amount as it is written in the household's currency.
+    capNotAnAmount: (name: string, example: string) =>
+      `That is not an amount. Write the cap for "${name}" like ${example}, or remove it.`,
     removeCap: (name: string) => `Remove ${name}`,
     removeCapShort: "Remove",
     addCategory: "Add a category",
+    createdAtOnce:
+      "A category you create here is added to your household straight away, even if you cancel this edit.",
+    changesNotSaved: (name: string) => `Your changes to "${name}" are not saved.`,
+    keepEditing: "Keep editing",
     total: (amount: string) => `Total ${amount}`,
     needsACap: "A template needs at least one cap.",
     saved: (name: string) => `'${name}' is saved.`,
+    savedOnly: (name: string) => `'${name}' is saved. Your months have not changed.`,
 
     // Offering its new caps to this month and later ones.
     addToMonths: {
-      question: "Also add these caps?",
+      question: (count: number) => `Also add ${count === 1 ? "this cap" : "these caps"} to these months?`,
+      whichMonths:
+        "Only this month and later ones that already have caps are listed. Nothing else you changed in the template changes a month.",
       // A month that has some of the new caps already.
       monthWithSome: (month: string, names: string) => `${month}: ${names} only`,
       // `onlyCap` is the category's name when there is just one new cap.

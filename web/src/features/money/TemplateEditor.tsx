@@ -13,7 +13,7 @@ import { BUDGET_COPY } from "./budgetCopy";
 import type { BudgetPreset } from "./budgetPresetSchemas";
 import type { Category } from "./budgetSchemas";
 import { CategoryPicker } from "./CategoryPicker";
-import { formatMoney } from "./formatMoney";
+import { formatMoney, minorUnitsToInputValue } from "./formatMoney";
 import { LoadFailed } from "./LoadFailed";
 import { focusById } from "./sheetFields";
 import {
@@ -30,7 +30,10 @@ import { useFocusWhenShown } from "./useFocusWhenShown";
 const COPY = BUDGET_COPY.templates;
 const INCOME_FIELD_ID = "template-edit-income";
 const PICKER_FIELD_ID = "template-edit-add";
+const CREATED_AT_ONCE_ID = "template-edit-created-at-once";
 const NEEDS_A_CAP_ID = "template-edit-needs-a-cap";
+// 120.50 in a currency with cents, so the example shows how to write them.
+const EXAMPLE_CAP_MINOR = 12050;
 const capId = (categoryId: string) => `template-edit-cap-${categoryId}`;
 const removeId = (categoryId: string) => `template-edit-remove-${categoryId}`;
 const errorIdOf = (fieldId: string) => `${fieldId}-error`;
@@ -46,6 +49,9 @@ type EditorProps = {
   // `added` is the caps on categories the template did not have before.
   onSaved: (saved: BudgetPreset, added: NewCap[]) => void;
   onAlreadyDeleted: () => void;
+  // Whether leaving now would lose something. False while saving, because the
+  // save goes on without the dialog.
+  onUnsavedChange: (isUnsaved: boolean) => void;
 };
 
 export function TemplateEditor({
@@ -90,6 +96,7 @@ function EditorForm({
   onBack,
   onSaved,
   onAlreadyDeleted,
+  onUnsavedChange,
 }: EditorProps & { all: Category[]; isSaving: boolean; onSavingChange: (isSaving: boolean) => void }) {
   const templates = useBudgetPresets();
   // Made once, so that reading the categories again cannot undo typing.
@@ -111,6 +118,13 @@ function EditorForm({
       isMounted.current = false;
     };
   }, []);
+
+  const current = readDraft(draft, currency);
+  const isUnsaved = !isSaving && !(current.ok && isUnchanged(preset, current.contents));
+  useEffect(() => {
+    onUnsavedChange(isUnsaved);
+    return () => onUnsavedChange(false);
+  }, [isUnsaved, onUnsavedChange]);
 
   const money = (amountMinor: number) => formatMoney(amountMinor, currency, symbol);
   const categoryOf = (categoryId: string) => all.find(({ id }) => id === categoryId);
@@ -170,6 +184,15 @@ function EditorForm({
     focusById(fieldIds[fieldIds.indexOf(event.currentTarget.id) + 1]);
   }
 
+  // The category field refuses Enter only while its list is open. Enter walks
+  // down the caps to it, so one press too many would save a half-typed
+  // template.
+  function refuseEnterInPicker(event: KeyboardEvent<HTMLFormElement>) {
+    if (event.key === "Enter" && event.target instanceof HTMLElement && event.target.id === PICKER_FIELD_ID) {
+      event.preventDefault();
+    }
+  }
+
   async function save(event: FormEvent) {
     event.preventDefault();
     if (isSending.current || isPickerBusy || hasNoCaps) return;
@@ -211,7 +234,7 @@ function EditorForm({
   const incomeError = problems.income && incomeMessage(problems.income, money);
 
   return (
-    <form className="flex flex-col gap-3.5" noValidate onSubmit={(event) => void save(event)}>
+    <form className="flex flex-col gap-3.5" noValidate onSubmit={(event) => void save(event)} onKeyDown={refuseEnterInPicker}>
       <Field
         label={BUDGET_COPY.expectedIncome}
         htmlFor={INCOME_FIELD_ID}
@@ -262,7 +285,7 @@ function EditorForm({
                 </button>
                 {problem && (
                   <p id={errorIdOf(capId(categoryId))} role="alert" className="col-span-full text-xs leading-snug text-danger">
-                    {capMessage(problem, name, money)}
+                    {capMessage(problem, name, money, minorUnitsToInputValue(EXAMPLE_CAP_MINOR, currency))}
                   </p>
                 )}
               </li>
@@ -279,7 +302,11 @@ function EditorForm({
           onChange={addCategory}
           isSaving={isSaving}
           onBusyChange={setIsPickerBusy}
+          describedById={CREATED_AT_ONCE_ID}
         />
+        <p id={CREATED_AT_ONCE_ID} className="mt-1.5 text-xs leading-relaxed text-muted">
+          {COPY.createdAtOnce}
+        </p>
       </Field>
 
       <p className="text-[13px] font-semibold text-ink">{COPY.total(money(totalMinor))}</p>
@@ -322,11 +349,17 @@ function incomeMessage(problem: DraftProblem, money: (amountMinor: number) => st
   }
 }
 
-function capMessage(problem: DraftProblem, name: string, money: (amountMinor: number) => string): string {
+function capMessage(
+  problem: DraftProblem,
+  name: string,
+  money: (amountMinor: number) => string,
+  example: string,
+): string {
   switch (problem) {
     case "blank":
-    case "notANumber":
       return COPY.capBlank(name);
+    case "notANumber":
+      return COPY.capNotAnAmount(name, example);
     case "negative":
       return BUDGET_COPY.capNegative(name);
     case "tooLarge":

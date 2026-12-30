@@ -293,7 +293,9 @@ use for any month. **Family of four** and **50 / 30 / 20** come with Hearth.
   month's caps with these.
 - **Change one:** press **Edit** beside it. You can change the income and the
   caps, remove a category, or add one, and a name you have not used before
-  becomes a new category. Nothing changes until you press **Save template**.
+  becomes a new category. The template changes only when you press **Save
+  template**. A new category is different: it is added to your household straight
+  away, even if you then cancel. Leaving with unsaved changes asks you first.
 - **Add a new category to your months too:** if you gave the template a new
   category, Hearth then asks whether to add the same cap to this month and the
   later ones that already have caps. Untick any month you want to leave out, or

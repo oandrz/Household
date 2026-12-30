@@ -3985,6 +3985,14 @@ backgrounded.
   editing did not exist. **For each write the API has, name the button that
   reaches it. "Do something else and answer Replace?" is not a button.**
 
+- **Enter was made safe in every field but the last one, 2026-12-31.** In the
+  template editor Enter moves from amount to amount, so that nobody saves a
+  half-typed template. It ends in the category field, which refuses Enter only
+  while its list is open, so one more press saved. The test pressed Enter up to
+  that field and stopped there. The review noticed and it was put off as minor;
+  a persona using only the keyboard then did it by accident. **When a key moves
+  along a row of fields, press it once more at the end.**
+
 ### 16. A claim about the code is not evidence until someone checks it against the code
 
 - **The net worth trend's plan, 2026-08-19.** `docs/FEATURE_TRACKER.md`'s own

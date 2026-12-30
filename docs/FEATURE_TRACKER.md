@@ -1932,10 +1932,13 @@ categories.
 only way to change one was to set up a month and save it over the old name.
 "Edit" opens the template's income and caps in the dialog; a category can be
 added, created or removed, and nothing is sent until "Save template". If the
-template gained a category, the dialog asks "Also add these caps?" and lists
+template gained a category, the dialog asks "Also add this cap to these months?" and lists
 this month and each later one that has caps and lacks it, all ticked. A month
 that caps the category already keeps its number; past and empty months are
-never touched. Changed and removed caps are not offered to months.
+never touched. Changed and removed caps are not offered to months. Leaving with
+changes asks first. *Known and left:* the question about months cannot be
+reopened after it is closed or the page is reloaded, and saving with nothing
+changed says nothing.
 
 **Goals**
 

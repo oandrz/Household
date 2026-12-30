@@ -53,7 +53,7 @@ async function saveWithDining(routes: Record<string, RouteResponse | RouteRespon
   return view;
 }
 
-const theOffer = () => screen.findByText("Also add these caps?");
+const theOffer = () => screen.findByText("Also add this cap to these months?");
 
 describe("AddCapsToMonths", () => {
   it("offers the cap to each month that lacks it, and adds it only when asked", async () => {
@@ -63,6 +63,11 @@ describe("AddCapsToMonths", () => {
 
     expect(screen.getByRole("heading", { name: SAVED })).toHaveFocus();
     expect(screen.getByText("Dining out S$80.00")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Only this month and later ones that already have caps are listed. Nothing else you changed in the template changes a month.",
+      ),
+    ).toBeInTheDocument();
     expect(screen.getAllByRole("checkbox")).toHaveLength(3);
     for (const name of ["January 2027", "February 2027", "March 2027"]) expect(month(name)).toBeChecked();
     expect(
@@ -100,7 +105,7 @@ describe("AddCapsToMonths", () => {
     const { writes } = await saveWithDining({ [UPCOMING]: THREE_MONTHS });
     await theOffer();
     fireEvent.click(screen.getByRole("button", { name: "No, only the template" }));
-    expect(screen.getByRole("status")).toHaveTextContent(SAVED);
+    expect(screen.getByRole("status")).toHaveTextContent(`${SAVED} Your months have not changed.`);
     expect(writes()).toEqual([PUT_NORMAL]);
   });
 
@@ -109,8 +114,8 @@ describe("AddCapsToMonths", () => {
     ["every month has the cap already", { "2027-01": [DINING.id] }],
   ])("asks nothing when %s", async (_, months) => {
     await saveWithDining({ [UPCOMING]: upcoming(months) });
-    expect(await screen.findByRole("status")).toHaveTextContent(SAVED);
-    expect(screen.queryByText("Also add these caps?")).not.toBeInTheDocument();
+    expect(await screen.findByRole("status")).toHaveTextContent(`${SAVED} Your months have not changed.`);
+    expect(screen.queryByText("Also add this cap to these months?")).not.toBeInTheDocument();
   });
 
   it("does not even look at the months when only a cap changed", async () => {
@@ -138,7 +143,7 @@ describe("AddCapsToMonths", () => {
       type(capField(name), "80");
     }
     fireEvent.click(save());
-    await theOffer();
+    await screen.findByText("Also add these caps to these months?");
     expect(month("January 2027")).toBeChecked();
     expect(month("February 2027: Dining out only")).toBeChecked();
     expect(
@@ -189,6 +194,10 @@ describe("AddCapsToMonths", () => {
       "We couldn't confirm that the caps were added. Trying again is safe.",
     );
     expect(addTo("3 months")).toBeEnabled();
+
+    // They may have been added, so it must not say that they were not.
+    fireEvent.click(screen.getByRole("button", { name: "No, only the template" }));
+    expect(screen.getByRole("status").textContent).toBe(SAVED);
   });
 
   it("reads the months again when the offer outlived its first month", async () => {

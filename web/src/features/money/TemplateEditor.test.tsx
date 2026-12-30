@@ -35,6 +35,9 @@ const income = () => screen.getByLabelText<HTMLInputElement>("Expected income");
 const capNames = () => screen.getAllByLabelText(/^Cap for /).map((field) => field.getAttribute("aria-label"));
 const editButton = () => screen.getByRole("button", { name: "Edit" });
 
+const keepEditing = () => screen.getByRole("button", { name: "Keep editing" });
+const leaveUnsaved = () => screen.getByRole("button", { name: "Leave without saving" });
+
 describe("TemplateEditor", () => {
   it("shows what the template holds, archived categories included, and sends nothing", async () => {
     const { writes } = renderTemplates();
@@ -57,7 +60,7 @@ describe("TemplateEditor", () => {
     expect(screen.getByText("Total S$1,000.00")).toBeInTheDocument();
     fireEvent.click(save());
 
-    expect(await screen.findByRole("status")).toHaveTextContent("'Normal month' is saved.");
+    expect(await screen.findByRole("status")).toHaveTextContent("'Normal month' is saved. Your months have not changed.");
     expect(put.sent).toEqual([
       {
         name: "Normal month",
@@ -119,8 +122,30 @@ describe("TemplateEditor", () => {
       expect(capField(next)).toHaveFocus();
     }
     fireEvent.keyDown(document.activeElement!, { key: "Enter" });
-    expect(screen.getByLabelText("Add a category")).toHaveFocus();
+    const picker = screen.getByLabelText("Add a category");
+    expect(picker).toHaveFocus();
+    // The list is closed here. fireEvent answers false when the key was
+    // refused, which is what stops a browser from submitting the form.
+    expect(fireEvent.keyDown(picker, { key: "Enter" })).toBe(false);
     expect(writes()).toEqual([]);
+  });
+
+  it("says that a new category is kept even if the edit is not", async () => {
+    renderTemplates();
+    await openEditor();
+    expect(screen.getByLabelText("Add a category")).toHaveAccessibleDescription(
+      "A category you create here is added to your household straight away, even if you cancel this edit.",
+    );
+  });
+
+  it.each(["abc", "12.345"])("says that %s is not an amount, rather than asking for one", async (typed) => {
+    renderTemplates();
+    await openEditor();
+    type(capField("Transport"), typed);
+    fireEvent.click(save());
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      'That is not an amount. Write the cap for "Transport" like 120.50, or remove it.',
+    );
   });
 
   it("adds a picked category at the end, and goes to the cap of one already there", async () => {
@@ -180,11 +205,22 @@ describe("TemplateEditor", () => {
     expect(writes()).toEqual([]);
   });
 
-  it.each(["Cancel", "Back to templates"])("drops the changes on %s and goes back to Edit", async (button) => {
+  it.each(["Cancel", "Back to templates"])("goes back to Edit on %s without asking when nothing changed", async (name) => {
+    renderTemplates();
+    await openEditor();
+    type(capField("Groceries"), "900");
+    fireEvent.click(screen.getByRole("button", { name }));
+    expect(editButton()).toHaveFocus();
+  });
+
+  it.each(["Cancel", "Back to templates"])("asks before %s drops the changes", async (button) => {
     const { writes } = renderTemplates();
     await openEditor();
     type(capField("Groceries"), "1");
     fireEvent.click(screen.getByRole("button", { name: button }));
+    expect(keepEditing()).toHaveFocus();
+    expect(keepEditing()).toHaveAccessibleDescription('Your changes to "Normal month" are not saved.');
+    fireEvent.click(leaveUnsaved());
     expect(editButton()).toHaveFocus();
     expect(writes()).toEqual([]);
 
@@ -254,11 +290,98 @@ describe("TemplateEditor", () => {
     pickCategory("Dining out");
     type(capField("Dining out"), "80");
     fireEvent.click(save());
-    expect(await screen.findByRole("status")).toHaveTextContent("'Normal month' is saved.");
+    expect(await screen.findByRole("status")).toHaveTextContent("'Normal month' is saved. Your months have not changed.");
     expect(put.sent).toEqual([
       expect.objectContaining({
         lines: [...NORMAL_MONTH.lines, { categoryId: DINING.id, capMinor: 8000 }],
       }),
     ]);
+  });
+
+  describe("leaving with changes", () => {
+    const close = () => screen.getByRole("button", { name: "Close" });
+    const pressEscape = () => fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+
+    it("keeps everything typed on Keep editing, and goes back to where the keyboard was", async () => {
+      const { onClose } = renderTemplates();
+      await openEditor();
+      act(() => capField("Groceries").focus());
+      type(capField("Groceries"), "1");
+      expect(pressEscape()).toBe(false);
+      fireEvent.click(keepEditing());
+      expect(capField("Groceries").value).toBe("1");
+      expect(capField("Groceries")).toHaveFocus();
+      expect(onClose).not.toHaveBeenCalled();
+    });
+
+    it("asks before the X closes the dialog, and closes it on Leave without saving", async () => {
+      const { onClose, writes } = renderTemplates();
+      await openEditor();
+      type(capField("Groceries"), "1");
+      fireEvent.click(close());
+      expect(onClose).not.toHaveBeenCalled();
+      fireEvent.click(leaveUnsaved());
+      expect(onClose).toHaveBeenCalledTimes(1);
+      expect(writes()).toEqual([]);
+    });
+
+    it("closes at once when nothing changed", async () => {
+      const { onClose } = renderTemplates();
+      await openEditor();
+      fireEvent.click(close());
+      expect(onClose).toHaveBeenCalledTimes(1);
+    });
+
+    it("takes a second Escape, or the X, as Keep editing", async () => {
+      const { onClose } = renderTemplates();
+      await openEditor();
+      type(capField("Groceries"), "1");
+      pressEscape();
+      expect(pressEscape()).toBe(false);
+      expect(capField("Groceries")).toBeVisible();
+      pressEscape();
+      fireEvent.click(close());
+      expect(capField("Groceries")).toBeVisible();
+      expect(onClose).not.toHaveBeenCalled();
+    });
+
+    it("counts a cap that was just added and is still blank as a change", async () => {
+      renderTemplates();
+      await openEditor();
+      pickCategory("Dining out");
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      expect(keepEditing()).toBeVisible();
+    });
+
+    it("stops a move to another page until it is answered", async () => {
+      const { router } = renderTemplates();
+      await openEditor();
+      type(capField("Groceries"), "1");
+      await act(async () => router.history.push("/?elsewhere=1"));
+      expect(router.history.location.href).toBe("/");
+      fireEvent.click(keepEditing());
+      expect(capField("Groceries").value).toBe("1");
+
+      await act(async () => router.history.push("/?elsewhere=1"));
+      await act(async () => leaveUnsaved().click());
+      await waitFor(() => expect(router.history.location.href).toContain("elsewhere=1"));
+    });
+
+    it("lets a move go on when nothing changed", async () => {
+      const { router } = renderTemplates();
+      await openEditor();
+      await act(async () => router.history.push("/?elsewhere=1"));
+      expect(router.history.location.href).toBe("/?elsewhere=1");
+    });
+
+    it("asks nothing once the template is saved", async () => {
+      const { onClose } = renderTemplates();
+      await openEditor();
+      type(capField("Groceries"), "1000");
+      fireEvent.click(save());
+      await screen.findByRole("status");
+      fireEvent.click(close());
+      expect(onClose).toHaveBeenCalledTimes(1);
+    });
   });
 });
