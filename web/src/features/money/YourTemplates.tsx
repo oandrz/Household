@@ -141,7 +141,7 @@ export function YourTemplates({
         focusWhenShown={focusWhenShown}
       />
       {notice && (
-        <p role={notice.role} className={`text-xs ${notice.role === "alert" ? "text-danger" : "text-muted"}`}>
+        <p role={notice.role} className={`text-xs ${notice.role === "alert" ? "text-danger" : "font-semibold text-ink"}`}>
           {notice.text}
         </p>
       )}

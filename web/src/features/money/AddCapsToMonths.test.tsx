@@ -62,10 +62,10 @@ describe("AddCapsToMonths", () => {
     await theOffer();
 
     expect(screen.getByRole("heading", { name: SAVED })).toHaveFocus();
-    expect(screen.getByText("Dining out S$80.00")).toBeInTheDocument();
+    expect(screen.getByText("Dining out").closest("li")).toHaveTextContent("Dining out S$80.00");
     expect(
       screen.getByText(
-        "Only this month and later ones that already have caps are listed. Nothing else you changed in the template changes a month.",
+        "Only this month and later ones that already have caps are listed. Other changes to the template don't affect these months.",
       ),
     ).toBeInTheDocument();
     expect(screen.getAllByRole("checkbox")).toHaveLength(3);
@@ -92,7 +92,7 @@ describe("AddCapsToMonths", () => {
     fireEvent.click(month("February 2027"));
     expect(addTo("1 month")).toBeEnabled();
     fireEvent.click(month("March 2027"));
-    expect(addTo("0 months")).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Choose a month" })).toBeDisabled();
     fireEvent.click(month("January 2027"));
     fireEvent.click(month("March 2027"));
     fireEvent.click(addTo("2 months"));

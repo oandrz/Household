@@ -14,7 +14,7 @@ import { LoadFailed } from "./LoadFailed";
 import { monthLabel } from "./month";
 import { listed, monthList, offerFor } from "./monthOffer";
 import {
-  TEMPLATE_ACCENT_BUTTON_CLASS,
+  TEMPLATE_PRIMARY_BUTTON_CLASS,
   TEMPLATE_BUTTON_CLASS,
   TEMPLATE_TEXT_BUTTON_CLASS,
 } from "./templateClasses";
@@ -171,8 +171,9 @@ function Offer({
         <p className="text-[13px] font-semibold text-ink">{OFFER.question(caps.length)}</p>
         <ul className="text-[13px] text-ink">
           {caps.map((cap) => (
-            <li key={cap.categoryId}>
-              {namesOf([cap])} {formatMoney(cap.capMinor, currency, symbol)}
+            <li key={cap.categoryId} className="flex justify-between gap-3">
+              <span className="min-w-0">{namesOf([cap])}</span>{" "}
+              <span className="flex-none tabular-nums">{formatMoney(cap.capMinor, currency, symbol)}</span>
             </li>
           ))}
         </ul>
@@ -221,7 +222,7 @@ function Offer({
           type="button"
           disabled={isAdding || months.length === 0}
           onClick={() => void add()}
-          className={`${TEMPLATE_ACCENT_BUTTON_CLASS} flex-1`}
+          className={`${TEMPLATE_PRIMARY_BUTTON_CLASS} flex-1`}
         >
           {OFFER.add(months.length)}
         </button>

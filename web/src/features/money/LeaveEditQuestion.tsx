@@ -1,7 +1,7 @@
 // Asked in place of the template editor when someone leaves it with changes.
 import { useEffect } from "react";
 import { BUDGET_COPY } from "./budgetCopy";
-import { SavedBudgetConfirm } from "./SavedBudgetConfirm";
+import { LeaveUnsavedQuestion } from "./LeaveUnsavedQuestion";
 import { focusById } from "./sheetFields";
 
 const KEEP_EDITING_ID = "template-edit-keep-editing";
@@ -20,14 +20,12 @@ export function LeaveEditQuestion({
   }, []);
 
   return (
-    <SavedBudgetConfirm
-      question={BUDGET_COPY.templates.changesNotSaved(templateName)}
-      keepId={KEEP_EDITING_ID}
-      keepLabel={BUDGET_COPY.templates.keepEditing}
-      onKeep={onKeepEditing}
-      confirmLabel={BUDGET_COPY.leaveUnsaved.leave}
-      onConfirm={onLeave}
-      tone="danger"
+    <LeaveUnsavedQuestion
+      text={BUDGET_COPY.templates.changesNotSaved(templateName)}
+      stayLabel={BUDGET_COPY.templates.keepEditing}
+      stayId={KEEP_EDITING_ID}
+      onStay={onKeepEditing}
+      onLeave={onLeave}
     />
   );
 }

@@ -272,8 +272,9 @@ export const BUDGET_COPY = {
     removeCap: (name: string) => `Remove ${name}`,
     removeCapShort: "Remove",
     addCategory: "Add a category",
-    createdAtOnce:
-      "A category you create here is added to your household straight away, even if you cancel this edit.",
+    // Beside "+ Create" in the list of categories.
+    createdAtOnce: "Added to your household straight away, even if you cancel this edit.",
+    leaveTitle: "Leave without saving?",
     changesNotSaved: (name: string) => `Your changes to "${name}" are not saved.`,
     keepEditing: "Keep editing",
     total: (amount: string) => `Total ${amount}`,
@@ -285,7 +286,7 @@ export const BUDGET_COPY = {
     addToMonths: {
       question: (count: number) => `Also add ${count === 1 ? "this cap" : "these caps"} to these months?`,
       whichMonths:
-        "Only this month and later ones that already have caps are listed. Nothing else you changed in the template changes a month.",
+        "Only this month and later ones that already have caps are listed. Other changes to the template don't affect these months.",
       // A month that has some of the new caps already.
       monthWithSome: (month: string, names: string) => `${month}: ${names} only`,
       // `onlyCap` is the category's name when there is just one new cap.
@@ -296,7 +297,7 @@ export const BUDGET_COPY = {
           : `${months} already have ${what}, so they stay as they are.`;
       },
       no: "No, only the template",
-      add: (count: number) => `Add to ${count} ${count === 1 ? "month" : "months"}`,
+      add: (count: number) => (count === 0 ? "Choose a month" : `Add to ${count} ${count === 1 ? "month" : "months"}`),
       added: (months: string) => `Added to ${months}.`,
       nothingToAdd: "No month needed a change. Each one already has the cap, or no longer has a budget.",
       loadError: "The template is saved, but your months couldn't be checked.",

@@ -4,7 +4,7 @@
 //
 // The fields are plain inputs and not AmountField, which saves each amount as
 // it is left.
-import { type FormEvent, type KeyboardEvent, useEffect, useRef, useState } from "react";
+import { type FocusEvent, type FormEvent, type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { apiErrorMessage } from "../../api/errorMessage";
 import { Field } from "../../components/Field";
 import { FIELD_CONTROL_CLASS, FIELD_CONTROL_INVALID_CLASS } from "../../components/fieldClasses";
@@ -17,8 +17,9 @@ import { formatMoney, minorUnitsToInputValue } from "./formatMoney";
 import { LoadFailed } from "./LoadFailed";
 import { focusById } from "./sheetFields";
 import {
-  TEMPLATE_ACCENT_BUTTON_CLASS,
   TEMPLATE_BUTTON_CLASS,
+  TEMPLATE_PRIMARY_BUTTON_CLASS,
+  TEMPLATE_QUIET_BUTTON_CLASS,
   TEMPLATE_TEXT_BUTTON_CLASS,
 } from "./templateClasses";
 import { type DraftProblem, draftOf, isUnchanged, type NewCap, newCaps, readDraft } from "./templateDraft";
@@ -30,7 +31,6 @@ import { useFocusWhenShown } from "./useFocusWhenShown";
 const COPY = BUDGET_COPY.templates;
 const INCOME_FIELD_ID = "template-edit-income";
 const PICKER_FIELD_ID = "template-edit-add";
-const CREATED_AT_ONCE_ID = "template-edit-created-at-once";
 const NEEDS_A_CAP_ID = "template-edit-needs-a-cap";
 // 120.50 in a currency with cents, so the example shows how to write them.
 const EXAMPLE_CAP_MINOR = 12050;
@@ -193,6 +193,14 @@ function EditorForm({
     }
   }
 
+  // Safari counts a field behind the footer as in view, and leaves it there.
+  // Only for :focus-visible: a button pressed with a finger must not move away
+  // before the press ends.
+  function keepClearOfFooter({ target }: FocusEvent<HTMLFormElement>) {
+    if (!(target instanceof HTMLElement) || target.closest("[data-sticky-footer]")) return;
+    if (target.matches(":focus-visible")) target.scrollIntoView?.({ block: "nearest" });
+  }
+
   async function save(event: FormEvent) {
     event.preventDefault();
     if (isSending.current || isPickerBusy || hasNoCaps) return;
@@ -234,7 +242,13 @@ function EditorForm({
   const incomeError = problems.income && incomeMessage(problems.income, money);
 
   return (
-    <form className="flex flex-col gap-3.5" noValidate onSubmit={(event) => void save(event)} onKeyDown={refuseEnterInPicker}>
+    <form
+      className="flex flex-col gap-3.5"
+      noValidate
+      onSubmit={(event) => void save(event)}
+      onKeyDown={refuseEnterInPicker}
+      onFocus={keepClearOfFooter}
+    >
       <Field
         label={BUDGET_COPY.expectedIncome}
         htmlFor={INCOME_FIELD_ID}
@@ -279,7 +293,7 @@ function EditorForm({
                   disabled={isSaving}
                   aria-label={COPY.removeCap(name)}
                   onClick={() => removeCategory(categoryId)}
-                  className={TEMPLATE_BUTTON_CLASS}
+                  className={TEMPLATE_QUIET_BUTTON_CLASS}
                 >
                   {COPY.removeCapShort}
                 </button>
@@ -302,36 +316,42 @@ function EditorForm({
           onChange={addCategory}
           isSaving={isSaving}
           onBusyChange={setIsPickerBusy}
-          describedById={CREATED_AT_ONCE_ID}
+          createNote={COPY.createdAtOnce}
         />
-        <p id={CREATED_AT_ONCE_ID} className="mt-1.5 text-xs leading-relaxed text-muted">
-          {COPY.createdAtOnce}
-        </p>
       </Field>
 
-      <p className="text-[13px] font-semibold text-ink">{COPY.total(money(totalMinor))}</p>
-      {hasNoCaps && (
-        <p id={NEEDS_A_CAP_ID} className="text-xs text-muted">
-          {COPY.needsACap}
-        </p>
-      )}
-      {error && (
-        <p role="alert" className="text-xs leading-snug text-danger">
-          {error}
-        </p>
-      )}
-      <div className="flex gap-2.5">
-        <button type="button" disabled={isSaving} onClick={onBack} className={`${TEMPLATE_BUTTON_CLASS} flex-1`}>
-          {BUDGET_COPY.cancel}
-        </button>
-        <button
-          type="submit"
-          disabled={isSaving || isPickerBusy || hasNoCaps}
-          aria-describedby={hasNoCaps ? NEEDS_A_CAP_ID : undefined}
-          className={`${TEMPLATE_ACCENT_BUTTON_CLASS} flex-1`}
-        >
-          {COPY.save}
-        </button>
+      {/* In view however many caps there are. Not on a very short screen (a
+          phone on its side, or a page zoomed in), where it would cover what is
+          being typed. keepClearOfFooter and the Modal's scroll-pb keep the
+          focused field out from behind it. */}
+      <div
+        data-sticky-footer
+        className="-mx-6 -mb-6 flex flex-col gap-2.5 rounded-b-2xl border-t border-hairline bg-card px-6 pb-6 pt-3 [@media(min-height:30rem)]:sticky [@media(min-height:30rem)]:bottom-0"
+      >
+        <p className="text-[13px] font-semibold text-ink">{COPY.total(money(totalMinor))}</p>
+        {hasNoCaps && (
+          <p id={NEEDS_A_CAP_ID} className="text-xs text-muted">
+            {COPY.needsACap}
+          </p>
+        )}
+        {error && (
+          <p role="alert" className="text-xs leading-snug text-danger">
+            {error}
+          </p>
+        )}
+        <div className="flex gap-2.5">
+          <button type="button" disabled={isSaving} onClick={onBack} className={`${TEMPLATE_BUTTON_CLASS} flex-1`}>
+            {BUDGET_COPY.cancel}
+          </button>
+          <button
+            type="submit"
+            disabled={isSaving || isPickerBusy || hasNoCaps}
+            aria-describedby={hasNoCaps ? NEEDS_A_CAP_ID : undefined}
+            className={`${TEMPLATE_PRIMARY_BUTTON_CLASS} flex-1`}
+          >
+            {COPY.save}
+          </button>
+        </div>
       </div>
     </form>
   );

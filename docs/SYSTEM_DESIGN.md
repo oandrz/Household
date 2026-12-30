@@ -3585,7 +3585,13 @@ dialog anyway.
 
 **A category created in the editor is not undone by Cancel.** Every category
 field creates at once, and another screen may be using the category by then, so
-the editor says it instead.
+the "+ Create" row says it instead.
+
+**The total and Save stay in view** in a sticky footer, because a template with
+nine caps is two phone screens tall. Whatever takes focus has to stop above it:
+the Modal's `scroll-pb` does that in Chrome, and `keepClearOfFooter` in
+`TemplateEditor.tsx` does it in Safari, which counts a field behind the footer
+as already in view. On a screen under 480px tall the footer is not sticky.
 
 **The offer is a second request, so the rule above still holds:** saving a
 template writes no month. If the second request fails, the template is saved

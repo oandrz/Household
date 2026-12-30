@@ -141,7 +141,9 @@ export function Modal({
       // bottom edge under the browser toolbar. AccountModal's content is 665px
       // against roughly 650px of visible height on an iPhone, which is its
       // submit button sitting exactly where the user cannot reach it.
-      className="m-0 h-dvh w-screen max-h-none max-w-none border-none bg-transparent p-0 open:fixed open:inset-0 open:grid open:place-items-center open:bg-black/40"
+      // scroll-pb: a sticky footer covers the bottom of what scrolls, so a
+      // field that takes focus must stop above it, not behind it.
+      className="[@media(min-height:30rem)]:has-[[data-sticky-footer]]:scroll-pb-36 m-0 h-dvh w-screen max-h-none max-w-none border-none bg-transparent p-0 open:fixed open:inset-0 open:grid open:place-items-center open:bg-black/40"
       onCancel={(event) => {
         // Fired by a real browser when the user presses Escape on a modal
         // dialog. preventDefault stops the platform's own close (which

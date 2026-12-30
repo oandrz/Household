@@ -3993,6 +3993,13 @@ backgrounded.
   a persona using only the keyboard then did it by accident. **When a key moves
   along a row of fields, press it once more at the end.**
 
+- **A fixed footer hid the field being typed in, only in Safari's engine,
+  2026-12-31.** `scroll-padding` moved the focused field clear in Chromium.
+  WebKit counts a field behind a sticky footer as in view and does not scroll.
+  Every unit test was green, since jsdom has no layout. **For anything sticky,
+  walk the focus through every field in both engines and compare the
+  rectangles.**
+
 ### 16. A claim about the code is not evidence until someone checks it against the code
 
 - **The net worth trend's plan, 2026-08-19.** `docs/FEATURE_TRACKER.md`'s own

@@ -26,6 +26,9 @@ type CategoryPickerProps = {
   // The id of something else on the form that is about this field, such as why
   // it was not saved. Read out with the field, after its own message.
   describedById?: string;
+  // Said on the row that creates or restores a category, for a form whose
+  // Cancel would not undo it.
+  createNote?: string;
   // true while creating or restoring. The form must not be saved meanwhile:
   // it would go without the category the person just asked for.
   onBusyChange?(busy: boolean): void;
@@ -38,7 +41,7 @@ export function CategoryPicker(props: CategoryPickerProps) {
   return <CategoryCombobox key={props.kind} {...props} />;
 }
 
-type Row = { key: string; label: string; pick: () => void };
+type Row = { key: string; label: string; note?: string; pick: () => void };
 
 const COPY = BUDGET_COPY.categoryPicker;
 
@@ -56,6 +59,7 @@ function CategoryCombobox({
   noneLabel,
   isSaving = false,
   describedById,
+  createNote,
   onBusyChange,
 }: CategoryPickerProps) {
   const roster = useAllCategories();
@@ -137,7 +141,7 @@ function CategoryCombobox({
       const { name } = action;
       const create = () =>
         void chooseAfter("create", COPY.creating, async () => (await writes.create(name, kind)).id);
-      return [...found, { key: "create", label: COPY.create(name), pick: create }];
+      return [...found, { key: "create", label: COPY.create(name), note: createNote, pick: create }];
     }
     if (action?.kind === "restore") {
       const { category } = action;
@@ -146,7 +150,7 @@ function CategoryCombobox({
           await writes.restore(category.id);
           return category.id;
         });
-      return [...found, { key: "restore", label: COPY.restore(category.name), pick: restore }];
+      return [...found, { key: "restore", label: COPY.restore(category.name), note: createNote, pick: restore }];
     }
     return found;
   }
@@ -410,12 +414,23 @@ function CategoryCombobox({
               id={rowId(row)}
               role="option"
               aria-selected={row === activeRow}
+              // The note describes the row; without this it would be part of
+              // the row's name.
+              aria-label={row.note && row.label}
+              aria-describedby={row.note && `${rowId(row)}-note`}
               onClick={() => pickRow(row)}
               className={`flex min-h-11 cursor-pointer items-center px-3.5 py-2 text-[13.5px] lg:min-h-0 ${
                 row === activeRow ? "bg-accent text-white" : "text-ink hover:bg-canvas"
               }`}
             >
-              <span className="min-w-0 break-words">{row.label}</span>
+              <span className="min-w-0 break-words">
+                {row.label}
+                {row.note && (
+                  <span id={`${rowId(row)}-note`} className="mt-0.5 block text-xs leading-snug">
+                    {row.note}
+                  </span>
+                )}
+              </span>
             </li>
           ))}
         </ul>

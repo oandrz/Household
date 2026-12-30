@@ -130,12 +130,16 @@ describe("TemplateEditor", () => {
     expect(writes()).toEqual([]);
   });
 
-  it("says that a new category is kept even if the edit is not", async () => {
+  it("says that a new category is kept even if the edit is not, once one can be created", async () => {
+    const said = "Added to your household straight away, even if you cancel this edit.";
     renderTemplates();
     await openEditor();
-    expect(screen.getByLabelText("Add a category")).toHaveAccessibleDescription(
-      "A category you create here is added to your household straight away, even if you cancel this edit.",
-    );
+    const picker = screen.getByLabelText("Add a category");
+    picker.focus();
+    type(picker, "Dining out");
+    expect(screen.queryByText(said)).not.toBeInTheDocument();
+    type(picker, "Piano");
+    expect(screen.getByRole("option", { name: '+ Create "Piano"' })).toHaveAccessibleDescription(said);
   });
 
   it.each(["abc", "12.345"])("says that %s is not an amount, rather than asking for one", async (typed) => {
@@ -220,7 +224,9 @@ describe("TemplateEditor", () => {
     fireEvent.click(screen.getByRole("button", { name: button }));
     expect(keepEditing()).toHaveFocus();
     expect(keepEditing()).toHaveAccessibleDescription('Your changes to "Normal month" are not saved.');
+    expect(screen.getByRole("dialog", { name: "Leave without saving?" })).toBeInTheDocument();
     fireEvent.click(leaveUnsaved());
+    expect(screen.getByRole("dialog", { name: "Templates" })).toBeInTheDocument();
     expect(editButton()).toHaveFocus();
     expect(writes()).toEqual([]);
 

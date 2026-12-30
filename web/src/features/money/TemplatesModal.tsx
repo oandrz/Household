@@ -77,7 +77,7 @@ export function TemplatesModal({
   // refuse some Escapes. The rest close the <dialog> itself, which would leave
   // it hidden but still open here, and the Templates button doing nothing.
   return (
-    <Modal open onClose={leaving.close} title={BUDGET_COPY.templates.title}>
+    <Modal open onClose={leaving.close} title={leaving.isAsking ? BUDGET_COPY.templates.leaveTitle : BUDGET_COPY.templates.title}>
       {/* break-words here covers every name in the dialog: an 80-character one
           with no spaces must wrap on a phone, not widen the dialog. */}
       <div ref={contentRef} className="break-words">
