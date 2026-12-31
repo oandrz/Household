@@ -11,6 +11,23 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const budgetHasLiveCap = `-- name: BudgetHasLiveCap :one
+SELECT EXISTS (
+    SELECT 1 FROM budget_lines l
+    JOIN categories c ON c.id = l.category_id AND c.archived_at IS NULL
+    WHERE l.budget_id = $1)
+`
+
+// BudgetHasLiveCap is asked once the month is locked. Don't fold it into
+// LockBudget: a query that waits for a lock re-checks the locked row and not
+// the lines, so it would still see caps removed during the wait.
+func (q *Queries) BudgetHasLiveCap(ctx context.Context, budgetID pgtype.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, budgetHasLiveCap, budgetID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const countCategoriesInHousehold = `-- name: CountCategoriesInHousehold :one
 SELECT count(*) FROM categories
 WHERE id = ANY($2::uuid[]) AND household_id = $1
@@ -186,6 +203,27 @@ func (q *Queries) InsertBudgetLine(ctx context.Context, arg InsertBudgetLinePara
 	return err
 }
 
+const insertMissingBudgetLine = `-- name: InsertMissingBudgetLine :execrows
+INSERT INTO budget_lines (budget_id, category_id, cap_minor) VALUES ($1, $2, $3)
+ON CONFLICT (budget_id, category_id) DO NOTHING
+`
+
+type InsertMissingBudgetLineParams struct {
+	BudgetID   pgtype.UUID
+	CategoryID pgtype.UUID
+	CapMinor   int64
+}
+
+// InsertMissingBudgetLine leaves a cap that is already there alone, and says
+// so by affecting no row.
+func (q *Queries) InsertMissingBudgetLine(ctx context.Context, arg InsertMissingBudgetLineParams) (int64, error) {
+	result, err := q.db.Exec(ctx, insertMissingBudgetLine, arg.BudgetID, arg.CategoryID, arg.CapMinor)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const latestBudgetMonthWithCapsBefore = `-- name: LatestBudgetMonthWithCapsBefore :one
 SELECT b.month
 FROM budgets b
@@ -325,6 +363,51 @@ func (q *Queries) ListBudgetsInRange(ctx context.Context, arg ListBudgetsInRange
 			&i.RolledOverAt,
 			&i.RolloverGoalID,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listMonthsWithCapsFrom = `-- name: ListMonthsWithCapsFrom :many
+SELECT b.month, l.category_id
+FROM budgets b
+JOIN budget_lines l ON l.budget_id = b.id
+WHERE b.household_id = $1 AND b.month >= $2
+  AND EXISTS (
+      SELECT 1 FROM budget_lines live
+      JOIN categories c ON c.id = live.category_id AND c.archived_at IS NULL
+      WHERE live.budget_id = b.id)
+ORDER BY b.month, l.category_id
+`
+
+type ListMonthsWithCapsFromParams struct {
+	HouseholdID pgtype.UUID
+	FromMonth   pgtype.Date
+}
+
+type ListMonthsWithCapsFromRow struct {
+	Month      pgtype.Date
+	CategoryID pgtype.UUID
+}
+
+// ListMonthsWithCapsFrom lists every cap of each month that has at least one
+// on a category still in use, the same rule as LatestBudgetMonthWithCapsBefore.
+// Caps on archived categories are listed too, but do not make a month count.
+func (q *Queries) ListMonthsWithCapsFrom(ctx context.Context, arg ListMonthsWithCapsFromParams) ([]ListMonthsWithCapsFromRow, error) {
+	rows, err := q.db.Query(ctx, listMonthsWithCapsFrom, arg.HouseholdID, arg.FromMonth)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListMonthsWithCapsFromRow
+	for rows.Next() {
+		var i ListMonthsWithCapsFromRow
+		if err := rows.Scan(&i.Month, &i.CategoryID); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

@@ -261,6 +261,50 @@ export const BUDGET_COPY = {
     save: "Save template",
     replaceConfirm: (name: string) => `Replace '${name}'?`,
 
+    // Editing one of them.
+    edit: "Edit",
+    editTitle: (name: string) => `Edit "${name}"`,
+    // The Budget page's messages say a cap can be left blank. Here it cannot.
+    capBlank: (name: string) => `Enter a cap for "${name}", or remove it.`,
+    // `example` is an amount as it is written in the household's currency.
+    capNotAnAmount: (name: string, example: string) =>
+      `That is not an amount. Write the cap for "${name}" like ${example}, or remove it.`,
+    removeCap: (name: string) => `Remove ${name}`,
+    removeCapShort: "Remove",
+    addCategory: "Add a category",
+    // Beside "+ Create" in the list of categories.
+    createdAtOnce: "Added to your household straight away, even if you cancel this edit.",
+    leaveTitle: "Leave without saving?",
+    changesNotSaved: (name: string) => `Your changes to "${name}" are not saved.`,
+    keepEditing: "Keep editing",
+    total: (amount: string) => `Total ${amount}`,
+    needsACap: "A template needs at least one cap.",
+    saved: (name: string) => `'${name}' is saved.`,
+    savedOnly: (name: string) => `'${name}' is saved. Your months have not changed.`,
+
+    // Offering its new caps to this month and later ones.
+    addToMonths: {
+      question: (count: number) => `Also add ${count === 1 ? "this cap" : "these caps"} to these months?`,
+      whichMonths:
+        "Only this month and later ones that already have caps are listed. Other changes to the template don't affect these months.",
+      // A month that has some of the new caps already.
+      monthWithSome: (month: string, names: string) => `${month}: ${names} only`,
+      // `onlyCap` is the category's name when there is just one new cap.
+      alreadyHas: (months: string, isOneMonth: boolean, onlyCap: string | null) => {
+        const what = onlyCap === null ? "every one of these caps" : `a cap for ${onlyCap}`;
+        return isOneMonth
+          ? `${months} already has ${what}, so it stays as it is.`
+          : `${months} already have ${what}, so they stay as they are.`;
+      },
+      no: "No, only the template",
+      add: (count: number) => (count === 0 ? "Choose a month" : `Add to ${count} ${count === 1 ? "month" : "months"}`),
+      added: (months: string) => `Added to ${months}.`,
+      nothingToAdd: "No month needed a change. Each one already has the cap, or no longer has a budget.",
+      loadError: "The template is saved, but your months couldn't be checked.",
+      unconfirmed: "We couldn't confirm that the caps were added. Trying again is safe.",
+      listChanged: "The list of months has changed. Check it and try again.",
+    },
+
     // The preview shown before a template is used.
     back: "Back to templates",
     caps: "Caps",

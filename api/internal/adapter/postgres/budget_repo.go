@@ -261,6 +261,93 @@ func (r *BudgetRepo) LatestWithCapsBefore(ctx context.Context, householdID strin
 	return startOfMonth(found.Time), nil
 }
 
+// MonthsWithCapsFrom groups ListMonthsWithCapsFrom's rows, which arrive in
+// month order, by month.
+func (r *BudgetRepo) MonthsWithCapsFrom(ctx context.Context, householdID string, from time.Time) ([]usecase.MonthCategories, error) {
+	rows, err := r.q.ListMonthsWithCapsFrom(ctx, sqlcgen.ListMonthsWithCapsFromParams{
+		HouseholdID: uuid(householdID),
+		FromMonth:   dateOnly(startOfMonth(from)),
+	})
+	if err != nil {
+		return nil, translate(err, "list months with caps")
+	}
+	months := []usecase.MonthCategories{}
+	for _, row := range rows {
+		month := dateToTime(row.Month)
+		if len(months) == 0 || !months[len(months)-1].Month.Equal(month) {
+			months = append(months, usecase.MonthCategories{Month: month})
+		}
+		last := &months[len(months)-1]
+		last.CategoryIDs = append(last.CategoryIDs, uuidToString(row.CategoryID))
+	}
+	return months, nil
+}
+
+// AddMissingCaps locks the months in the order given, which the port asks to
+// be oldest first. Two calls then wait for each other instead of each holding
+// a month the other needs.
+func (r *BudgetRepo) AddMissingCaps(ctx context.Context, m usecase.MissingCaps) ([]usecase.MonthCategories, error) {
+	added := []usecase.MonthCategories{}
+	err := pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
+		q := r.q.WithTx(tx)
+		if err := validateLineCategories(ctx, q, m.HouseholdID, m.Caps); err != nil {
+			return err
+		}
+		for _, month := range m.Months {
+			categoryIDs, err := addMissingCapsToMonth(ctx, q, m.HouseholdID, month, m.Caps)
+			if err != nil {
+				return err
+			}
+			if len(categoryIDs) > 0 {
+				added = append(added, usecase.MonthCategories{Month: startOfMonth(month), CategoryIDs: categoryIDs})
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return added, nil
+}
+
+// addMissingCapsToMonth answers the categories that gained a cap. Don't lock
+// with EnsureBudget: it creates the month, and an empty month must stay empty.
+func addMissingCapsToMonth(ctx context.Context, q *sqlcgen.Queries, householdID string, month time.Time, caps []domain.BudgetLine) ([]string, error) {
+	budgetID, err := q.LockBudget(ctx, sqlcgen.LockBudgetParams{
+		HouseholdID: uuid(householdID),
+		Month:       dateOnly(startOfMonth(month)),
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, translate(err, "lock budget")
+	}
+	hasCaps, err := q.BudgetHasLiveCap(ctx, budgetID)
+	if err != nil {
+		return nil, translate(err, "look for a live cap")
+	}
+	if !hasCaps {
+		return nil, nil
+	}
+
+	var categoryIDs []string
+	for _, line := range caps {
+		inserted, err := q.InsertMissingBudgetLine(ctx, sqlcgen.InsertMissingBudgetLineParams{
+			BudgetID:   budgetID,
+			CategoryID: uuid(line.CategoryID),
+			CapMinor:   line.Cap.Amount,
+		})
+		if err != nil {
+			return nil, translate(err, "insert missing budget line")
+		}
+		if inserted > 0 {
+			categoryIDs = append(categoryIDs, line.CategoryID)
+		}
+	}
+	return categoryIDs, nil
+}
+
 // RollOverToGoal writes a budget month's unspent money into a goal as one
 // contribution and stamps the month, in ONE transaction: both statements or
 // neither (usecase.BudgetRepository's own doc comment).

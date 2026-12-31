@@ -156,6 +156,8 @@ func TestBudgetRoutesRequireMoneyAndOwner(t *testing.T) {
 		{http.MethodGet, month, http.StatusOK},
 		{http.MethodGet, "/api/v1/budgets/history", http.StatusOK},
 		{http.MethodGet, month + "/suggestions", http.StatusOK},
+		{http.MethodGet, "/api/v1/budgets/upcoming", http.StatusOK},
+		{http.MethodPost, "/api/v1/budgets/missing-caps", http.StatusBadRequest},
 		{http.MethodPut, month, http.StatusBadRequest},
 		{http.MethodPatch, month, http.StatusBadRequest},
 		// A bare POST fails at the same decodeJSONBody step the bare PUT above
@@ -208,6 +210,7 @@ func TestBudgetWriteRouteRequiresCSRF(t *testing.T) {
 		{http.MethodPut, path},
 		{http.MethodPatch, path},
 		{http.MethodPost, path + "/rollover"},
+		{http.MethodPost, "/api/v1/budgets/missing-caps"},
 	}
 
 	for _, route := range routes {

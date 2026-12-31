@@ -44,7 +44,7 @@ export type MergeBudgetBody = {
 };
 
 // How every write to a month's budget is sent.
-const MONTH_WRITE_OPTIONS = {
+export const MONTH_WRITE_OPTIONS = {
   // Writes with the same scope run one at a time, in the order they were made,
   // whichever field or dialog each came from. Side by side, an older reply
   // could land last and put an old amount back on screen, or a template could
@@ -64,7 +64,7 @@ const GIVE_UP_AFTER_MS = 30_000;
 //
 // The server may have saved it all the same. Sending it again does no harm:
 // every write here says what the amounts should be, not how to change them.
-async function withinTimeLimit<Reply>(send: (signal: AbortSignal) => Promise<Reply>): Promise<Reply> {
+export async function withinTimeLimit<Reply>(send: (signal: AbortSignal) => Promise<Reply>): Promise<Reply> {
   const giveUp = new AbortController();
   const timer = setTimeout(() => giveUp.abort(), GIVE_UP_AFTER_MS);
   try {

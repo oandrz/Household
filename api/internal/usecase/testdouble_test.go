@@ -2595,6 +2595,53 @@ func (r *fakeBudgetRepo) LatestWithCapsBefore(_ context.Context, householdID str
 	return time.Time{}, domain.ErrNotFound
 }
 
+// MonthsWithCapsFrom, like LatestWithCapsBefore above, does not know which
+// categories are archived.
+func (r *fakeBudgetRepo) MonthsWithCapsFrom(_ context.Context, householdID string, from time.Time) ([]usecase.MonthCategories, error) {
+	months := []usecase.MonthCategories{}
+	first := time.Date(from.Year(), from.Month(), 1, 0, 0, 0, 0, time.UTC)
+	for i := 0; i <= domain.BudgetMonthsAhead; i++ {
+		month := first.AddDate(0, i, 0)
+		var ids []string
+		for _, line := range r.budgets[budgetKey(householdID, month)].Lines {
+			ids = append(ids, line.CategoryID)
+		}
+		if len(ids) > 0 {
+			months = append(months, usecase.MonthCategories{Month: month, CategoryIDs: ids})
+		}
+	}
+	return months, nil
+}
+
+func (r *fakeBudgetRepo) AddMissingCaps(ctx context.Context, m usecase.MissingCaps) ([]usecase.MonthCategories, error) {
+	added := []usecase.MonthCategories{}
+	for _, month := range m.Months {
+		b, ok := r.budgets[budgetKey(m.HouseholdID, month)]
+		if !ok || len(b.Lines) == 0 {
+			continue
+		}
+		capped := map[string]bool{}
+		for _, line := range b.Lines {
+			capped[line.CategoryID] = true
+		}
+		var ids []string
+		for _, line := range m.Caps {
+			if !capped[line.CategoryID] {
+				b.Lines = append(b.Lines, line)
+				ids = append(ids, line.CategoryID)
+			}
+		}
+		if len(ids) == 0 {
+			continue
+		}
+		if _, err := r.Upsert(ctx, b); err != nil {
+			return nil, err
+		}
+		added = append(added, usecase.MonthCategories{Month: month, CategoryIDs: ids})
+	}
+	return added, nil
+}
+
 // RollOverToGoal mirrors the real one-transaction write: stamp the month
 // first, then write the contribution through r.goals, undoing the stamp
 // if that write fails -- so a test never observes a stamped month with no

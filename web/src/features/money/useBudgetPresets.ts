@@ -34,6 +34,9 @@ export function useBudgetPresets(): {
   remove(id: string): Promise<void>;
   // Asks for the list again, for a Try again button.
   reload(): void;
+  // The list as the server has it now, not the copy kept for a while. Throws
+  // when it cannot be read.
+  readLatest(): Promise<BudgetPreset[]>;
 } {
   const queryClient = useQueryClient();
   // Returned from each onSettled so a caller's `await` waits for the refetch.
@@ -97,5 +100,6 @@ export function useBudgetPresets(): {
     rename: (id, name) => renameMutation.mutateAsync({ id, name }),
     remove: (id) => removeMutation.mutateAsync(id),
     reload: () => void query.refetch(),
+    readLatest: async () => (await query.refetch({ throwOnError: true })).data ?? [],
   };
 }

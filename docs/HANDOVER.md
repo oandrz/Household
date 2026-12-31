@@ -10,8 +10,21 @@ in three months or someone new.
 
 ## 1. Where things stand
 
-> **Budget is one page you edit in place. Built on branch
-> `feat/budget-sheet`, 2026-12-25. Not merged, not deployed.**
+> **A template can be edited, and its new categories added to the months
+> ahead. Built on branch `feat/edit-template`, 2026-12-30. Not merged, not
+> deployed.** Templates → **Edit** changes a template's income and caps. When
+> the template gained a category, the dialog then offers the same cap to this
+> month and later ones that already have caps. Two new routes:
+> `GET /budgets/upcoming` and `POST /budgets/missing-caps`. **No migration and
+> nothing to configure.** How it works: `docs/SYSTEM_DESIGN.md` §5, "Editing a
+> template". Walked in Chromium at desktop width and 320px, and by keyboard
+> alone; not tried on a real phone or with a screen reader.
+> **Do not** make the months follow the template automatically: the owner chose
+> to be asked, and each month keeps its own copy.
+
+> **Budget is one page you edit in place. Merged to `main` as #126
+> (`7c92054`), 2026-12-26. Not confirmed as deployed: check the build on the
+> box.**
 > The product owner said "I can't add my own category" and "I can't create my
 > own budget": both were possible, but only inside the Edit budget dialog. That
 > dialog is gone. Caps and income are typed on the page and save themselves,
@@ -21,7 +34,7 @@ in three months or someone new.
 > `PATCH /budgets/{month}` and `GET /budgets/{month}/suggestions`. **No
 > migration and nothing to configure.** How it works:
 > `docs/SYSTEM_DESIGN.md` §5, "Budget — typing a cap on the page".
-> **Next:** the pull request. The full browser walk is done, and what it found
+> The full browser walk is done, and what it found
 > is fixed; the worst was a new household whose Budget page had no rows.
 > **One question for the owner:** "Remaining" and "% used" count everything
 > spent in the month, also in categories with no cap. Right after the first cap
@@ -48,8 +61,8 @@ in three months or someone new.
 > **Saved budgets, and four Budget fixes from the persona test. Merged to
 > `main` as #123 (`0aca080`), 2026-12-21. Not confirmed as deployed: check the
 > build on the box; migration `00029` runs on deploy.** *Saved budgets are
-> called Templates, and the Edit budget dialog described here is gone, once the
-> branch above merges.*
+> called Templates, and the Edit budget dialog described here is gone, since
+> #126 above.*
 > A household can save a month's income and caps under a name ("Normal
 > month") and reuse it for any month: as a card on an empty month, through
 > "Load a saved budget" in Edit budget, or "Save as a named budget…" from the

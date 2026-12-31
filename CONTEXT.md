@@ -31,7 +31,8 @@ _Avoid_: calling a blank cap 0
 **Template**:
 A named set of caps, with an expected income if one was given, that a household
 can use for any month. The month gets its own copy, so changing the template
-later changes no month. Two come with Hearth; the rest are the household's own.
+later changes no month, unless the household accepts the offer to add its new
+categories. Two come with Hearth; the rest are the household's own.
 _Avoid_: saved budget, preset (in anything a person reads; the code and the
 routes say "budget preset")
 

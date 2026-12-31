@@ -2123,6 +2123,16 @@ Three things about running those mutation checks that cost time:
   doubles and assert the same calls and the same stored columns on both
   branches. Then break each one on purpose.
 
+- **A test client that always asks again hid an undone rename, 2026-12-30.**
+  Saving an edited template sends its name as well, taken from the list in
+  memory. The test renamed the template "on another device" and passed, because
+  the test's query client re-read the list when the editor opened. The app keeps
+  an answer for 30 seconds, so in real use Save put the old name back. The review
+  found it by comparing the two clients. These tests now use
+  `createAppQueryClient()`, and the name is read again just before saving. **A
+  test about data that changed elsewhere must run with the app's own cache
+  settings.**
+
 ### 3. The simulated environment lied
 
 - `Modal` threw `InvalidStateError` on **every open in every real browser** —
@@ -3967,6 +3977,28 @@ backgrounded.
   button to hide (pattern 2: prove a thing appears before testing that it is
   gone). And `readOnly` fields still looked like boxes to type in, which only a
   screenshot showed.
+
+- **A template could be changed only by a trick nobody would guess,
+  2026-12-30.** `PUT /budget-presets/{id}` had worked since saved budgets
+  shipped, and the one way to reach it was to set up a month and save it over
+  the template's name. The product owner read the screen and concluded that
+  editing did not exist. **For each write the API has, name the button that
+  reaches it. "Do something else and answer Replace?" is not a button.**
+
+- **Enter was made safe in every field but the last one, 2026-12-31.** In the
+  template editor Enter moves from amount to amount, so that nobody saves a
+  half-typed template. It ends in the category field, which refuses Enter only
+  while its list is open, so one more press saved. The test pressed Enter up to
+  that field and stopped there. The review noticed and it was put off as minor;
+  a persona using only the keyboard then did it by accident. **When a key moves
+  along a row of fields, press it once more at the end.**
+
+- **A fixed footer hid the field being typed in, only in Safari's engine,
+  2026-12-31.** `scroll-padding` moved the focused field clear in Chromium.
+  WebKit counts a field behind a sticky footer as in view and does not scroll.
+  Every unit test was green, since jsdom has no layout. **For anything sticky,
+  walk the focus through every field in both engines and compare the
+  rectangles.**
 
 ### 16. A claim about the code is not evidence until someone checks it against the code
 
@@ -6080,6 +6112,15 @@ the code is not evidence until checked against it):
   proves the steady state; it does not prove the interleaving, and a
   comment built from that proof should say so.** Left unfixed and recorded
   here rather than in the code, per this task's own scope.
+
+- **A test of "all or none" has to fail on the second write, 2026-12-30.**
+  Adding caps to several months is one transaction. The planned test sent a
+  negative cap, but Postgres checks a `CHECK` before `ON CONFLICT`, so the first
+  month failed and nothing had been written yet: it would have passed with no
+  transaction at all. The test now has a trigger that refuses only the second
+  month, and removing the transaction turns it red. **Ask what had already been
+  written when the failure came. If the answer is "nothing", the test proves
+  nothing.**
 
 ### HTTP layer
 
